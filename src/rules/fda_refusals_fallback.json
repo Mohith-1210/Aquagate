@@ -1,0 +1,50 @@
+{
+  "source": "US FDA Import Refusals Offline Cache (Import Alerts 16-124 / 16-127 / 16-129)",
+  "cachedAt": "2026-09-01",
+  "activeAlerts": [
+    {
+      "importAlert": "16-124",
+      "product": "Aquacultured Shrimp & Prawns (Litopenaeus vannamei)",
+      "substance": "Chloramphenicol",
+      "action": "Detention Without Physical Examination (DWPE)"
+    },
+    {
+      "importAlert": "16-129",
+      "product": "Farmed Crustaceans",
+      "substance": "Nitrofurans (AOZ / AMOZ / AHD / SEM)",
+      "action": "Detention Without Physical Examination (DWPE)"
+    },
+    {
+      "importAlert": "16-127",
+      "product": "Aquaculture Seafood Products",
+      "substance": "Fluoroquinolones / Malachite Green",
+      "action": "Detention Without Physical Examination (DWPE)"
+    }
+  ],
+  "recentRefusals": [
+    {
+      "importAlert": "16-124",
+      "product": "Frozen Raw Headless Shell-On Vannamei Shrimp",
+      "substance": "Chloramphenicol (Unapproved New Animal Drug)",
+      "origin": "Andhra Pradesh, India",
+      "refusalDate": "2026-08-19",
+      "action": "Refused Entry · DWPE Red List Trigger"
+    },
+    {
+      "importAlert": "16-129",
+      "product": "Aquacultured Peeled Deveined Shrimp",
+      "substance": "Nitrofuran Metabolite (AOZ / Furazolidone)",
+      "origin": "Andhra Pradesh, India",
+      "refusalDate": "2026-08-07",
+      "action": "Refused Entry · 100% Detention"
+    },
+    {
+      "importAlert": "16-127",
+      "product": "Farmed Whiteleg Prawns (BAP-Certified Plant)",
+      "substance": "Fluoroquinolones / Enrofloxacin Residue",
+      "origin": "East Coast India",
+      "refusalDate": "2026-07-24",
+      "action": "Refused Entry · 5+ Clean Lots Petition Required"
+    }
+  ]
+}

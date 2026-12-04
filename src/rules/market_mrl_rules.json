@@ -1,0 +1,260 @@
+{
+  "schemaVersion": "2.1.0",
+  "lastUpdated": "2026-09-01",
+  "economics": {
+    "avgContainerLossInrCr": 1.14,
+    "avgContainerValueLabel": "~₹1.14 Cr"
+  },
+  "mpedaShaphari": {
+    "ePhtMaxValidityDays": 20,
+    "preHarvestMinLeadDays": 5,
+    "clusterSamplingFormula": "ceil(sqrt(N)) + 1"
+  },
+  "withdrawalPeriodsDays": {
+    "oxytetracycline": 14,
+    "florfenicol": 12,
+    "sulfadimethoxine": 14
+  },
+  "indiaCaaBannedAntimicrobials": {
+    "orderCitation": "CAA Orders S.O. 1158(E), S.O. 1981(E) & S.O. 4338(E) — 75 Prohibited Antimicrobials & Pharmacologically Active Substances",
+    "zeroToleranceKeys": [
+      "chloramphenicol",
+      "nitrofuran",
+      "aoz",
+      "amoz",
+      "ahd",
+      "sem",
+      "dnsh",
+      "malachite_green",
+      "crystal_violet",
+      "nitroimidazoles",
+      "colistin",
+      "furazolidone",
+      "furaltadone",
+      "nitrofurantoin",
+      "nitrofurazone"
+    ],
+    "displayAliases": {
+      "chloramphenicol": "Chloramphenicol",
+      "nitrofuran": "Nitrofurans (Parent)",
+      "aoz": "Nitrofuran Metabolite (AOZ)",
+      "amoz": "Nitrofuran Metabolite (AMOZ)",
+      "ahd": "Nitrofuran Metabolite (AHD)",
+      "sem": "Nitrofuran Metabolite (SEM)",
+      "dnsh": "Nifursol Metabolite (DNSH)",
+      "malachite_green": "Malachite Green / Leucomalachite Green",
+      "crystal_violet": "Crystal Violet / Leucocrystal Violet",
+      "nitroimidazoles": "Nitroimidazoles (Metronidazole / Dimetridazole)",
+      "colistin": "Colistin (Polymyxin E)",
+      "furazolidone": "Furazolidone",
+      "furaltadone": "Furaltadone",
+      "nitrofurantoin": "Nitrofurantoin",
+      "nitrofurazone": "Nitrofurazone"
+    }
+  },
+  "markets": {
+    "USA": {
+      "code": "USA",
+      "displayName": "USA (FDA)",
+      "authority": "US FDA Import Alerts 16-124 / 16-127 / 16-129 (DWPE)",
+      "fdaApiUrl": "https://api-datadashboard.fda.gov/v1/import_refusals",
+      "ePhtRequired": true,
+      "bannedSubstances": [
+        { "key": "chloramphenicol", "name": "Chloramphenicol", "limitUgKg": 0, "limitDisplay": "ND (<0.30)", "reason": "Import Alert 16-124 / 16-127 ban" },
+        { "key": "aoz", "name": "Nitrofurans (AOZ / AMOZ / AHD / SEM)", "limitUgKg": 0, "limitDisplay": "Zero Tol.", "reason": "Import Alert 16-129 zero tolerance" },
+        { "key": "malachite_green", "name": "Malachite Green / LMG", "limitUgKg": 0, "limitDisplay": "Zero Tol.", "reason": "Unapproved aquaculture dye" }
+      ],
+      "mrlsUgKg": {
+        "oxytetracycline": { "name": "Oxytetracycline", "limit": 200.0, "limitDisplay": "MRL 200.0", "note": "FDA tolerance in uncooked shrimp muscle" },
+        "florfenicol": { "name": "Florfenicol", "limit": 1000.0, "limitDisplay": "MRL 1000.0", "note": "Permitted with 12-day withdrawal" },
+        "sulfadimethoxine": { "name": "Sulfadimethoxine / Ormetoprim", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "Approved under VFD with 14-day withdrawal" }
+      }
+    },
+    "EU": {
+      "code": "EU",
+      "displayName": "EU (EFSA)",
+      "authority": "Commission Reg. (EU) 2019/1871 & 2023/411 (TRACES)",
+      "ePhtRequired": true,
+      "bannedSubstances": [
+        { "key": "chloramphenicol", "name": "Chloramphenicol", "limitUgKg": 0.15, "limitDisplay": "RPA 0.15", "reason": "Exceeds EU RPA 0.15 µg/kg" },
+        { "key": "aoz", "name": "Nitrofuran Metabolites (AOZ/AMOZ/AHD/SEM)", "limitUgKg": 0.5, "limitDisplay": "RPA 0.50", "reason": "Reg. 2019/1871 RPA 0.50 µg/kg" },
+        { "key": "malachite_green", "name": "Malachite Green / LMG", "limitUgKg": 0.5, "limitDisplay": "RPA 0.50", "reason": "Sum of MG + LMG RPA 0.50 µg/kg" }
+      ],
+      "mrlsUgKg": {
+        "oxytetracycline": { "name": "Oxytetracycline", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "EU Reg 37/2010 muscle MRL" },
+        "florfenicol": { "name": "Florfenicol", "limit": 1000.0, "limitDisplay": "MRL 1000.0", "note": "EU Reg 37/2010 muscle MRL" },
+        "sulfadimethoxine": { "name": "Sulfonamides (Combined)", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "All sulfonamide residues combined" }
+      }
+    },
+    "Japan": {
+      "code": "Japan",
+      "displayName": "Japan (MHLW)",
+      "authority": "Japan MHLW Positive List System & IFIS Inspection",
+      "ePhtRequired": true,
+      "bannedSubstances": [
+        { "key": "chloramphenicol", "name": "Chloramphenicol", "limitUgKg": 0, "limitDisplay": "Not Detected", "reason": "Zero-tolerance CAP ban" },
+        { "key": "aoz", "name": "Nitrofurans (AOZ / AMOZ)", "limitUgKg": 0, "limitDisplay": "Not Detected", "reason": "Triggers 100% MHLW inspection order" },
+        { "key": "malachite_green", "name": "Malachite Green", "limitUgKg": 0, "limitDisplay": "Not Detected", "reason": "Prohibited in aquaculture imports" }
+      ],
+      "mrlsUgKg": {
+        "oxytetracycline": { "name": "Oxytetracycline", "limit": 200.0, "limitDisplay": "MRL 200.0", "note": "MHLW Positive List standard" },
+        "florfenicol": { "name": "Florfenicol", "limit": 200.0, "limitDisplay": "MRL 200.0", "note": "MHLW Positive List standard" },
+        "sulfadimethoxine": { "name": "Sulfadiazine / Sulfonamides", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "Uniform MRL across crustaceans" }
+      }
+    },
+    "China": {
+      "code": "China",
+      "displayName": "China (GACC)",
+      "authority": "GACC Decree 248/249 & GB 31650-2019",
+      "ePhtRequired": true,
+      "bannedSubstances": [
+        { "key": "chloramphenicol", "name": "Chloramphenicol", "limitUgKg": 0, "limitDisplay": "ND (<0.10)", "reason": "Prohibited under GB 31650" },
+        { "key": "aoz", "name": "Nitrofurans (AOZ / AMOZ / AHD / SEM)", "limitUgKg": 0, "limitDisplay": "Not Detected", "reason": "Zero tolerance at GACC port labs" },
+        { "key": "malachite_green", "name": "Malachite Green", "limitUgKg": 0, "limitDisplay": "Not Detected", "reason": "Zero tolerance" }
+      ],
+      "mrlsUgKg": {
+        "oxytetracycline": { "name": "Oxytetracycline", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "GB 31650-2019 national food safety limit" },
+        "florfenicol": { "name": "Florfenicol", "limit": 1000.0, "limitDisplay": "MRL 1000.0", "note": "GB 31650-2019 muscle MRL" },
+        "sulfadimethoxine": { "name": "Sulfonamides (Total)", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "GB 31650-2019 muscle MRL" }
+      }
+    }
+  },
+  "guidelinesDirectory": {
+    "caa": {
+      "label": "India CAA (75 Bans)",
+      "authorityHeader": "Coastal Aquaculture Authority (CAA) & MPEDA / SHAPHARI — S.O. 1158(E), S.O. 1981(E) & S.O. 4338(E)",
+      "regulatorySummary": "Mandatory domestic zero-tolerance gate across all registered hatcheries, broodstock multiplication centers, and coastal shrimp farms prior to pond harvest.",
+      "banned": [
+        { "name": "Chloramphenicol (CAP)", "code": "Zero Tol. · S.O. 1158(E)", "note": "Complete ban across hatcheries, feed mills, and grow-out ponds; LC-MS/MS Non-Detect mandatory." },
+        { "name": "Nitrofurans & Metabolites (Furazolidone, Furaltadone, Nitrofurantoin, Nitrofurazone — AOZ, AMOZ, AHD, SEM)", "code": "Zero Tol. · 75-Ban List", "note": "Protein-bound metabolites persist in muscle tissue; prohibited in all aquaculture inputs and probiotics." },
+        { "name": "Nitroimidazoles (Metronidazole, Dimetridazole, Ronidazole, Ipronidazole)", "code": "Zero Tol. · S.O. 1981(E)", "note": "Prohibited antiprotozoal/antibacterial compounds banned in coastal aquaculture." },
+        { "name": "Triphenylmethane Dyes (Malachite Green, Leucomalachite Green, Crystal Violet, Leucocrystal Violet)", "code": "Zero Tol. · S.O. 1158(E)", "note": "Banned antifungal dyes frequently detected via hatchery/transport water contamination." },
+        { "name": "Fluoroquinolones & Quinolones (Enrofloxacin, Ciprofloxacin, Sarafloxacin, Norfloxacin, Oxolinic Acid)", "code": "Zero Tol. · S.O. 4338(E)", "note": "Prohibited across Indian shrimp farming even where importing nations set numeric uniform limits." },
+        { "name": "Critically Important Antimicrobials (Colistin / Polymyxin E, Vancomycin, Glycopeptides) & Nifursol (DNSH)", "code": "Zero Tol. · 2026 Expansion", "note": "Added under CAA 75-substance prohibition to prevent antimicrobial resistance & export bans." },
+        { "name": "Stilbenes, Hormones, Corticosteroids & Beta-Agonists (DES, Methyltestosterone, Clenbuterol)", "code": "Zero Tol. · S.O. 4338(E)", "note": "Pharmacologically active growth promoters strictly prohibited in crustacean aquaculture." }
+      ],
+      "mrls": [
+        { "name": "Oxytetracycline (OTC)", "limit": "100.0 µg/kg", "note": "Permitted only under qualified aquaculture veterinarian prescription; 14-day pre-harvest withdrawal mandatory." },
+        { "name": "Chlortetracycline & Tetracycline", "limit": "100.0 µg/kg", "note": "Combined tetracycline parent residue threshold aligned with EU/China standards (14-day withdrawal)." },
+        { "name": "Florfenicol", "limit": "1000.0 µg/kg", "note": "Approved veterinary therapy for bacterial vibriosis; 12-day pre-harvest withdrawal before e-PHT draw." },
+        { "name": "Sulfadimethoxine / Sulfonamides (Total)", "limit": "100.0 µg/kg", "note": "Combined sulfonamide limit in edible shrimp muscle; 14-day withdrawal & medicine log entry required." },
+        { "name": "Trimethoprim", "limit": "50.0 µg/kg", "note": "When co-formulated with sulfonamides; 14-day withdrawal & batch testing required." }
+      ],
+      "validity": [
+        { "rule": "MPEDA e-PHT Lab Certificate", "window": "20 Calendar Days", "detail": "Issued exclusively by MPEDA/EIA approved QC laboratories (ELISA + LC-MS/MS); expires 20 days after sample draw." },
+        { "rule": "Pre-Harvest Sampling Lead Time", "window": "≥ 5 Days Pre-Harvest", "detail": "Laboratory sample must be collected at pond-side at least 5 days before harvest net deployment." },
+        { "rule": "CAA Farm ID & SHAPHARI Seed Certificate", "window": "Active Annual", "detail": "Every pond harvest batch must trace cleanly to a valid CAA-registered farm and SHAPHARI SPF hatchery." }
+      ],
+      "enforcement": [
+        { "mechanism": "SHAPHARI Cluster Pond Sampling Formula", "threshold": "ceil(√N) + 1 Ponds", "action": "Minimum randomized pond count sampled across registered aquaculture farm clusters during harvesting cycles." },
+        { "mechanism": "Positive Zero-Tolerance Pond Hit", "threshold": "Any > 0.00 µg/kg", "action": "Immediate harvest freeze, pond crop quarantine/destruction order, and CAA/MPEDA traceback to feed & hatchery." },
+        { "mechanism": "Antibiotic-Free Input Verification", "threshold": "Mandatory Ledger", "action": "Farm Input & Medicine Log cross-checked against e-PHT LC-MS/MS results; unlisted treatments trigger automatic block." }
+      ]
+    },
+    "usa": {
+      "label": "USA (FDA)",
+      "authorityHeader": "U.S. Food & Drug Administration — Import Alerts 16-124, 16-127 & 16-129 + NOAA SIMP",
+      "regulatorySummary": "Strict Detention Without Physical Examination (DWPE) regime enforced at US ports of entry for Indian farmed shrimp showing unapproved animal drug traces.",
+      "banned": [
+        { "name": "Chloramphenicol (CAP)", "code": "IA 16-124 / 16-127", "note": "Zero tolerance (analytical LOD < 0.30 µg/kg). Detection places exporter/processor immediately on DWPE Red List." },
+        { "name": "Nitrofurans (AOZ, AMOZ, AHD, SEM)", "code": "IA 16-129 · Zero Tol.", "note": "Unapproved new animal drug under FD&C Act; zero tolerance across all four metabolites." },
+        { "name": "Fluoroquinolones (Enrofloxacin, Ciprofloxacin, Sarafloxacin)", "code": "IA 16-129 · Zero Tol.", "note": "Extralabel use in food-producing aquaculture is strictly illegal under US law." },
+        { "name": "Malachite Green / Leucomalachite Green & Gentian Violet", "code": "IA 16-124 · Zero Tol.", "note": "Prohibited unapproved triphenylmethane aquaculture dyes." }
+      ],
+      "mrls": [
+        { "name": "Oxytetracycline (OTC)", "limit": "200.0 µg/kg", "note": "US FDA tolerance in uncooked crustacean muscle (0.20 ppm); requires verified 14-day withdrawal." },
+        { "name": "Florfenicol", "limit": "1000.0 µg/kg", "note": "Permitted muscle tolerance when backed by veterinary treatment log and 12-day withdrawal." },
+        { "name": "Sulfadimethoxine / Ormetoprim", "limit": "100.0 µg/kg", "note": "Approved aquaculture drug tolerance under Veterinary Feed Directive (VFD); 14-day withdrawal." }
+      ],
+      "validity": [
+        { "rule": "MPEDA e-PHT Residue Certificate", "window": "20 Calendar Days", "detail": "Mandatory pre-export testing documented per farm pond lot prior to processing plant intake." },
+        { "rule": "NOAA SIMP Harvest Traceability", "window": "Per Container Lot", "detail": "Seafood Import Monitoring Program requires full harvest date, pond/farm ID, hatchery & weight linkage." },
+        { "rule": "FDA Prior Notice & Exporter Status Check", "window": "Pre-Shipment", "detail": "Processing plant checked against active FDA Import Refusals & Import Alert 16-124/127/129 lists." }
+      ],
+      "enforcement": [
+        { "mechanism": "DWPE (Detention Without Physical Examination)", "threshold": "1st Positive Sample", "action": "Entire firm placed on Red List; every future US-bound shipment detained automatically at importer's cost." },
+        { "mechanism": "Green List Removal Petition", "threshold": "≥ 5 Consecutive Clean Lots", "action": "Requires minimum 5–12 consecutive private FDA-accredited lab clean analytical packages plus corrective CAPA audit." },
+        { "mechanism": "2025–2026 Refusal Concentration", "threshold": "73% BAP-Certified", "action": "Empirical FDA refusals prove annual third-party farm audits fail to prevent lot-level drug contamination." }
+      ]
+    },
+    "eu": {
+      "label": "European Union (RPAs)",
+      "authorityHeader": "European Commission — Reg. (EU) 2019/1871 (RPAs), Reg. 2023/411 & Reg. 37/2010",
+      "regulatorySummary": "Harmonized Reference Points for Action (RPAs) paired with heightened border inspection frequencies enforced through TRACES NT and RASFF alerts.",
+      "banned": [
+        { "name": "Chloramphenicol (CAP)", "code": "RPA 0.15 µg/kg", "note": "Commission Reg. (EU) 2019/1871: legally binding RPA of 0.15 µg/kg; any result ≥ 0.15 µg/kg triggers rejection." },
+        { "name": "Nitrofuran Metabolites (AOZ, AMOZ, AHD, SEM, DNSH)", "code": "RPA 0.50 µg/kg", "note": "Reg. 2019/1871 sets 0.50 µg/kg RPA per individual metabolite (effective Nov 2022); zero tolerance above RPA." },
+        { "name": "Malachite Green & Leucomalachite Green (Sum)", "code": "RPA 0.50 µg/kg", "note": "Combined MG + LMG must remain strictly below 0.50 µg/kg under Reg. 2019/1871." }
+      ],
+      "mrls": [
+        { "name": "Oxytetracycline (OTC)", "limit": "100.0 µg/kg", "note": "EU Reg. 37/2010 strict muscle MRL (half of USA/Japan limit); enforce full 14-day withdrawal." },
+        { "name": "Sulfonamides (Combined Total)", "limit": "100.0 µg/kg", "note": "Sum of all sulfonamide residues in muscle must stay ≤ 100.0 µg/kg." },
+        { "name": "Florfenicol", "limit": "1000.0 µg/kg", "note": "EU Reg. 37/2010 muscle MRL (sum of florfenicol and florfenicol amine); 12-day withdrawal." },
+        { "name": "Trimethoprim", "limit": "50.0 µg/kg", "note": "EU Reg. 37/2010 muscle MRL of 50.0 µg/kg." }
+      ],
+      "validity": [
+        { "rule": "EIC Health Certificate via TRACES NT", "window": "Pre-Dispatch", "detail": "Issued by Export Inspection Council (EIC) linking pre-harvest MPEDA e-PHT lab results to sealed container." },
+        { "rule": "MPEDA e-PHT Pre-Harvest Lab Report", "window": "20 Calendar Days", "detail": "100% pre-export lot testing required for EU-bound black tiger and vannamei shrimp." },
+        { "rule": "DG SANTE EU Establishment Approval", "window": "Active Listing", "detail": "Processor & cold-storage unit must carry valid EU approval number." }
+      ],
+      "enforcement": [
+        { "mechanism": "100% Pre-Export + 50% EU Border Testing", "threshold": "Reg. (EU) 2023/411", "action": "Mandatory 50% physical & laboratory identity sampling at EU Border Control Posts (BCPs) for Indian aquaculture consignments." },
+        { "mechanism": "RASFF Border Rejection Notification", "threshold": "Single RPA Breach", "action": "Consignment destroyed or re-dispatched; public RASFF alert issued across all 27 EU member states." },
+        { "mechanism": "Processor EU Listing Suspension", "threshold": "Repeated RASFF Hits", "action": "Multiple residue rejections trigger temporary delisting of the processing establishment by EIC/DG SANTE." }
+      ]
+    },
+    "japan": {
+      "label": "Japan (MHLW)",
+      "authorityHeader": "Japan Ministry of Health, Labour & Welfare (MHLW) — Positive List System & IFIS Port Inspection",
+      "regulatorySummary": "Rigorous quarantine monitoring under the Food Sanitation Act where positive residue findings rapidly escalate Indian shrimp into 100% Inspection Orders.",
+      "banned": [
+        { "name": "Chloramphenicol (CAP)", "code": "Not Detected", "note": "Zero tolerance under MHLW Positive List System; no safe MRL permitted in any seafood import." },
+        { "name": "Nitrofurans (AOZ, AMOZ, AHD, SEM)", "code": "Not Detected", "note": "Zero tolerance; detection immediately triggers 100% inspection order enforcement." },
+        { "name": "Malachite Green & Crystal Violet", "code": "Not Detected", "note": "Prohibited substances; tested rigorously by quarantine stations via LC-MS/MS." },
+        { "name": "Ethoxyquin (Feed Antioxidant Control)", "code": "10.0 µg/kg Uniform", "note": "Strict historic enforcement (0.01–0.2 ppm depending on MRL revision); verify feed log declaration." }
+      ],
+      "mrls": [
+        { "name": "Oxytetracycline (OTC)", "limit": "200.0 µg/kg", "note": "MHLW Positive List crustacean MRL (0.20 ppm); requires 14-day withdrawal & e-PHT backing." },
+        { "name": "Florfenicol", "limit": "200.0 µg/kg", "note": "Significantly stricter than EU/USA/China (0.20 ppm vs 1.0 ppm elsewhere); verify dose clearance." },
+        { "name": "Sulfadiazine / Sulfonamides", "limit": "100.0 µg/kg", "note": "MHLW crustacean MRL 0.10 ppm." },
+        { "name": "Default Uniform Limit (Unlisted Drugs)", "limit": "10.0 µg/kg", "note": "Any veterinary drug without an explicit shrimp MRL defaults to 0.01 ppm (10 µg/kg) — and CAA bans still override domestically." }
+      ],
+      "validity": [
+        { "rule": "MPEDA e-PHT & Antibiotic-Free Certificate", "window": "20 Calendar Days", "detail": "Pond-level pre-harvest testing matching shipping invoice and lot code." },
+        { "rule": "IFIS Electronic Import Notification", "window": "Pre-Arrival", "detail": "Filed through Nippon Automated Cargo and Port Consolidated System (NACCS / FAINS)." }
+      ],
+      "enforcement": [
+        { "mechanism": "100% Inspection Order (Article 26)", "threshold": "Single Violation Trigger", "action": "Once MHLW issues an Inspection Order (e.g. Furazolidone/AOZ), every Indian shrimp lot is held at port pending paid quarantine testing." },
+        { "mechanism": "Bonded Warehouse Hold Cost", "threshold": "100% Consignment Hold", "action": "Cargo cannot enter commerce during 7–14 day quarantine testing; rejection mandates destruction or return." },
+        { "mechanism": "Order Lifting Requirement", "threshold": "2+ Years Zero Violations", "action": "Bilateral government assurances + ~300+ consecutive violation-free entries required before MHLW downgrades back to monitoring." }
+      ]
+    },
+    "china": {
+      "label": "China (GACC)",
+      "authorityHeader": "General Administration of Customs of China (GACC) — Decree 248 / 249 & GB 31650-2019",
+      "regulatorySummary": "Mandatory 5-year CIFER establishment registration coupled with GB 31650-2019 food safety limits and strict port-of-entry laboratory testing.",
+      "banned": [
+        { "name": "Chloramphenicol (CAP)", "code": "ND (<0.10 µg/kg)", "note": "MARA Announcement No. 250 prohibited antimicrobial in all edible aquatic animals." },
+        { "name": "Nitrofurans (AOZ, AMOZ, AHD, SEM)", "code": "Not Detected", "note": "Zero tolerance at GACC port inspection laboratories; protein-bound LC-MS/MS screen applied." },
+        { "name": "Malachite Green / Leucomalachite Green", "code": "Not Detected", "note": "Zero tolerance prohibited dye across chilled and frozen crustacean shipments." },
+        { "name": "Nitroimidazoles (Metronidazole, Dimetridazole)", "code": "Not Detected", "note": "Banned in aquaculture production under MARA 250 & GB 31650." }
+      ],
+      "mrls": [
+        { "name": "Oxytetracycline (OTC)", "limit": "100.0 µg/kg", "note": "GB 31650-2019 national food safety MRL in crustacean muscle; enforce full 14-day withdrawal." },
+        { "name": "Florfenicol", "limit": "1000.0 µg/kg", "note": "GB 31650-2019 edible muscle MRL; 12-day withdrawal mandatory." },
+        { "name": "Sulfonamides (Combined Total)", "limit": "100.0 µg/kg", "note": "GB 31650-2019 total sulfonamides limit across crustaceans." },
+        { "name": "Tetracycline / Chlortetracycline", "limit": "100.0 µg/kg", "note": "GB 31650-2019 aligned tetracycline residue cap." }
+      ],
+      "validity": [
+        { "rule": "GACC Decree 248 CIFER Registration", "window": "5 Years Validity", "detail": "Every processing plant & cold store must maintain active CIFER registration printed on both inner and outer cartons." },
+        { "rule": "Decree 249 Sanitary Health Certificate", "window": "Per Shipment", "detail": "Issued by EIC / MPEDA attesting product compliance with GB 31650 and absence of prohibited drugs." },
+        { "rule": "MPEDA e-PHT Lab Certificate", "window": "20 Calendar Days", "detail": "Links pre-harvest residue clearance cleanly to pond Farm ID and Harvest Batch Slip." }
+      ],
+      "enforcement": [
+        { "mechanism": "Automatic GACC CIFER Suspension", "threshold": "Positive Residue Hit", "action": "Residue non-compliance or quarantine pathogen detection can immediately suspend the exporter's CIFER registration code." },
+        { "mechanism": "Unregistered Carton Rejection", "threshold": "Decree 248 Mismatch", "action": "Incorrect or expired CIFER code on master cartons results in immediate return or port destruction without sampling." },
+        { "mechanism": "Targeted Port Risk Surveillance", "threshold": "100% High-Risk Lanes", "action": "GACC applies intensified sampling ratios on origins with recent GB 31650 residue rejections." }
+      ]
+    }
+  }
+}
