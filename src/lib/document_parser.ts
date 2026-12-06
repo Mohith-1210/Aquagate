@@ -1,137 +1,29 @@
-import { inflateSync } from "node:zlib";
+import { extractDocumentTextTier1 } from "@/lib/pdf-extractor";
+import {
+  MANDATORY_DOCS,
+  MANDATORY_DOC_KEYS,
+  assignOptimalOneToOneSlots,
+  type MandatoryDocSpec,
+} from "@/lib/doc_taxonomy";
 import type { ClassifiedDocType, ClassifyFileResult, MandatoryDocKey } from "@/types/audit";
 
-export interface MandatoryDocSpec {
-  num: string;
-  key: MandatoryDocKey;
-  title: string;
-  shortLabel: string;
-  detail: string;
-}
-
-export const MANDATORY_DOCS: MandatoryDocSpec[] = [
-  {
-    num: "01",
-    key: "caa_farm_id",
-    title: "1. CAA Farm ID Certificate",
-    shortLabel: "CAA Farm ID Certificate",
-    detail: "Coastal Aquaculture Authority registration number, farm GPS coordinates, and pond unit ID.",
-  },
-  {
-    num: "02",
-    key: "hatchery_cert",
-    title: "2. Hatchery Seed Certificate",
-    shortLabel: "Hatchery Seed Certificate",
-    detail: "CAA / SHAPHARI approved hatchery source code, SPF post-larvae batch, and stocking date.",
-  },
-  {
-    num: "03",
-    key: "input_log",
-    title: "3. Farm Input & Medicine Log",
-    shortLabel: "Farm Input & Medicine Log",
-    detail: "Complete culture-cycle record of feeds, probiotics, and any veterinary drugs with cessation dates.",
-  },
-  {
-    num: "04",
-    key: "mpeda_epht",
-    title: "4. MPEDA e-PHT Lab Test Report",
-    shortLabel: "MPEDA e-PHT Lab Test Report",
-    detail: "ELISA / LC-MS/MS residue measurements (µg/kg) verified within the mandatory 20-day validity window.",
-  },
-  {
-    num: "05",
-    key: "harvest_slip",
-    title: "5. Harvest Batch Slip",
-    shortLabel: "Harvest Batch Slip",
-    detail: "Planned harvest date, estimated biomass tonnage, lot number, and target export destination markets.",
-  },
-];
-
-export const MANDATORY_DOC_KEYS: MandatoryDocKey[] = MANDATORY_DOCS.map((d) => d.key);
+export { MANDATORY_DOCS, MANDATORY_DOC_KEYS, assignOptimalOneToOneSlots };
+export type { MandatoryDocSpec };
 
 /**
- * Extracts readable text from plain text, PDFs (including FlateDecode compressed streams),
- * or metadata headers without external binary dependencies.
+ * Extracts real Unicode readable text from uploaded PDFs via unpdf (or UTF-8 for plain text).
+ * Zero binary latin1 / zlib regex hacks.
  */
-export function extractReadableTextFromBuffer(buf: Buffer, mimeType: string): string {
-  if (!buf || buf.length === 0) return "";
-
-  const isPdf = mimeType.includes("pdf") || buf.subarray(0, 5).toString("latin1") === "%PDF-";
-  if (!isPdf) {
-    // Plain text or image bytes (images mostly yield empty/non-prose unless EXIF/XMP text exists)
-    if (mimeType.startsWith("text/") || mimeType === "application/json") {
-      return buf.toString("utf8");
-    }
-    // Extract printable ASCII runs >= 5 chars (useful for XMP/PNG tEXt chunks)
-    const asciiRuns = buf.toString("latin1").match(/[A-Za-z0-9][A-Za-z0-9\s.,:/_-]{4,}/g) ?? [];
-    return asciiRuns.slice(0, 120).join(" ");
-  }
-
-  const rawLatin = buf.toString("latin1");
-  const chunks: string[] = [];
-
-  // Extract literal PDF strings in raw text blocks
-  const extractPdfLiterals = (source: string): string[] => {
-    const out: string[] = [];
-    const literalRegex = /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*(?:Tj|'|")/g;
-    let match: RegExpExecArray | null;
-    while ((match = literalRegex.exec(source)) !== null) {
-      const cleaned = match[1]
-        .replace(/\\n/g, " ")
-        .replace(/\\r/g, " ")
-        .replace(/\\t/g, " ")
-        .replace(/\\\(/g, "(")
-        .replace(/\\\)/g, ")")
-        .replace(/\\\\/g, "\\");
-      if (cleaned.trim()) out.push(cleaned);
-    }
-    // Also support TJ arrays: [(abc) -12 (def)] TJ
-    const tjArrayRegex = /\[([^\]]+)\]\s*TJ/g;
-    while ((match = tjArrayRegex.exec(source)) !== null) {
-      const inner = match[1].match(/\(([^()\\]*(?:\\.[^()\\]*)*)\)/g);
-      if (inner) {
-        out.push(
-          inner
-            .map((part) => part.slice(1, -1).replace(/\\\(/g, "(").replace(/\\\)/g, ")"))
-            .join("")
-        );
-      }
-    }
-    return out;
-  };
-
-  chunks.push(...extractPdfLiterals(rawLatin));
-
-  // Decompress FlateDecode streams inside PDF
-  const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
-  let streamMatch: RegExpExecArray | null;
-  while ((streamMatch = streamRegex.exec(rawLatin)) !== null) {
-    const streamStr = streamMatch[1];
-    const streamBuf = Buffer.from(streamStr, "latin1");
-    try {
-      const inflated = inflateSync(streamBuf).toString("latin1");
-      chunks.push(...extractPdfLiterals(inflated));
-    } catch {
-      // Not a zlib stream or truncated — check raw printable text fallback
-      if (/BT[\s\S]*ET/.test(streamStr)) {
-        chunks.push(...extractPdfLiterals(streamStr));
-      }
-    }
-  }
-
-  if (chunks.length > 0) {
-    return chunks.join(" ").replace(/\s+/g, " ").trim();
-  }
-
-  // Fallback printable ASCII runs for non-standard PDFs
-  const runs = rawLatin.match(/[A-Za-z0-9][A-Za-z0-9\s.,:/°_-]{5,}/g) ?? [];
-  return runs.join(" ").slice(0, 8000);
+export async function extractReadableTextFromBuffer(buf: Buffer, mimeType: string): Promise<string> {
+  const { text } = await extractDocumentTextTier1(buf, mimeType);
+  return text;
 }
 
 interface WeightedSignal {
   pattern: RegExp;
   weight: number;
   tag: string;
+  qualifies?: boolean;
 }
 
 const WEIGHTED_CLASSIFICATION_RULES: Array<{
@@ -219,49 +111,115 @@ const WEIGHTED_CLASSIFICATION_RULES: Array<{
       { pattern: /farm[\s_-]*id[\s_-]*certificate/i, weight: 5, tag: "farm_id_certificate" },
       { pattern: /caa[\s_-]*farm[\s_-]*id[\s_-]*certificate/i, weight: 5, tag: "caa_farm_id_certificate" },
       { pattern: /\bcaa_farm_id\b/i, weight: 5, tag: "caa_farm_id" },
-      { pattern: /coastal[\s_-]+aquaculture[\s_-]+authority/i, weight: 2, tag: "coastal aquaculture authority" },
-      { pattern: /gps[\s_-]*coordinates/i, weight: 2, tag: "gps coordinates" },
+      { pattern: /farm[\s_-]*registration/i, weight: 5, tag: "farm registration" },
+      { pattern: /coastal[\s_-]+aquaculture[\s_-]+authority/i, weight: 2, tag: "coastal aquaculture authority", qualifies: false },
+      { pattern: /gps[\s_-]*coordinates/i, weight: 2, tag: "gps coordinates", qualifies: false },
     ],
   },
 ];
+
+export interface DocumentScoreEvaluation {
+  scores: Record<MandatoryDocKey, number>;
+  matchedTags: Record<MandatoryDocKey, string[]>;
+  topKey: MandatoryDocKey;
+  topScore: number;
+}
+
+/**
+ * Evaluates a file across all 5 mandatory categories giving 3x weight to the
+ * filename and first 600 characters (document header/title) vs 1x for body text.
+ */
+export function scoreDocumentAcrossCategories(
+  fileName: string,
+  textContent: string
+): DocumentScoreEvaluation {
+  const normalizedName = fileName.replace(/[_-]+/g, " ");
+  const trimmedText = textContent.trim();
+  const headerSegment = `${normalizedName}\n${trimmedText.slice(0, 600)}`;
+  const bodySegment = trimmedText.slice(600);
+
+  const scores: Record<MandatoryDocKey, number> = {
+    caa_farm_id: 0,
+    hatchery_cert: 0,
+    input_log: 0,
+    mpeda_epht: 0,
+    harvest_slip: 0,
+  };
+  const matchedTags: Record<MandatoryDocKey, string[]> = {
+    caa_farm_id: [],
+    hatchery_cert: [],
+    input_log: [],
+    mpeda_epht: [],
+    harvest_slip: [],
+  };
+
+  for (const rule of WEIGHTED_CLASSIFICATION_RULES) {
+    let score = 0;
+    let hasQualifyingSignal = false;
+    const tags: string[] = [];
+    for (const sig of rule.signals) {
+      let matched = false;
+      if (sig.pattern.test(headerSegment)) {
+        score += sig.weight * 3;
+        tags.push(sig.tag);
+        matched = true;
+      } else if (
+        (bodySegment && sig.pattern.test(bodySegment)) ||
+        (trimmedText && sig.pattern.test(trimmedText))
+      ) {
+        score += sig.weight;
+        tags.push(sig.tag);
+        matched = true;
+      }
+      if (matched && sig.qualifies !== false) {
+        hasQualifyingSignal = true;
+      }
+    }
+    scores[rule.key] = hasQualifyingSignal ? score : 0;
+    matchedTags[rule.key] = hasQualifyingSignal ? tags : [];
+  }
+
+  let topKey: MandatoryDocKey = "caa_farm_id";
+  let topScore = -1;
+  for (const key of MANDATORY_DOC_KEYS) {
+    if (scores[key] > topScore) {
+      topScore = scores[key];
+      topKey = key;
+    }
+  }
+
+  return { scores, matchedTags, topKey, topScore };
+}
 
 export function classifyDocumentByContentAndName(
   fileName: string,
   textContent: string
 ): ClassifyFileResult {
-  // Normalize underscores/hyphens to spaces in filename copy so word boundaries match cleanly
-  const normalizedName = fileName.replace(/[_-]+/g, " ");
-  const corpus = `${normalizedName}\n${textContent.trim()}`;
+  const evaluation = scoreDocumentAcrossCategories(fileName, textContent);
 
-  const scored = WEIGHTED_CLASSIFICATION_RULES.map((rule) => {
-    let score = 0;
-    const matchedTags: string[] = [];
-    for (const sig of rule.signals) {
-      if (sig.pattern.test(corpus)) {
-        score += sig.weight;
-        matchedTags.push(sig.tag);
-      }
-    }
-    return { rule, score, matchedTags };
-  }).sort((a, b) => b.score - a.score);
-
-  const top = scored[0];
-  if (!top || top.score < 3) {
+  if (evaluation.topScore < 3) {
     return {
       fileName,
       docType: "unrecognized",
       confidence: "low",
       reason: "Unrecognized document — please upload one of the 5 required pre-harvest records.",
       method: "content-keyword-fallback",
+      scores: evaluation.scores,
     };
   }
 
+  const label =
+    WEIGHTED_CLASSIFICATION_RULES.find((r) => r.key === evaluation.topKey)?.label ??
+    evaluation.topKey;
+  const tags = evaluation.matchedTags[evaluation.topKey];
+
   return {
     fileName,
-    docType: top.rule.key,
-    confidence: top.score >= 10 ? "high" : top.score >= 5 ? "medium" : "low",
-    reason: `Matched ${top.rule.label} (${top.matchedTags.slice(0, 3).join(", ")})`,
+    docType: evaluation.topKey,
+    confidence: evaluation.topScore >= 10 ? "high" : evaluation.topScore >= 5 ? "medium" : "low",
+    reason: `Matched ${label} (${tags.slice(0, 3).join(", ")})`,
     method: "content-keyword-fallback",
+    scores: evaluation.scores,
   };
 }
 

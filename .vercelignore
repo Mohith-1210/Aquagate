@@ -1,8 +1,13 @@
 .agent/
+.agents/
+.gsd/
+.gemini/
 .next/
 node_modules/
 .env
 .env.*
 !.env.example
+PRD.md
+progress.txt
 *.tsbuildinfo
 ppt-master/

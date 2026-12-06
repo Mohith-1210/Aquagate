@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     ".agent/**",
     "ppt-master/**",
+    "public/pdf.worker.min.mjs",
   ]),
 ]);
 

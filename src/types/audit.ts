@@ -13,14 +13,22 @@ export interface ClassifyFileResult {
   confidence: "high" | "medium" | "low";
   reason: string;
   method: "gemini-2.5-flash" | "content-keyword-fallback";
+  scores?: Record<MandatoryDocKey, number>;
 }
 
 export type AuditVerdictStatus = "Export Ready" | "Partially Eligible" | "Blocked";
+export type CanonicalVerdictLabel =
+  | "CLEARED FOR EXPORT"
+  | "EXPORT BLOCKED"
+  | "DELAY HARVEST"
+  | "HOLD — RE-CERTIFICATION REQUIRED";
 export type VerdictTone = "sage" | "ochre" | "crimson";
 
 export interface ExtractedInputUsage {
   name: string;
   applicationDate: string;
+  dosage?: string;
+  withdrawalDays?: number;
   sourceFile: string;
   pageCitation: string;
 }
@@ -29,6 +37,7 @@ export interface ExtractedAnalyte {
   key: string;
   name: string;
   measuredUgKg: number;
+  explicitlyPrinted?: boolean;
   sourceFile?: string;
   pageCitation: string;
 }
@@ -38,6 +47,7 @@ export interface DocumentClaimRecord {
   fileName: string;
   farmId?: string;
   pondNumber?: string;
+  lotId?: string;
   species?: string;
   documentDate?: string;
 }
@@ -53,14 +63,22 @@ export interface ExtractedLotData {
   inputsUsed: ExtractedInputUsage[];
   inputsAndDates: string[];
   labAnalytesUgKg: ExtractedAnalyte[];
+  ephtCertId?: string;
+  ephtSampleDate?: string;
   ephtIssueDate: string;
+  testingLab?: string;
   ePhtAgeDays: number;
   samplingLeadDays: number;
   harvestDate: string;
   tonnageMt: number;
+  labDataExtracted?: boolean;
   documentClaims: DocumentClaimRecord[];
   pageCitations: string[];
-  extractionSource: "gemini-2.5-flash" | "local-parser-fallback";
+  extractionSource:
+    | "gemini-2.5-flash"
+    | "gemini-2.5-flash+deterministic"
+    | "gemini-2.5-flash-ocr"
+    | "deterministic-parser";
 }
 
 export interface IntegrityConflict {
@@ -113,6 +131,10 @@ export interface MarketVerdictCard {
   measured: string;
   limit: string;
   reason: string;
+  failingRule?: string;
+  legalCitation?: string;
+  extractedValueUgKg?: number;
+  thresholdValueUgKg?: number;
   thresholdBar?: MarketThresholdBarData;
 }
 
@@ -145,6 +167,7 @@ export interface AuditRunResult {
   timestamp: string;
   countriesSummary: string;
   verdictStatus: AuditVerdictStatus;
+  verdictLabel?: CanonicalVerdictLabel;
   tone: VerdictTone;
   header: string;
   summary: string;
@@ -155,6 +178,7 @@ export interface AuditRunResult {
   steps: AgentTraceStep[];
   markets: MarketVerdictCard[];
   preventedLossInrCr: number;
+  sha256Seal?: string;
   fdaContext?: FdaRefusalsContext;
 }
 

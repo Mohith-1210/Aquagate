@@ -1,137 +1,168 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
+import Image from "next/image";
+import Link from "next/link";
+
+const CTA_REVEAL_SEC = 2.6;
+const CTA_SAFETY_TIMEOUT_MS = 3600;
+const READY_FALLBACK_MS = 600;
 
 export default function OpeningSplashPage() {
-  const router = useRouter();
-  const [isExiting, setIsExiting] = useState(false);
-  const navTimerRef = useRef<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoReady, setVideoReady] = useState(false);
+  const [showCta, setShowCta] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
 
   useEffect(() => {
-    return () => {
-      if (navTimerRef.current !== null) {
-        window.clearTimeout(navTimerRef.current);
-      }
-    };
-  }, []);
+    const ctaTimer = window.setTimeout(() => {
+      setShowCta(true);
+    }, CTA_SAFETY_TIMEOUT_MS);
 
-  const handleEnter = () => {
-    if (isExiting) return;
-    setIsExiting(true);
-    navTimerRef.current = window.setTimeout(() => {
-      router.push("/audit");
-    }, 280);
-  };
+    const video = videoRef.current;
+    if (!video || videoFailed) {
+      return () => window.clearTimeout(ctaTimer);
+    }
+
+    let rafId = 0;
+    const readyTimer = window.setTimeout(() => {
+      if (video.readyState >= 2) {
+        setVideoReady(true);
+      }
+    }, READY_FALLBACK_MS);
+
+    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+    if (prefersReducedMotion) {
+      const seekFinalFrame = () => {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          video.currentTime = Math.max(0, video.duration - 0.05);
+        }
+        video.pause();
+        setVideoReady(true);
+        setShowCta(true);
+      };
+
+      if (video.readyState >= 2) {
+        rafId = window.requestAnimationFrame(seekFinalFrame);
+      } else {
+        video.addEventListener("loadeddata", seekFinalFrame, { once: true });
+      }
+      return () => {
+        window.clearTimeout(ctaTimer);
+        window.clearTimeout(readyTimer);
+        if (rafId) window.cancelAnimationFrame(rafId);
+        video.removeEventListener("loadeddata", seekFinalFrame);
+      };
+    }
+
+    // Reveal immediately via rAF if the video was already decoded from cache before hydration
+    if (video.readyState >= 2) {
+      rafId = window.requestAnimationFrame(() => {
+        setVideoReady(true);
+      });
+    }
+
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        if (video.readyState >= 2) {
+          setVideoReady(true);
+        }
+        setShowCta(true);
+      });
+    }
+
+    return () => {
+      window.clearTimeout(ctaTimer);
+      window.clearTimeout(readyTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [videoFailed]);
 
   return (
-    <motion.main
-      initial={{ opacity: 1 }}
-      animate={{ opacity: isExiting ? 0 : 1, scale: isExiting ? 0.988 : 1 }}
-      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      className="w-screen min-h-screen bg-surface relative flex items-center justify-center overflow-hidden"
-    >
-      {/* Stage 1 (0–1.2s): Delicate SVG stroke-draw contour lines spanning 100% of viewport */}
-      <svg
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-        className="pointer-events-none select-none fixed inset-0 w-screen h-screen z-0"
-      >
-        <motion.path
-          d="M-40 620 C 260 510, 480 710, 820 560 C 1080 445, 1260 520, 1490 420"
-          fill="none"
-          stroke="#B8A58E"
-          strokeWidth="1.25"
-          initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 0.42 }}
-          transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
-        />
-        <motion.path
-          d="M-30 280 C 290 190, 520 340, 860 220 C 1120 128, 1300 225, 1480 140"
-          fill="none"
-          stroke="#D9CBB8"
-          strokeWidth="1.2"
-          initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 0.5 }}
-          transition={{ duration: 1.2, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-        />
-        <motion.path
-          d="M-60 770 C 310 675, 620 825, 960 695 C 1180 610, 1340 670, 1500 590"
-          fill="none"
-          stroke="#D95D39"
-          strokeWidth="0.9"
-          initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 0.18 }}
-          transition={{ duration: 1.2, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
-        />
-        <motion.circle
-          cx="1160"
-          cy="210"
-          r="155"
-          fill="none"
-          stroke="#D9CBB8"
-          strokeWidth="1"
-          initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 0.35 }}
-          transition={{ duration: 1.15, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-        />
-      </svg>
-
-      {/* Full-viewport edge-to-edge composition */}
-      <div className="relative z-10 w-screen min-h-screen flex items-center justify-center">
-        <div className="relative w-screen h-screen flex flex-col items-center justify-center">
-          {/* Stage 1 (0–1.2s): Painterly shrimp artwork fade-in, gentle scale & subtle ambient float */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full h-full flex items-center justify-center px-4 md:px-10"
-          >
-            <motion.img
-              src="/images/painterly-shrimp.png"
-              alt="Sweeping terracotta and espresso ink illustration of a Pacific white shrimp"
-              animate={{ y: [0, -6, 0] }}
-              transition={{ duration: 7, repeat: Infinity, ease: "easeInOut", delay: 1.2 }}
-              className="w-full max-w-[1380px] h-auto max-h-[92vh] object-contain mix-blend-multiply brightness-[1.03] contrast-[1.04] [mask-image:radial-gradient(ellipse_at_center,black_62%,transparent_96%)] pointer-events-none select-none"
+    <main className="min-h-screen w-screen overflow-hidden relative select-none bg-[#F1E9DE]">
+      {/* Full-viewport hero shrimp video stage: zero box, zero black flash, watermark scaled off-screen */}
+      <div className="fixed inset-0 w-screen h-screen flex items-center justify-center pointer-events-none overflow-hidden">
+        {!videoFailed ? (
+          <div className="relative aspect-video w-[min(100vw,calc(100vh*16/9))] scale-[1.22] -translate-y-[4vh]">
+            <video
+              ref={videoRef}
+              src="/videos/shrimp-intro.mp4"
+              autoPlay
+              muted
+              playsInline
+              preload="auto"
+              onLoadedData={() => setVideoReady(true)}
+              onPlaying={() => setVideoReady(true)}
+              onTimeUpdate={(e) => {
+                if (!showCta && e.currentTarget.currentTime >= CTA_REVEAL_SEC) {
+                  setShowCta(true);
+                }
+              }}
+              onEnded={() => {
+                setVideoReady(true);
+                setShowCta(true);
+              }}
+              onError={() => {
+                setVideoFailed(true);
+                setVideoReady(true);
+                setShowCta(true);
+              }}
+              style={{
+                filter: "brightness(1.035) contrast(1.07) saturate(1.06)",
+                maskImage:
+                  "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
+                WebkitMaskImage:
+                  "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
+              }}
+              className={`w-full h-full object-contain object-center transition-opacity duration-300 ${
+                videoReady ? "opacity-100" : "opacity-0"
+              }`}
             />
-          </motion.div>
-
-          {/* Typography & CTA tucked neatly inside the open negative space beneath the inner arch */}
-          <div className="static md:absolute md:left-[18%] md:right-[30%] md:bottom-[15%] pb-10 md:pb-0 px-6 flex flex-col items-center text-center gap-gutter-md">
-            {/* Stage 2 (1.0–1.6s): Title + signature line upward fade-in */}
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 1.0, ease: [0.22, 1, 0.36, 1] }}
-              className="flex flex-col items-center gap-gutter-xs"
-            >
-              <h1 className="font-display text-display-lg text-on-surface tracking-tight text-[42px] sm:text-[52px] leading-[48px] sm:leading-[58px]">
-                AquaGate
-              </h1>
-              <p className="font-body text-title-lg text-on-surface-variant text-pretty">
-                Verified before the net hits the water.
-              </p>
-            </motion.div>
-
-            {/* Stage 3 (1.5–2.0s): Enter AquaGate button fade-in */}
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 1.5, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <button
-                type="button"
-                onClick={handleEnter}
-                className="inline-flex items-center justify-center gap-gutter-sm px-8 py-3.5 rounded-full bg-espresso text-on-espresso hover:bg-espresso-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta transition-colors duration-state-change ease-out cursor-pointer"
-              >
-                <span className="font-label text-label-lg">Enter AquaGate →</span>
-              </button>
-            </motion.div>
+            {/* Soft feathered corner veil aligned cleanly over the video's bottom-right watermark */}
+            <div
+              aria-hidden="true"
+              className="absolute bottom-0 right-0 w-36 h-28 pointer-events-none"
+              style={{
+                background: "radial-gradient(circle at 80% 80%, #F1E9DE 60%, transparent 100%)",
+              }}
+            />
           </div>
-        </div>
+        ) : (
+          <Image
+            src="/images/painterly-shrimp-transparent.png"
+            alt="AquaGate watercolor shrimp"
+            width={1013}
+            height={737}
+            unoptimized
+            priority
+            className="w-[75vw] max-w-[900px] h-auto object-contain -translate-y-[6vh] pointer-events-none select-none"
+          />
+        )}
       </div>
-    </motion.main>
+
+      {/* Stationary foreground typography & delayed CTA anchored over lower-center */}
+      <div className="fixed inset-x-0 bottom-[7vh] z-10 flex flex-col items-center text-center px-6">
+        <h1 className="font-display text-5xl sm:text-6xl text-[#261A14] tracking-tight">
+          AquaGate
+        </h1>
+        <p className="font-body text-base sm:text-lg text-[#261A14]/75 mt-2">
+          Verified before the net hits the water.
+        </p>
+        <Link
+          href="/audit"
+          aria-hidden={!showCta}
+          tabIndex={showCta ? 0 : -1}
+          className={`bg-[#261A14] text-[#FAF6F0] px-7 py-3 rounded-full text-sm font-medium hover:bg-[#D95D39] transition-all duration-700 mt-5 ${
+            showCta
+              ? "opacity-100 translate-y-0 pointer-events-auto"
+              : "opacity-0 translate-y-2 pointer-events-none"
+          }`}
+        >
+          Enter AquaGate →
+        </Link>
+      </div>
+    </main>
   );
 }

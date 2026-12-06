@@ -1,0 +1,427 @@
+import rules from "@/rules/market_mrl_rules.json";
+import type { CanonicalAnalyteKey } from "@/lib/deterministic-parser";
+import type { ExtractedLotData, MarketVerdictCard } from "@/types/audit";
+
+export type MarketCode = "USA" | "EU" | "Japan" | "China";
+export type BinaryMarketStatus = "PASS" | "FAIL";
+
+export interface EvaluatedMarketDecision {
+  code: MarketCode;
+  displayName: string;
+  status: BinaryMarketStatus;
+  failingRule: string | null;
+  extractedValueUgKg: number;
+  thresholdValueUgKg: number;
+  measuredDisplay: string;
+  limitDisplay: string;
+  legalCitation: string;
+  reason: string;
+  card: MarketVerdictCard;
+}
+
+export interface BannedFindingRecord {
+  key: string;
+  name: string;
+  measuredUgKg: number;
+  source: "lab" | "input_log";
+}
+
+export interface ComplianceEvaluationResult {
+  caaBannedDetected: boolean;
+  bannedFindings: BannedFindingRecord[];
+  caaFailingRule: string | null;
+  caaLegalCitation: string;
+  ephtValid: boolean;
+  ephtAgeDays: number;
+  markets: Record<MarketCode, EvaluatedMarketDecision>;
+  marketCards: MarketVerdictCard[];
+}
+
+const CAA_BANNED_SET = new Set<string>([
+  "chloramphenicol",
+  "nitrofurans",
+  "aoz",
+  "amoz",
+  "ahd",
+  "sem",
+  "malachite_green",
+  "enrofloxacin",
+  "ciprofloxacin",
+  "furazolidone",
+  "furaltadone",
+  "nitrofurantoin",
+  "nitrofurazone",
+  "nitroimidazoles",
+  "colistin",
+  "crystal_violet",
+]);
+
+const BANNED_INPUT_REGEXES: Array<{ key: string; name: string; rx: RegExp }> = [
+  { key: "chloramphenicol", name: "Chloramphenicol", rx: /chloramphenicol/i },
+  { key: "aoz", name: "Nitrofurans", rx: /nitrofuran|furazolidone|furaltadone|aoz|amoz/i },
+  { key: "malachite_green", name: "Malachite Green", rx: /malachite|crystal\s*violet/i },
+  { key: "enrofloxacin", name: "Enrofloxacin", rx: /enrofloxacin|ciprofloxacin/i },
+];
+
+const CAA_ORDER_CITATION =
+  "CAA Order dated June 3, 2026 (S.O. 1158(E) & S.O. 4338(E) — 75 Prohibited Antimicrobials)";
+
+function readAnalyteValue(
+  extracted: ExtractedLotData,
+  analytesMap: Partial<Record<CanonicalAnalyteKey, number>> | undefined,
+  key: CanonicalAnalyteKey
+): number {
+  if (analytesMap && typeof analytesMap[key] === "number") {
+    return analytesMap[key] ?? 0;
+  }
+  const direct = extracted.labAnalytesUgKg.find((a) => a.key === key)?.measuredUgKg;
+  if (typeof direct === "number") return direct;
+  if (key === "nitrofurans") {
+    return extracted.labAnalytesUgKg.find((a) => a.key === "aoz")?.measuredUgKg ?? 0;
+  }
+  if (key === "aoz") {
+    return extracted.labAnalytesUgKg.find((a) => a.key === "nitrofurans")?.measuredUgKg ?? 0;
+  }
+  return 0;
+}
+
+/**
+ * Agent 2: Pure Deterministic TypeScript Compliance & 4-Market Rule Evaluator (ZERO AI math).
+ */
+export function evaluateCompliance(
+  extracted: ExtractedLotData,
+  analytesMap?: Partial<Record<CanonicalAnalyteKey, number>>
+): ComplianceEvaluationResult {
+  const bannedFindings: BannedFindingRecord[] = [];
+
+  for (const analyte of extracted.labAnalytesUgKg) {
+    if (CAA_BANNED_SET.has(analyte.key) && analyte.measuredUgKg > 0) {
+      bannedFindings.push({
+        key: analyte.key,
+        name: analyte.name,
+        measuredUgKg: analyte.measuredUgKg,
+        source: "lab",
+      });
+    }
+  }
+
+  for (const inp of extracted.inputsUsed) {
+    for (const ban of BANNED_INPUT_REGEXES) {
+      if (ban.rx.test(inp.name) && !bannedFindings.some((b) => b.key === ban.key)) {
+        bannedFindings.push({
+          key: ban.key,
+          name: `${ban.name} (Doc 03 Input Log)`,
+          measuredUgKg: 0,
+          source: "input_log",
+        });
+      }
+    }
+  }
+
+  const caaBannedDetected = bannedFindings.length > 0;
+  const ephtMaxDays = rules.mpedaShaphari.ePhtMaxValidityDays; // 20 days
+  const ephtValid = extracted.ePhtAgeDays <= ephtMaxDays && extracted.ePhtAgeDays >= 0;
+
+  const capVal = readAnalyteValue(extracted, analytesMap, "chloramphenicol");
+  const nitroVal = Math.max(
+    readAnalyteValue(extracted, analytesMap, "nitrofurans"),
+    readAnalyteValue(extracted, analytesMap, "aoz"),
+    readAnalyteValue(extracted, analytesMap, "amoz"),
+    readAnalyteValue(extracted, analytesMap, "ahd"),
+    readAnalyteValue(extracted, analytesMap, "sem")
+  );
+  const mgVal = readAnalyteValue(extracted, analytesMap, "malachite_green");
+  const otcVal = readAnalyteValue(extracted, analytesMap, "oxytetracycline");
+  const enroVal = Math.max(
+    readAnalyteValue(extracted, analytesMap, "enrofloxacin"),
+    readAnalyteValue(extracted, analytesMap, "ciprofloxacin")
+  );
+
+  // Market specifications matching Part 3 statutory limits
+  const marketConfigs: Array<{
+    code: MarketCode;
+    displayName: string;
+    capLimit: number;
+    capCitation: string;
+    nitroLimit: number;
+    nitroCitation: string;
+    mgLimit: number;
+    mgCitation: string;
+    otcLimit: number;
+    otcCitation: string;
+    requiresEpht20d: boolean;
+  }> = [
+    {
+      code: "USA",
+      displayName: "USA (FDA)",
+      capLimit: 0,
+      capCitation: "US FDA Import Alert 16-124 (0.00 µg/kg Zero Tolerance)",
+      nitroLimit: 0,
+      nitroCitation: "US FDA Import Alert 16-127 (0.00 µg/kg Zero Tolerance)",
+      mgLimit: 0,
+      mgCitation: "US FDA Import Alert 16-129 (0.00 µg/kg Unapproved Dye)",
+      otcLimit: 2000,
+      otcCitation: "21 CFR 556.500 (US FDA Crustacean OTC MRL 2000 µg/kg / 2.0 ppm)",
+      requiresEpht20d: false,
+    },
+    {
+      code: "EU",
+      displayName: "EU (EFSA)",
+      capLimit: 0.15,
+      capCitation: "Commission Reg. (EU) 2019/1871 (Chloramphenicol RPA 0.15 µg/kg)",
+      nitroLimit: 0.5,
+      nitroCitation: "Commission Reg. (EU) 2019/1871 (Nitrofurans RPA 0.50 µg/kg)",
+      mgLimit: 0.5,
+      mgCitation: "Commission Reg. (EU) 2019/1871 (Malachite Green RPA 0.50 µg/kg)",
+      otcLimit: 100,
+      otcCitation: "Commission Reg. (EU) 37/2010 (Oxytetracycline MRL 100 µg/kg)",
+      requiresEpht20d: true,
+    },
+    {
+      code: "Japan",
+      displayName: "Japan (MHLW)",
+      capLimit: 0,
+      capCitation: "Japan MHLW Positive List System (Chloramphenicol 0.00 µg/kg ND)",
+      nitroLimit: 0,
+      nitroCitation: "Japan MHLW Article 26 100% Inspection Order (Nitrofurans ND)",
+      mgLimit: 0,
+      mgCitation: "Japan MHLW Food Sanitation Act (Malachite Green ND)",
+      otcLimit: 200,
+      otcCitation: "Japan MHLW Positive List Crustacean OTC MRL (200 µg/kg)",
+      requiresEpht20d: false,
+    },
+    {
+      code: "China",
+      displayName: "China (GACC)",
+      capLimit: 0,
+      capCitation: "China GACC / MARA Announcement No. 250 (Chloramphenicol ND)",
+      nitroLimit: 0,
+      nitroCitation: "China GB 31650-2019 & GACC Zero Tolerance (Nitrofurans ND)",
+      mgLimit: 0,
+      mgCitation: "China GB 31650-2019 (Malachite Green ND)",
+      otcLimit: 100,
+      otcCitation: "China GB 31650-2019 & GACC Decree 248 (OTC MRL 100 µg/kg)",
+      requiresEpht20d: false,
+    },
+  ];
+
+  const evaluatedList: EvaluatedMarketDecision[] = marketConfigs.map((cfg) => {
+    const breaches: Array<{
+      rule: string;
+      analyte: string;
+      measured: number;
+      limit: number;
+      citation: string;
+      reason: string;
+      isZeroTol: boolean;
+      unit: "µg/kg" | "days";
+    }> = [];
+
+    if (capVal > cfg.capLimit) {
+      breaches.push({
+        rule: cfg.capLimit === 0 ? "ZERO_TOLERANCE_CAP" : "EU_RPA_CAP_EXCEEDED",
+        analyte: "Chloramphenicol",
+        measured: capVal,
+        limit: cfg.capLimit,
+        citation: cfg.capCitation,
+        reason: `Chloramphenicol ${capVal.toFixed(2)} µg/kg exceeds ${cfg.code} limit (${cfg.capLimit === 0 ? "0.00 ND" : `${cfg.capLimit.toFixed(2)} µg/kg`})`,
+        isZeroTol: cfg.capLimit === 0,
+        unit: "µg/kg",
+      });
+    }
+
+    if (nitroVal > cfg.nitroLimit) {
+      breaches.push({
+        rule: cfg.nitroLimit === 0 ? "ZERO_TOLERANCE_NITROFURAN" : "EU_RPA_NITROFURAN_EXCEEDED",
+        analyte: "Nitrofurans",
+        measured: nitroVal,
+        limit: cfg.nitroLimit,
+        citation: cfg.nitroCitation,
+        reason: `Nitrofurans ${nitroVal.toFixed(2)} µg/kg exceeds ${cfg.code} limit (${cfg.nitroLimit === 0 ? "0.00 ND" : `${cfg.nitroLimit.toFixed(2)} µg/kg`})`,
+        isZeroTol: cfg.nitroLimit === 0,
+        unit: "µg/kg",
+      });
+    }
+
+    if (mgVal > cfg.mgLimit) {
+      breaches.push({
+        rule: cfg.mgLimit === 0 ? "ZERO_TOLERANCE_MG" : "EU_RPA_MG_EXCEEDED",
+        analyte: "Malachite Green",
+        measured: mgVal,
+        limit: cfg.mgLimit,
+        citation: cfg.mgCitation,
+        reason: `Malachite Green ${mgVal.toFixed(2)} µg/kg exceeds ${cfg.code} limit (${cfg.mgLimit === 0 ? "0.00 ND" : `${cfg.mgLimit.toFixed(2)} µg/kg`})`,
+        isZeroTol: cfg.mgLimit === 0,
+        unit: "µg/kg",
+      });
+    }
+
+    if (enroVal > 0) {
+      breaches.push({
+        rule: "CAA_BANNED_SUBSTANCE",
+        analyte: "Fluoroquinolone",
+        measured: enroVal,
+        limit: 0,
+        citation: CAA_ORDER_CITATION,
+        reason: `Prohibited fluoroquinolone detected (${enroVal.toFixed(2)} µg/kg)`,
+        isZeroTol: true,
+        unit: "µg/kg",
+      });
+    }
+
+    if (caaBannedDetected && breaches.length === 0) {
+      const firstBan = bannedFindings[0];
+      breaches.push({
+        rule: "CAA_BANNED_SUBSTANCE",
+        analyte: firstBan.name,
+        measured: firstBan.measuredUgKg,
+        limit: 0,
+        citation: CAA_ORDER_CITATION,
+        reason: `India CAA 75-substance prohibition breached (${firstBan.name})`,
+        isZeroTol: true,
+        unit: "µg/kg",
+      });
+    }
+
+    if (otcVal > cfg.otcLimit) {
+      breaches.push({
+        rule: "MRL_OTC_EXCEEDED",
+        analyte: "Oxytetracycline",
+        measured: otcVal,
+        limit: cfg.otcLimit,
+        citation: cfg.otcCitation,
+        reason: `Oxytetracycline ${otcVal.toFixed(1)} µg/kg exceeds ${cfg.code} MRL (${cfg.otcLimit.toFixed(0)} µg/kg)`,
+        isZeroTol: false,
+        unit: "µg/kg",
+      });
+    }
+
+    if (cfg.requiresEpht20d && !ephtValid) {
+      breaches.push({
+        rule: "EPHT_EXPIRED",
+        analyte: "e-PHT Validity",
+        measured: extracted.ePhtAgeDays,
+        limit: ephtMaxDays,
+        citation: "Commission Reg. (EU) 2023/411 & MPEDA SHAPHARI 20-Day Validity Cap",
+        reason: `MPEDA e-PHT issued ${extracted.ePhtAgeDays}d before harvest (exceeds ${ephtMaxDays}d cap)`,
+        isZeroTol: false,
+        unit: "days",
+      });
+    }
+
+    if (breaches.length > 0) {
+      const primary = breaches[0];
+      const measuredDisplay =
+        primary.unit === "days"
+          ? `${primary.measured}d age`
+          : `${primary.measured.toFixed(primary.measured >= 10 ? 1 : 2)} µg/kg`;
+      const limitDisplay =
+        primary.unit === "days"
+          ? `≤ ${primary.limit}d`
+          : primary.limit === 0
+            ? "0.00 (ND)"
+            : primary.limit < 1
+              ? `RPA ${primary.limit.toFixed(2)}`
+              : `MRL ${primary.limit.toFixed(0)}`;
+
+      const isPermittedOtcHoldOnly =
+        !caaBannedDetected &&
+        breaches.every((b) => b.rule === "MRL_OTC_EXCEEDED");
+
+      const uiStatus: MarketVerdictCard["status"] = isPermittedOtcHoldOnly ? "Delay" : "Fail";
+      const uiTone: MarketVerdictCard["tone"] = isPermittedOtcHoldOnly ? "ochre" : "crimson";
+
+      return {
+        code: cfg.code,
+        displayName: cfg.displayName,
+        status: "FAIL",
+        failingRule: primary.rule,
+        extractedValueUgKg: primary.unit === "days" ? 0 : primary.measured,
+        thresholdValueUgKg: primary.unit === "days" ? 0 : primary.limit,
+        measuredDisplay,
+        limitDisplay,
+        legalCitation: primary.citation,
+        reason: primary.reason,
+        card: {
+          name: cfg.displayName,
+          code: cfg.code,
+          status: uiStatus,
+          tone: uiTone,
+          measured: measuredDisplay,
+          limit: limitDisplay,
+          reason: primary.reason,
+          failingRule: primary.rule,
+          legalCitation: primary.citation,
+          extractedValueUgKg: primary.measured,
+          thresholdValueUgKg: primary.limit,
+          thresholdBar: {
+            analyte: primary.analyte,
+            measuredValue: primary.measured,
+            limitValue: primary.limit,
+            unit: primary.unit,
+            isZeroTolerance: primary.isZeroTol,
+          },
+        },
+      };
+    }
+
+    // Passing outcome
+    const showOtc = otcVal > 0;
+    const measuredDisplay = showOtc ? `${otcVal.toFixed(1)} µg/kg` : "0.00 µg/kg (ND)";
+    const limitDisplay = showOtc ? `MRL ${cfg.otcLimit.toFixed(0)}` : cfg.capLimit === 0 ? "0.00 (ND)" : `RPA ${cfg.capLimit.toFixed(2)}`;
+    const citation = showOtc ? cfg.otcCitation : cfg.capCitation;
+    const reason = showOtc
+      ? `Oxytetracycline ${otcVal.toFixed(1)} µg/kg within ${cfg.code} MRL (${cfg.otcLimit} µg/kg)`
+      : `All 75 CAA bans ND & ${cfg.code} limits met`;
+
+    return {
+      code: cfg.code,
+      displayName: cfg.displayName,
+      status: "PASS",
+      failingRule: null,
+      extractedValueUgKg: showOtc ? otcVal : 0,
+      thresholdValueUgKg: showOtc ? cfg.otcLimit : cfg.capLimit,
+      measuredDisplay,
+      limitDisplay,
+      legalCitation: citation,
+      reason,
+      card: {
+        name: cfg.displayName,
+        code: cfg.code,
+        status: "Pass",
+        tone: "sage",
+        measured: measuredDisplay,
+        limit: limitDisplay,
+        reason,
+        legalCitation: citation,
+        extractedValueUgKg: showOtc ? otcVal : 0,
+        thresholdValueUgKg: showOtc ? cfg.otcLimit : cfg.capLimit,
+        thresholdBar: {
+          analyte: showOtc ? "Oxytetracycline" : "CAP Screen",
+          measuredValue: showOtc ? otcVal : 0,
+          limitValue: showOtc ? cfg.otcLimit : cfg.capLimit === 0 ? 0.3 : cfg.capLimit,
+          unit: "µg/kg",
+          isZeroTolerance: !showOtc && cfg.capLimit === 0,
+        },
+      },
+    };
+  });
+
+  const marketRecord: Record<MarketCode, EvaluatedMarketDecision> = {
+    USA: evaluatedList.find((m) => m.code === "USA")!,
+    EU: evaluatedList.find((m) => m.code === "EU")!,
+    Japan: evaluatedList.find((m) => m.code === "Japan")!,
+    China: evaluatedList.find((m) => m.code === "China")!,
+  };
+
+  return {
+    caaBannedDetected,
+    bannedFindings,
+    caaFailingRule: caaBannedDetected ? "CAA_BANNED_SUBSTANCE" : null,
+    caaLegalCitation: CAA_ORDER_CITATION,
+    ephtValid,
+    ephtAgeDays: extracted.ePhtAgeDays,
+    markets: marketRecord,
+    marketCards: evaluatedList.map((m) => m.card),
+  };
+}

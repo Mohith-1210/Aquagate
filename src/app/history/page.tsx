@@ -12,7 +12,7 @@ import {
   softDeleteAllAuditHistory,
   softDeleteAuditRun,
 } from "@/lib/history_storage";
-import { downloadAuditPdfReport } from "@/lib/pdf_report";
+import { downloadAuditPdfReport } from "@/lib/report-pdf";
 import type { AuditRunResult, AuditVerdictStatus } from "@/types/audit";
 
 type FilterStatus = "all" | AuditVerdictStatus;
@@ -361,7 +361,9 @@ export default function HistoryPage() {
                               <span className="text-outline" aria-hidden="true">|</span>
                               <button
                                 type="button"
-                                onClick={() => downloadAuditPdfReport(r)}
+                                onClick={() => {
+                                  void downloadAuditPdfReport(r);
+                                }}
                                 className="font-label text-label-sm text-on-terracotta-soft hover:underline cursor-pointer"
                               >
                                 PDF

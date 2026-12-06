@@ -30,12 +30,15 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files (strictly exclude secrets, allow template)
+.env
+.env.local
+.env*.local
+.env.*
 !.env.example
 
 # vercel
-.vercel
+.vercel/
 
 # typescript
 *.tsbuildinfo
@@ -44,6 +47,10 @@ next-env.d.ts
 # Presentation generator workspace
 ppt-master/
 
-# Antigravity Awesome Skills (local only)
-.agent/skills/
-
+# Antigravity Awesome Skills & Local Agent Tooling
+.agent/
+.agents/
+.gsd/
+.gemini/
+PRD.md
+progress.txt

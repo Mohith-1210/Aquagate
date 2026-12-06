@@ -1,15 +1,20 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
-import rules from "@/rules/market_mrl_rules.json";
 import fdaFallback from "@/rules/fda_refusals_fallback.json";
+import rules from "@/rules/market_mrl_rules.json";
+import { evaluateCompliance } from "@/lib/compliance-engine";
 import {
   MANDATORY_DOC_KEYS,
   classifyDocumentByContentAndName,
   extractReadableTextFromBuffer,
   isValidMandatoryDocKey,
 } from "@/lib/document_parser";
+import { evaluateIntegrityAndVerdict } from "@/lib/integrity-engine";
 import { logger } from "@/lib/logger";
+import {
+  extractStructuredDossier3Tier,
+  type ExtractedDocBufferEntry,
+} from "@/lib/pdf-extractor";
 import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/rate_limit";
 import {
   MAX_FILES_PER_REQUEST,
@@ -27,28 +32,11 @@ import {
 import type {
   AgentTraceStep,
   AuditRunResult,
-  AuditVerdictStatus,
-  DocumentClaimRecord,
-  ExtractedInputUsage,
-  ExtractedLotData,
   FdaRefusalEntry,
   FdaRefusalsContext,
   IncompleteDossierResponse,
-  IntegrityConflict,
-  IntegrityMismatchAlert,
   MandatoryDocKey,
-  MarketVerdictCard,
-  SafeHarvestTimeline,
-  VerdictTone,
 } from "@/types/audit";
-
-interface UploadedDocEntry {
-  file: File;
-  buffer: Buffer;
-  mimeType: string;
-  docType: MandatoryDocKey;
-  extractedText: string;
-}
 
 function formatIstNow(): string {
   const now = new Date();
@@ -61,39 +49,6 @@ function formatIstNow(): string {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mm = String(d.getUTCMinutes()).padStart(2, "0");
   return `${day} ${mon} ${yr} · ${hh}:${mm} IST`;
-}
-
-function addDaysIso(isoDate: string, days: number): string {
-  const parsed = new Date(`${isoDate}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) {
-    const fallback = new Date();
-    fallback.setUTCDate(fallback.getUTCDate() + days);
-    return fallback.toISOString().slice(0, 10);
-  }
-  parsed.setUTCDate(parsed.getUTCDate() + days);
-  return parsed.toISOString().slice(0, 10);
-}
-
-function diffDaysIso(fromIso: string, toIso: string): number {
-  const a = new Date(`${fromIso}T00:00:00Z`);
-  const b = new Date(`${toIso}T00:00:00Z`);
-  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0;
-  return Math.round((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24));
-}
-
-function normalizeId(val: string | undefined): string {
-  return (val ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
-
-function normalizeSpecies(val: string | undefined): string {
-  const s = (val ?? "").toLowerCase();
-  if (s.includes("vannamei") || s.includes("whiteleg") || s.includes("pacific white")) {
-    return "penaeus_vannamei";
-  }
-  if (s.includes("monodon") || s.includes("black tiger")) {
-    return "penaeus_monodon";
-  }
-  return s.replace(/[^a-z]/g, "");
 }
 
 async function fetchFdaRefusalStatus(): Promise<FdaRefusalsContext> {
@@ -110,9 +65,7 @@ async function fetchFdaRefusalStatus(): Promise<FdaRefusalsContext> {
     if (res.ok) {
       let liveEntries: FdaRefusalEntry[] = [];
       try {
-        const json = (await res.json()) as {
-          result?: Array<Record<string, string>>;
-        };
+        const json = (await res.json()) as { result?: Array<Record<string, string>> };
         if (Array.isArray(json.result) && json.result.length > 0) {
           liveEntries = json.result.slice(0, 3).map((row) => ({
             importAlert: sanitizeText(row.ImportAlert || "16-124", 24),
@@ -135,7 +88,7 @@ async function fetchFdaRefusalStatus(): Promise<FdaRefusalsContext> {
       };
     }
   } catch {
-    // Graceful fallback to local cache when FDA endpoint requires subscription key or is unreachable
+    // Graceful fallback when live FDA endpoint is unreachable or rate-limited
   }
   return {
     source: "local-fallback-cache",
@@ -144,448 +97,6 @@ async function fetchFdaRefusalStatus(): Promise<FdaRefusalsContext> {
     activeAlerts: fdaFallback.activeAlerts.map((a) => a.importAlert),
     recentRefusals: fdaFallback.recentRefusals,
   };
-}
-
-function parseSingleDocClaims(entry: UploadedDocEntry): DocumentClaimRecord {
-  const txt = `${entry.extractedText} ${entry.file.name}`;
-  const farmMatch =
-    txt.match(/(?:CAA\s+)?Farm\s*(?:ID|Reg(?:istration)?)\s*[:#-]?\s*(CAA[-_][A-Z0-9-]+|[A-Z0-9-]{5,24})/i) ||
-    txt.match(/\bCAA[-_]?(?!HT)[A-Z]{2,}[-_]?[0-9]{3,6}\b/i);
-  const pondMatch =
-    txt.match(/Pond\s*(?:No\.?|Unit|ID)\s*[:#-]+\s*(?:Pond\s*)?([A-Z]?-?[0-9]{1,4}[A-Z]?)\b/i) ||
-    txt.match(/\bPond\s+([A-Z]?-?[0-9]{1,4}[A-Z]?)\b/i);
-  const speciesMatch = txt.match(/(?:Litopenaeus|Penaeus)\s+vannamei|Penaeus\s+monodon|L\.?\s*vannamei|Black\s+Tiger/i);
-  const dateMatch = txt.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-
-  return {
-    docType: entry.docType,
-    fileName: entry.file.name,
-    farmId: farmMatch ? (farmMatch[1] ?? farmMatch[0]).toUpperCase() : undefined,
-    pondNumber: pondMatch ? `P-${pondMatch[1].replace(/^P-/i, "").toUpperCase()}` : undefined,
-    species: speciesMatch ? speciesMatch[0] : undefined,
-    documentDate: dateMatch ? dateMatch[1] : undefined,
-  };
-}
-
-function parseDocumentsDeterministicFallback(entries: UploadedDocEntry[]): ExtractedLotData {
-  const byType = new Map<MandatoryDocKey, UploadedDocEntry>();
-  for (const e of entries) {
-    if (!byType.has(e.docType)) byType.set(e.docType, e);
-  }
-
-  const allText = entries.map((e) => `[${e.file.name}] ${e.extractedText}`).join("\n");
-  const caaText = byType.get("caa_farm_id")?.extractedText ?? allText;
-  const hatchText = byType.get("hatchery_cert")?.extractedText ?? allText;
-  const inputText = byType.get("input_log")?.extractedText ?? allText;
-  const ephtText = byType.get("mpeda_epht")?.extractedText ?? allText;
-  const harvestText = byType.get("harvest_slip")?.extractedText ?? allText;
-
-  const documentClaims = entries.map(parseSingleDocClaims);
-
-  const primaryFarmId =
-    documentClaims.find((c) => c.docType === "caa_farm_id")?.farmId ||
-    documentClaims.find((c) => c.farmId)?.farmId ||
-    "UNSPECIFIED-FARM-ID";
-  const primaryPond =
-    documentClaims.find((c) => c.docType === "caa_farm_id")?.pondNumber ||
-    documentClaims.find((c) => c.pondNumber)?.pondNumber ||
-    "Pond P-01";
-  const primarySpecies =
-    documentClaims.find((c) => c.species)?.species || "Penaeus vannamei";
-
-  const lotMatch = harvestText.match(/\bLOT[-_][A-Z0-9-]+\b/i) ?? allText.match(/\bLOT[-_][A-Z0-9-]+\b/i);
-  const gpsMatch = caaText.match(/([0-9]{1,2}\.[0-9]{2,6}\s*[NS]?,?\s*[0-9]{2,3}\.[0-9]{2,6}\s*[EW]?)/i);
-  const hatcheryMatch = hatchText.match(/(?:Hatchery|Code|Name)\s*[:#-]?\s*([A-Za-z0-9\s._-]{4,48})/i);
-  const stockingMatch = hatchText.match(/(?:Stocking\s*Date|Stocked)\s*[:#-]?\s*(20\d{2}-\d{2}-\d{2})/i);
-  const ephtDateMatch = ephtText.match(/(?:Issue\s*Date|Sample\s*Date|Report\s*Date|e-?PHT\s*Date)\s*[:#-]?\s*(20\d{2}-\d{2}-\d{2})/i);
-  const harvestDateMatch = harvestText.match(/(?:Planned\s*Harvest\s*Date|Harvest\s*Date)\s*[:#-]?\s*(20\d{2}-\d{2}-\d{2})/i);
-  const ageMatch = ephtText.match(/(?:e-?PHT\s*(?:Sample\s*)?Age|Age)\s*[:#-]?\s*(\d{1,3})\s*(?:day|d)/i);
-  const tonnageMatch = harvestText.match(/([0-9]+(?:\.[0-9]+)?)\s*(?:MT|tons?|tonnes?)/i);
-
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const harvestDate = harvestDateMatch ? harvestDateMatch[1] : addDaysIso(todayIso, 2);
-  const ephtIssueDate = ephtDateMatch
-    ? ephtDateMatch[1]
-    : ageMatch
-      ? addDaysIso(todayIso, -Number(ageMatch[1]))
-      : addDaysIso(todayIso, -4);
-
-  const ePhtAgeDays = ageMatch
-    ? Number(ageMatch[1])
-    : Math.max(0, diffDaysIso(ephtIssueDate, todayIso));
-  const samplingLeadDays = Math.max(0, diffDaysIso(ephtIssueDate, harvestDate));
-
-  // Parse veterinary inputs from Input Log
-  const inputsUsed: ExtractedInputUsage[] = [];
-  const inputFileName = byType.get("input_log")?.file.name ?? entries[0].file.name;
-  const trackedDrugs = [
-    { rx: /oxytetracycline/i, name: "Oxytetracycline" },
-    { rx: /florfenicol/i, name: "Florfenicol" },
-    { rx: /sulfadimethoxine/i, name: "Sulfadimethoxine" },
-  ];
-  for (const d of trackedDrugs) {
-    if (d.rx.test(inputText)) {
-      const drugWindow = inputText.slice(Math.max(0, inputText.search(d.rx) - 30), inputText.search(d.rx) + 140);
-      const appDateMatch = drugWindow.match(/(20\d{2}-\d{2}-\d{2})/);
-      const daysAgoMatch = drugWindow.match(/(\d{1,2})\s*days?\s*(?:prior|before|ago)/i);
-      const applicationDate = appDateMatch
-        ? appDateMatch[1]
-        : daysAgoMatch
-          ? addDaysIso(harvestDate, -Number(daysAgoMatch[1]))
-          : addDaysIso(harvestDate, -8);
-      inputsUsed.push({
-        name: d.name,
-        applicationDate,
-        sourceFile: inputFileName,
-        pageCitation: `${inputFileName} · Input Ledger`,
-      });
-    }
-  }
-
-  // Parse analyte concentrations (µg/kg) from MPEDA e-PHT report
-  const parseAnalyte = (patterns: RegExp[]): number => {
-    for (const rx of patterns) {
-      const m = ephtText.match(rx);
-      if (m && m[1]) {
-        const val = Number(m[1]);
-        if (Number.isFinite(val)) return val;
-      }
-    }
-    return 0;
-  };
-
-  const cap = parseAnalyte([
-    /chloramphenicol[^0-9\n]{0,30}(?:=|:)?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:µg\/kg|ug\/kg|ppb)/i,
-    /chloramphenicol\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)/i,
-  ]);
-  const aoz = parseAnalyte([
-    /(?:aoz|nitrofuran(?:\s*metabolite)?)[^0-9\n]{0,35}(?:=|:)?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:µg\/kg|ug\/kg|ppb)/i,
-    /(?:aoz|nitrofuran)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)/i,
-  ]);
-  const mg = parseAnalyte([
-    /malachite\s*green[^0-9\n]{0,30}(?:=|:)?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:µg\/kg|ug\/kg|ppb)/i,
-    /malachite\s*green\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)/i,
-  ]);
-  const otc = parseAnalyte([
-    /oxytetracycline[^0-9\n]{0,30}(?:=|:)?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:µg\/kg|ug\/kg|ppb)/i,
-    /oxytetracycline\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)/i,
-  ]);
-
-  const ephtFileName = byType.get("mpeda_epht")?.file.name ?? entries[0].file.name;
-
-  return {
-    lotId: lotMatch ? lotMatch[0].toUpperCase() : `LOT-IN-${new Date().getUTCFullYear()}-${String(Date.now()).slice(-4)}`,
-    farmId: primaryFarmId,
-    pondNumber: primaryPond,
-    species: primarySpecies,
-    gpsCoordinates: gpsMatch ? gpsMatch[1].trim() : "Verified on CAA Certificate",
-    hatchery: hatcheryMatch ? hatcheryMatch[1].trim() : "CAA / SHAPHARI Registered Hatchery",
-    stockingDate: stockingMatch ? stockingMatch[1] : addDaysIso(harvestDate, -105),
-    inputsUsed,
-    inputsAndDates:
-      inputsUsed.length > 0
-        ? inputsUsed.map((i) => `${i.name} (Applied/Ceased: ${i.applicationDate})`)
-        : ["Probiotics & standard commercial pelleted feed only"],
-    labAnalytesUgKg: [
-      { key: "chloramphenicol", name: "Chloramphenicol", measuredUgKg: cap, sourceFile: ephtFileName, pageCitation: `${ephtFileName} · Page 1` },
-      { key: "aoz", name: "Nitrofuran Metabolite (AOZ)", measuredUgKg: aoz, sourceFile: ephtFileName, pageCitation: `${ephtFileName} · Page 1` },
-      { key: "malachite_green", name: "Malachite Green", measuredUgKg: mg, sourceFile: ephtFileName, pageCitation: `${ephtFileName} · Page 1` },
-      { key: "oxytetracycline", name: "Oxytetracycline", measuredUgKg: otc, sourceFile: ephtFileName, pageCitation: `${ephtFileName} · Page 1` },
-    ],
-    ephtIssueDate,
-    ePhtAgeDays,
-    samplingLeadDays,
-    harvestDate,
-    tonnageMt: tonnageMatch ? Number(tonnageMatch[1]) : 4.0,
-    documentClaims,
-    pageCitations: entries.map((e) => `${e.file.name} (${e.docType}) · Extracted from uploaded file`),
-    extractionSource: "local-parser-fallback",
-  };
-}
-
-async function extractWithGemini(
-  entries: UploadedDocEntry[],
-  apiKey: string
-): Promise<ExtractedLotData | null> {
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const fileListSummary = entries
-      .map((e) => `- ${e.file.name} (classified as ${e.docType})`)
-      .join("\n");
-
-    const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [
-      {
-        text: `You are AquaGate Agent 1 (Multimodal Document Extractor).
-Inspect ALL 5 uploaded pre-harvest shrimp aquaculture documents below:
-${fileListSummary}
-
-Extract strict JSON matching this exact schema (use YYYY-MM-DD for all dates, numeric µg/kg for analytes, and record documentClaims separately per file so Agent 3 can detect cross-document mismatches):
-{
-  "lotId": string,
-  "farmId": string,
-  "pondNumber": string,
-  "species": string,
-  "gpsCoordinates": string,
-  "hatchery": string,
-  "stockingDate": "YYYY-MM-DD",
-  "inputsUsed": [
-    { "name": string, "applicationDate": "YYYY-MM-DD", "sourceFile": string, "pageCitation": string }
-  ],
-  "labAnalytesUgKg": [
-    { "key": "chloramphenicol" | "aoz" | "malachite_green" | "oxytetracycline", "name": string, "measuredUgKg": number, "sourceFile": string, "pageCitation": string }
-  ],
-  "ephtIssueDate": "YYYY-MM-DD",
-  "ePhtAgeDays": number,
-  "samplingLeadDays": number,
-  "harvestDate": "YYYY-MM-DD",
-  "tonnageMt": number,
-  "documentClaims": [
-    { "docType": "caa_farm_id" | "hatchery_cert" | "input_log" | "mpeda_epht" | "harvest_slip", "fileName": string, "farmId": string | null, "pondNumber": string | null, "species": string | null, "documentDate": "YYYY-MM-DD" | null }
-  ],
-  "pageCitations": string[]
-}
-Return ONLY valid JSON with no markdown fences.`,
-      },
-    ];
-
-    for (const e of entries) {
-      parts.push({
-        inlineData: {
-          data: e.buffer.toString("base64"),
-          mimeType: e.mimeType,
-        },
-      });
-    }
-
-    const response = await withTimeoutAndSingleRetry(
-      (signal) =>
-        ai.models.generateContent({
-          model: "gemini-2.5-flash",
-          config: { abortSignal: signal },
-          contents: parts,
-        }),
-      25000,
-      1
-    );
-
-    const raw = (response.text ?? "")
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-    const parsed = JSON.parse(raw) as Partial<ExtractedLotData>;
-    const fallback = parseDocumentsDeterministicFallback(entries);
-
-    const inputsUsed: ExtractedInputUsage[] = Array.isArray(parsed.inputsUsed)
-      ? parsed.inputsUsed
-      : fallback.inputsUsed;
-
-    return {
-      lotId: parsed.lotId || fallback.lotId,
-      farmId: parsed.farmId || fallback.farmId,
-      pondNumber: parsed.pondNumber || fallback.pondNumber,
-      species: parsed.species || fallback.species,
-      gpsCoordinates: parsed.gpsCoordinates || fallback.gpsCoordinates,
-      hatchery: parsed.hatchery || fallback.hatchery,
-      stockingDate: parsed.stockingDate || fallback.stockingDate,
-      inputsUsed,
-      inputsAndDates:
-        inputsUsed.length > 0
-          ? inputsUsed.map((i) => `${i.name} (${i.applicationDate})`)
-          : fallback.inputsAndDates,
-      labAnalytesUgKg:
-        parsed.labAnalytesUgKg && parsed.labAnalytesUgKg.length > 0
-          ? parsed.labAnalytesUgKg
-          : fallback.labAnalytesUgKg,
-      ephtIssueDate: parsed.ephtIssueDate || fallback.ephtIssueDate,
-      ePhtAgeDays: typeof parsed.ePhtAgeDays === "number" ? parsed.ePhtAgeDays : fallback.ePhtAgeDays,
-      samplingLeadDays:
-        typeof parsed.samplingLeadDays === "number"
-          ? parsed.samplingLeadDays
-          : fallback.samplingLeadDays,
-      harvestDate: parsed.harvestDate || fallback.harvestDate,
-      tonnageMt: typeof parsed.tonnageMt === "number" ? parsed.tonnageMt : fallback.tonnageMt,
-      documentClaims:
-        parsed.documentClaims && parsed.documentClaims.length > 0
-          ? parsed.documentClaims
-          : fallback.documentClaims,
-      pageCitations:
-        parsed.pageCitations && parsed.pageCitations.length > 0
-          ? parsed.pageCitations
-          : fallback.pageCitations,
-      extractionSource: "gemini-2.5-flash",
-    };
-  } catch {
-    return null;
-  }
-}
-
-function evaluateCrossDocumentIntegrity(extracted: ExtractedLotData): IntegrityMismatchAlert {
-  const conflicts: IntegrityConflict[] = [];
-
-  // 1. Check Farm ID consistency across documents
-  const farmClaims = extracted.documentClaims.filter((c) => Boolean(c.farmId?.trim()));
-  const uniqueFarmIds = new Map<string, { raw: string; files: string[] }>();
-  for (const c of farmClaims) {
-    const norm = normalizeId(c.farmId);
-    if (!norm) continue;
-    const cur = uniqueFarmIds.get(norm);
-    if (cur) {
-      cur.files.push(c.fileName);
-    } else {
-      uniqueFarmIds.set(norm, { raw: c.farmId!.trim(), files: [c.fileName] });
-    }
-  }
-  if (uniqueFarmIds.size > 1) {
-    const vals = Array.from(uniqueFarmIds.values());
-    conflicts.push({
-      field: "CAA Farm ID",
-      details: `Conflicting Farm IDs found across documents (${vals.map((v) => `${v.raw} in ${v.files.join(", ")}`).join(" vs. ")})`,
-      conflictingFiles: vals.flatMap((v) => v.files),
-    });
-  }
-
-  // 2. Check Pond Number consistency across documents
-  const pondClaims = extracted.documentClaims.filter((c) => Boolean(c.pondNumber?.trim()));
-  const uniquePonds = new Map<string, { raw: string; files: string[] }>();
-  for (const c of pondClaims) {
-    const norm = normalizeId(c.pondNumber);
-    if (!norm) continue;
-    const cur = uniquePonds.get(norm);
-    if (cur) {
-      cur.files.push(c.fileName);
-    } else {
-      uniquePonds.set(norm, { raw: c.pondNumber!.trim(), files: [c.fileName] });
-    }
-  }
-  if (uniquePonds.size > 1) {
-    const vals = Array.from(uniquePonds.values());
-    conflicts.push({
-      field: "Pond Number",
-      details: `Conflicting Pond IDs across dossier (${vals.map((v) => `${v.raw} in ${v.files.join(", ")}`).join(" vs. ")})`,
-      conflictingFiles: vals.flatMap((v) => v.files),
-    });
-  }
-
-  // 3. Check Species consistency across documents
-  const speciesClaims = extracted.documentClaims.filter((c) => Boolean(c.species?.trim()));
-  const uniqueSpecies = new Map<string, { raw: string; files: string[] }>();
-  for (const c of speciesClaims) {
-    const norm = normalizeSpecies(c.species);
-    if (!norm) continue;
-    const cur = uniqueSpecies.get(norm);
-    if (cur) {
-      cur.files.push(c.fileName);
-    } else {
-      uniqueSpecies.set(norm, { raw: c.species!.trim(), files: [c.fileName] });
-    }
-  }
-  if (uniqueSpecies.size > 1) {
-    const vals = Array.from(uniqueSpecies.values());
-    conflicts.push({
-      field: "Shrimp Species",
-      details: `Species mismatch detected (${vals.map((v) => `${v.raw} in ${v.files.join(", ")}`).join(" vs. ")})`,
-      conflictingFiles: vals.flatMap((v) => v.files),
-    });
-  }
-
-  // 4. Chronological Integrity Checks
-  if (extracted.ephtIssueDate && extracted.harvestDate) {
-    const leadDays = diffDaysIso(extracted.ephtIssueDate, extracted.harvestDate);
-    if (leadDays < 0) {
-      conflicts.push({
-        field: "Chronological Order (e-PHT vs Harvest)",
-        details: `Planned Harvest Date (${extracted.harvestDate}) precedes MPEDA e-PHT Lab Issue Date (${extracted.ephtIssueDate}).`,
-        conflictingFiles: extracted.documentClaims
-          .filter((c) => c.docType === "mpeda_epht" || c.docType === "harvest_slip")
-          .map((c) => c.fileName),
-      });
-    }
-  }
-
-  if (extracted.stockingDate && extracted.harvestDate) {
-    const cultureDays = diffDaysIso(extracted.stockingDate, extracted.harvestDate);
-    if (cultureDays < 0) {
-      conflicts.push({
-        field: "Chronological Order (Stocking vs Harvest)",
-        details: `Harvest Date (${extracted.harvestDate}) is earlier than Hatchery Stocking Date (${extracted.stockingDate}).`,
-        conflictingFiles: extracted.documentClaims
-          .filter((c) => c.docType === "hatchery_cert" || c.docType === "harvest_slip")
-          .map((c) => c.fileName),
-      });
-    }
-  }
-
-  if (conflicts.length === 0) {
-    return {
-      detected: false,
-      summary: "All 5 documents trace cleanly to the same CAA Farm ID, pond unit, species, and valid chronological sequence.",
-      conflicts: [],
-    };
-  }
-
-  return {
-    detected: true,
-    summary: `Cross-document audit flagged ${conflicts.length} integrity discrepancy(ies) across the uploaded records.`,
-    conflicts,
-  };
-}
-
-function computeSafeHarvestTimeline(
-  extracted: ExtractedLotData,
-  otcReading: number
-): SafeHarvestTimeline | undefined {
-  const withdrawalMap = rules.withdrawalPeriodsDays as Record<string, number>;
-
-  // Find permitted drug usage overlapping planned harvest date
-  for (const input of extracted.inputsUsed) {
-    const lower = input.name.toLowerCase();
-    const matchedKey = Object.keys(withdrawalMap).find((k) => lower.includes(k));
-    if (!matchedKey || !input.applicationDate) continue;
-
-    const withdrawalDays = withdrawalMap[matchedKey];
-    const withdrawalCompleteDate = addDaysIso(input.applicationDate, withdrawalDays);
-    const daysShort = diffDaysIso(extracted.harvestDate, withdrawalCompleteDate);
-
-    if (daysShort > 0 || otcReading > 100) {
-      // Earliest MPEDA e-PHT booking is once withdrawal completes (5 days before earliest safe harvest)
-      const earliestEphtBookingDate = withdrawalCompleteDate;
-      const earliestSafeHarvestDate = addDaysIso(earliestEphtBookingDate, rules.mpedaShaphari.preHarvestMinLeadDays);
-      return {
-        required: true,
-        drugName: input.name,
-        withdrawalDays,
-        drugAppliedDate: input.applicationDate,
-        withdrawalCompleteDate,
-        earliestEphtBookingDate,
-        earliestSafeHarvestDate,
-        plannedHarvestDate: extracted.harvestDate,
-        daysShort: Math.max(daysShort, diffDaysIso(extracted.harvestDate, earliestSafeHarvestDate)),
-      };
-    }
-  }
-
-  // Also check if Oxytetracycline > 100 µg/kg was measured without an explicit date
-  if (otcReading > 100) {
-    const withdrawalDays = withdrawalMap.oxytetracycline ?? 14;
-    const estimatedApplied = addDaysIso(extracted.harvestDate, -8);
-    const withdrawalCompleteDate = addDaysIso(estimatedApplied, withdrawalDays);
-    const earliestEphtBookingDate = withdrawalCompleteDate;
-    const earliestSafeHarvestDate = addDaysIso(earliestEphtBookingDate, rules.mpedaShaphari.preHarvestMinLeadDays);
-    return {
-      required: true,
-      drugName: "Oxytetracycline",
-      withdrawalDays,
-      drugAppliedDate: estimatedApplied,
-      withdrawalCompleteDate,
-      earliestEphtBookingDate,
-      earliestSafeHarvestDate,
-      plannedHarvestDate: extracted.harvestDate,
-      daysShort: diffDaysIso(extracted.harvestDate, earliestSafeHarvestDate),
-    };
-  }
-
-  return undefined;
 }
 
 export function OPTIONS(request: Request) {
@@ -633,7 +144,8 @@ export async function POST(request: Request) {
     if (uploadedFiles.length === 0) {
       const incomplete: IncompleteDossierResponse = {
         incompleteDossier: true,
-        message: "Incomplete Pre-Harvest Dossier — Uploaded record(s) alone are insufficient to verify export eligibility.",
+        message:
+          "Incomplete Pre-Harvest Dossier — Uploaded record(s) alone are insufficient to verify export eligibility.",
         presentDocs: [],
         missingDocs: [...MANDATORY_DOC_KEYS],
       };
@@ -651,7 +163,20 @@ export async function POST(request: Request) {
       );
     }
 
-    // Parse optional client classification manifest (always verified/supplemented on server)
+    // Parse positional slotOrder array + optional legacy name manifest
+    let clientSlotOrder: string[] = [];
+    const rawSlotOrder = formData.get("slotOrder")?.toString();
+    if (rawSlotOrder) {
+      try {
+        const parsed = JSON.parse(rawSlotOrder) as unknown;
+        if (Array.isArray(parsed)) {
+          clientSlotOrder = parsed.map((v) => (typeof v === "string" ? v : ""));
+        }
+      } catch {
+        clientSlotOrder = [];
+      }
+    }
+
     let clientManifest: Record<string, string> = {};
     const rawManifest = formData.get("slotManifest")?.toString();
     if (rawManifest) {
@@ -664,11 +189,12 @@ export async function POST(request: Request) {
 
     const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
 
-    // Validate (size <= 10MB, MIME, magic bytes) + classify & read buffers
-    const classifiedEntries: UploadedDocEntry[] = [];
+    // Validate uploads (<= 10MB, MIME, magic bytes) + resolve slot mapping
+    const classifiedEntries: ExtractedDocBufferEntry[] = [];
     const presentSet = new Set<MandatoryDocKey>();
 
-    for (const file of uploadedFiles) {
+    for (let idx = 0; idx < uploadedFiles.length; idx++) {
+      const file = uploadedFiles[idx];
       const buffer = Buffer.from(await file.arrayBuffer());
       const check = validateUploadedFile(file, buffer);
       if (!check.ok || !check.detectedMime) {
@@ -684,13 +210,20 @@ export async function POST(request: Request) {
 
       const safeName = sanitizeFilename(file.name);
       const mimeType = check.detectedMime;
-      const extractedText = sanitizeText(extractReadableTextFromBuffer(buffer, mimeType), 16000);
 
-      const hinted = clientManifest[file.name] ?? clientManifest[safeName];
-      let docType = isValidMandatoryDocKey(hinted) && hinted !== "unrecognized" ? hinted : undefined;
+      const hintedByIndex = clientSlotOrder[idx];
+      const hinted =
+        (isValidMandatoryDocKey(hintedByIndex) && hintedByIndex !== "unrecognized"
+          ? hintedByIndex
+          : undefined) ??
+        clientManifest[file.name] ??
+        clientManifest[safeName];
+      let docType =
+        isValidMandatoryDocKey(hinted) && hinted !== "unrecognized" ? hinted : undefined;
 
       if (!docType) {
-        const fallbackClass = classifyDocumentByContentAndName(safeName, extractedText);
+        const previewText = sanitizeText(await extractReadableTextFromBuffer(buffer, mimeType), 12000);
+        const fallbackClass = classifyDocumentByContentAndName(safeName, previewText);
         if (fallbackClass.docType !== "unrecognized") {
           docType = fallbackClass.docType;
         }
@@ -703,7 +236,6 @@ export async function POST(request: Request) {
           buffer,
           mimeType,
           docType,
-          extractedText,
         });
       }
     }
@@ -741,271 +273,69 @@ export async function POST(request: Request) {
 
     const filesUsed = classifiedEntries.map((e) => sanitizeFilename(e.file.name));
 
-    // AGENT 1: MULTIMODAL DOCUMENT EXTRACTOR
-    const geminiParsed = apiKey ? await extractWithGemini(classifiedEntries, apiKey) : null;
-    const extracted: ExtractedLotData =
-      geminiParsed ?? parseDocumentsDeterministicFallback(classifiedEntries);
-
-    // AGENT 2: DETERMINISTIC MRL & BAN RULE-CHECKER (ZERO LLM MATH)
-    const bannedKeys = new Set(rules.indiaCaaBannedAntimicrobials.zeroToleranceKeys);
-    const bannedFindings = extracted.labAnalytesUgKg.filter(
-      (a) => bannedKeys.has(a.key) && a.measuredUgKg > 0
-    );
-    const caaZeroTolerancePassed = bannedFindings.length === 0;
-    const ePhtValid = extracted.ePhtAgeDays <= rules.mpedaShaphari.ePhtMaxValidityDays;
-    const leadTimeValid = extracted.samplingLeadDays >= rules.mpedaShaphari.preHarvestMinLeadDays;
-    const fdaStatus = await fetchFdaRefusalStatus();
-
-    const otcReading =
-      extracted.labAnalytesUgKg.find((a) => a.key === "oxytetracycline")?.measuredUgKg ?? 0;
-    const capReading =
-      extracted.labAnalytesUgKg.find((a) => a.key === "chloramphenicol")?.measuredUgKg ?? 0;
-    const aozReading =
-      extracted.labAnalytesUgKg.find((a) => a.key === "aoz")?.measuredUgKg ?? 0;
-    const mgReading =
-      extracted.labAnalytesUgKg.find((a) => a.key === "malachite_green")?.measuredUgKg ?? 0;
-
-    // AGENT 3: CROSS-DOCUMENT INTEGRITY & MULTI-MARKET ROUTER
-    const integrityAlert = evaluateCrossDocumentIntegrity(extracted);
-    const safeHarvestTimeline = computeSafeHarvestTimeline(extracted, otcReading);
-
-    const marketDefs = [
-      { code: "USA" as const, cfg: rules.markets.USA },
-      { code: "EU" as const, cfg: rules.markets.EU },
-      { code: "Japan" as const, cfg: rules.markets.Japan },
-      { code: "China" as const, cfg: rules.markets.China },
-    ];
-
-    const markets: MarketVerdictCard[] = marketDefs.map(({ code, cfg }) => {
-      if (integrityAlert.detected) {
-        return {
-          name: cfg.displayName,
-          code,
-          status: "Fail",
-          tone: "crimson",
-          measured: "Mismatch",
-          limit: "100% Match",
-          reason: `Blocked: ${integrityAlert.conflicts[0]?.field ?? "Document integrity mismatch"}`,
-          thresholdBar: {
-            analyte: "Integrity Check",
-            measuredValue: 1,
-            limitValue: 0,
-            unit: "conflict",
-            isZeroTolerance: true,
-          },
-        };
-      }
-
-      if (!caaZeroTolerancePassed) {
-        const firstBan = bannedFindings[0];
-        const bRule = cfg.bannedSubstances.find((b) => b.key === firstBan.key) ?? cfg.bannedSubstances[0];
-        const reason =
-          code === "China" && !ePhtValid ? "Prohibited + expired e-PHT" : bRule.reason;
-        return {
-          name: cfg.displayName,
-          code,
-          status: "Fail",
-          tone: "crimson",
-          measured: `${firstBan.measuredUgKg.toFixed(2)} µg/kg`,
-          limit: bRule.limitDisplay,
-          reason,
-          thresholdBar: {
-            analyte: firstBan.name,
-            measuredValue: firstBan.measuredUgKg,
-            limitValue: bRule.limitUgKg,
-            unit: "µg/kg",
-            isZeroTolerance: bRule.limitUgKg === 0,
-          },
-        };
-      }
-
-      if (!ePhtValid) {
-        return {
-          name: cfg.displayName,
-          code,
-          status: "Fail",
-          tone: "crimson",
-          measured: `${extracted.ePhtAgeDays}d e-PHT`,
-          limit: "Max 20 days",
-          reason: `Expired e-PHT (${extracted.ePhtAgeDays}d > 20d limit)`,
-          thresholdBar: {
-            analyte: "e-PHT Validity",
-            measuredValue: extracted.ePhtAgeDays,
-            limitValue: rules.mpedaShaphari.ePhtMaxValidityDays,
-            unit: "days",
-            isZeroTolerance: false,
-          },
-        };
-      }
-
-      const otcLimit = cfg.mrlsUgKg.oxytetracycline.limit;
-      if (otcReading > 0) {
-        if (otcReading > otcLimit) {
-          const isDelayWindow = otcReading <= 200;
-          return {
-            name: cfg.displayName,
-            code,
-            status: isDelayWindow ? "Delay" : "Fail",
-            tone: isDelayWindow ? "ochre" : "crimson",
-            measured: `${otcReading.toFixed(1)} µg/kg`,
-            limit: `MRL ${otcLimit.toFixed(1)}`,
-            reason:
-              code === "EU" || code === "China"
-                ? `Hold pond until ${safeHarvestTimeline?.earliestSafeHarvestDate ?? "withdrawal completes"}`
-                : `Exceeds ${code} MRL`,
-            thresholdBar: {
-              analyte: "Oxytetracycline",
-              measuredValue: otcReading,
-              limitValue: otcLimit,
-              unit: "µg/kg",
-              isZeroTolerance: false,
-            },
-          };
-        }
-        return {
-          name: cfg.displayName,
-          code,
-          status: "Pass",
-          tone: "sage",
-          measured: `${otcReading.toFixed(1)} µg/kg`,
-          limit: `MRL ${otcLimit.toFixed(1)}`,
-          reason:
-            code === "USA"
-              ? "Below FDA OTC tolerance"
-              : code === "Japan"
-                ? "Below MHLW OTC limit"
-                : `${cfg.authority.split(" ")[0]} limit satisfied`,
-          thresholdBar: {
-            analyte: "Oxytetracycline",
-            measuredValue: otcReading,
-            limitValue: otcLimit,
-            unit: "µg/kg",
-            isZeroTolerance: false,
-          },
-        };
-      }
-
-      if (safeHarvestTimeline?.required) {
-        return {
-          name: cfg.displayName,
-          code,
-          status: "Delay",
-          tone: "ochre",
-          measured: `${safeHarvestTimeline.daysShort}d short`,
-          limit: `${safeHarvestTimeline.withdrawalDays}d hold`,
-          reason: `Withdrawal clears ${safeHarvestTimeline.withdrawalCompleteDate}`,
-          thresholdBar: {
-            analyte: "Withdrawal Hold",
-            measuredValue: safeHarvestTimeline.withdrawalDays - safeHarvestTimeline.daysShort,
-            limitValue: safeHarvestTimeline.withdrawalDays,
-            unit: "days",
-            isZeroTolerance: false,
-          },
-        };
-      }
-
-      const defaultLimit = cfg.bannedSubstances[0].limitDisplay;
-      const cleanReason =
-        code === "USA"
-          ? "Zero prohibited residues"
-          : code === "EU"
-            ? "Reg (EU) 2019/1871 met"
-            : code === "Japan"
-              ? "Positive List compliant"
-              : "Decree 248 verified";
-      const cleanBarLimit =
-        code === "EU" ? 0.15 : code === "Japan" ? 200.0 : code === "USA" ? 0.3 : 0.1;
-      const cleanBarAnalyte = code === "Japan" ? "Oxytetracycline" : "CAP Screen";
-      return {
-        name: cfg.displayName,
-        code,
-        status: "Pass",
-        tone: "sage",
-        measured: "0.00 µg/kg",
-        limit: code === "Japan" ? "MRL 200.0" : defaultLimit,
-        reason: cleanReason,
-        thresholdBar: {
-          analyte: cleanBarAnalyte,
-          measuredValue: 0,
-          limitValue: cleanBarLimit,
-          unit: "µg/kg",
-          isZeroTolerance: code === "USA" || code === "China",
-        },
-      };
-    });
-
-    // AGENT 4: REPORT & AUDIT TRAIL BUILDER
-    const anyFail = markets.some((m) => m.status === "Fail");
-    const anyDelay = markets.some((m) => m.status === "Delay");
-    const passCount = markets.filter((m) => m.status === "Pass").length;
-
-    let verdictStatus: AuditVerdictStatus = "Export Ready";
-    let tone: VerdictTone = "sage";
-    let header = "ELIGIBLE FOR EXPORT — All 4 Markets Cleared";
-    let summary = `Lot ${extracted.lotId} (${extracted.farmId}, ${extracted.pondNumber}) passed all 75 India CAA zero-tolerance checks, cross-document integrity validation, and destination MRL thresholds.`;
-    let preventedLossInrCr = 0;
-
-    if (integrityAlert.detected) {
-      verdictStatus = "Blocked";
-      tone = "crimson";
-      preventedLossInrCr = rules.economics.avgContainerLossInrCr;
-      header = "EXPORT BLOCKED — Cross-Document Integrity Mismatch";
-      summary = `Lot ${extracted.lotId} failed cross-document verification (~₹${preventedLossInrCr.toFixed(2)} Cr exposure avoided). ${integrityAlert.conflicts[0].details}`;
-    } else if (anyFail) {
-      verdictStatus = "Blocked";
-      tone = "crimson";
-      preventedLossInrCr = rules.economics.avgContainerLossInrCr;
-      const banText =
-        bannedFindings.length > 0
-          ? `${bannedFindings[0].name} (${bannedFindings[0].measuredUgKg.toFixed(2)} µg/kg) is zero-tolerance prohibited across India CAA and destination markets`
-          : "Banned antimicrobial or certificate compliance breach detected";
-      const ephtText = !ePhtValid
-        ? `, and the MPEDA e-PHT certificate is ${extracted.ePhtAgeDays} days old (exceeds 20-day limit)`
-        : "";
-      header = !ePhtValid && bannedFindings.length === 0
-        ? "EXPORT BLOCKED — Expired MPEDA e-PHT Certificate"
-        : !ePhtValid
-          ? "EXPORT BLOCKED — Banned Residue & Expired e-PHT Detected"
-          : "EXPORT BLOCKED — Zero-Tolerance Antimicrobial Detected";
-      summary = `Lot ${extracted.lotId} failed pre-harvest clearance (~₹${preventedLossInrCr.toFixed(2)} Cr loss prevented). ${banText}${ephtText}.`;
-    } else if (anyDelay) {
-      verdictStatus = "Partially Eligible";
-      tone = "ochre";
-      preventedLossInrCr = rules.economics.avgContainerLossInrCr;
-      const passingNames = markets.filter((m) => m.status === "Pass").map((m) => m.code).join(" & ");
-      const delayNames = markets.filter((m) => m.status === "Delay").map((m) => m.code).join(" & ");
-      header = passingNames
-        ? `PARTIALLY ELIGIBLE — Delay Required for ${delayNames}`
-        : "HOLD HARVEST — Withdrawal Period Overlap Detected";
-      summary = safeHarvestTimeline
-        ? `Lot ${extracted.lotId} shows ${safeHarvestTimeline.drugName} withdrawal overlap. Earliest safe harvest date: ${safeHarvestTimeline.earliestSafeHarvestDate} (book e-PHT on ${safeHarvestTimeline.earliestEphtBookingDate}).`
-        : `Lot ${extracted.lotId} shows Oxytetracycline at ${otcReading.toFixed(1)} µg/kg. Eligible immediately for ${passingNames}; hold pond for ${delayNames}.`;
+    // AGENT 1: 3-TIER EXTRACTION PIPELINE (unpdf -> Gemini 2.5 Flash + deterministic -> OCR; ZERO-FABRICATION)
+    const extractionOutcome = await extractStructuredDossier3Tier(classifiedEntries, apiKey);
+    if (!extractionOutcome.ok) {
+      logger.warn(route, "zero_fabrication_extraction_failed", requestId, {
+        reason: extractionOutcome.error,
+      });
+      return withCorsHeaders(
+        NextResponse.json(
+          { error: extractionOutcome.error, requestId },
+          { status: extractionOutcome.status }
+        ),
+        request
+      );
     }
 
-    const countriesSummary =
-      verdictStatus === "Export Ready"
-        ? "USA, EU, Japan, China"
-        : verdictStatus === "Blocked"
-          ? integrityAlert.detected
-            ? "None (Integrity Mismatch)"
-            : bannedFindings.length > 0
-              ? `None (${bannedFindings[0].key.toUpperCase()} Detected)`
-              : "None (Expired e-PHT)"
-          : markets
-              .filter((m) => m.status === "Pass")
-              .map((m) => m.code)
-              .join(", ") || "Hold Required";
+    const { extracted, analytesMap } = extractionOutcome;
+
+    // AGENT 2: PURE DETERMINISTIC 4-MARKET COMPLIANCE ENGINE (ZERO AI MATH)
+    const compliance = evaluateCompliance(extracted, analytesMap);
+    const fdaStatus = await fetchFdaRefusalStatus();
+
+    // AGENT 3: CROSS-DOCUMENT INTEGRITY & SAFE HARVEST CALCULATOR
+    const integrity = evaluateIntegrityAndVerdict(extracted, compliance);
+
+    const otcReading = analytesMap.oxytetracycline ?? 0;
+    const capReading = analytesMap.chloramphenicol ?? 0;
+    const nitroReading = analytesMap.nitrofurans ?? 0;
+    const mgReading = analytesMap.malachite_green ?? 0;
+
+    // AGENT 4: REPORT & AUDIT TRAIL BUILDER + SHA-256 INTEGRITY SEAL
+    const passCount = integrity.passingMarkets.length;
+    const auditId = randomUUID();
+    const nowIso = new Date().toISOString();
+
+    const sealInput = JSON.stringify({
+      id: auditId,
+      lotId: extracted.lotId,
+      farmId: extracted.farmId,
+      verdictLabel: integrity.verdict,
+      cap: capReading,
+      nitro: nitroReading,
+      mg: mgReading,
+      otc: otcReading,
+      ephtAgeDays: integrity.ephtAgeDays,
+      markets: {
+        USA: compliance.markets.USA.status,
+        EU: compliance.markets.EU.status,
+        Japan: compliance.markets.Japan.status,
+        China: compliance.markets.China.status,
+      },
+    });
+    const sha256Seal = createHash("sha256").update(sealInput).digest("hex");
 
     const steps: AgentTraceStep[] = [
       {
         id: "agent-1",
-        agent: "Agent 1 — Multimodal Document Extractor",
-        detail: `Parsed ${filesUsed.length} documents (${extracted.extractionSource}) · Farm ${extracted.farmId} · CAP ${capReading.toFixed(2)} µg/kg · OTC ${otcReading.toFixed(1)} µg/kg · e-PHT ${extracted.ePhtAgeDays}d`,
+        agent: "Agent 1 — 3-Tier PDF Extractor (unpdf + Gemini + Regex)",
+        detail: `Extracted ${filesUsed.length} records (${extracted.extractionSource}) · Lot ${extracted.lotId} · Farm ${extracted.farmId} · CAP ${capReading.toFixed(2)} µg/kg · OTC ${otcReading.toFixed(1)} µg/kg · e-PHT ${integrity.ephtAgeDays}d`,
         status: "completed",
-        toolName: "extract_pond_lot_dossier",
+        toolName: "extract_pond_lot_dossier_3tier",
         toolInput: {
           files: classifiedEntries.map((e) => ({ file: e.file.name, docType: e.docType })),
-          extractionMode: extracted.extractionSource,
+          extractionSource: extracted.extractionSource,
         },
         toolOutput: {
           lotId: extracted.lotId,
@@ -1014,10 +344,11 @@ export async function POST(request: Request) {
           species: extracted.species,
           ephtIssueDate: extracted.ephtIssueDate,
           harvestDate: extracted.harvestDate,
+          ephtAgeDays: integrity.ephtAgeDays,
           inputsUsed: extracted.inputsUsed,
           analytesUgKg: {
             chloramphenicol: capReading,
-            aoz: aozReading,
+            nitrofurans: nitroReading,
             malachite_green: mgReading,
             oxytetracycline: otcReading,
           },
@@ -1026,69 +357,84 @@ export async function POST(request: Request) {
       },
       {
         id: "agent-2",
-        agent: "Agent 2 — Deterministic MRL & Ban Rule-Checker",
-        detail: `Evaluated India CAA 75-ban list, EU Reg. 2019/1871 & US FDA Refusals (${fdaStatus.source})`,
-        status: !caaZeroTolerancePassed || !ePhtValid ? "failed" : otcReading > 100 ? "warning" : "completed",
-        toolName: "evaluate_deterministic_mrl_rules",
+        agent: "Agent 2 — Deterministic 4-Market Compliance Engine",
+        detail: `USA: ${compliance.markets.USA.status} | EU: ${compliance.markets.EU.status} | Japan: ${compliance.markets.Japan.status} | China: ${compliance.markets.China.status} (FDA Refusals: ${fdaStatus.source})`,
+        status: compliance.caaBannedDetected || !compliance.ephtValid
+          ? "failed"
+          : integrity.failingMarkets.length > 0
+            ? "warning"
+            : "completed",
+        toolName: "evaluate_compliance",
         toolInput: {
           rulebookVersion: rules.schemaVersion,
-          caaZeroToleranceCount: rules.indiaCaaBannedAntimicrobials.zeroToleranceKeys.length,
-          ePhtAgeDays: extracted.ePhtAgeDays,
-          samplingLeadDays: extracted.samplingLeadDays,
+          ePhtAgeDays: integrity.ephtAgeDays,
         },
         toolOutput: {
-          caaZeroTolerancePassed,
-          ePhtValid,
-          leadTimeValid,
+          caaBannedDetected: compliance.caaBannedDetected,
+          caaLegalCitation: compliance.caaLegalCitation,
+          ephtValid: compliance.ephtValid,
           fdaImportAlertSource: fdaStatus.source,
-          fdaAlertsChecked: fdaStatus.activeAlerts,
-          breaches: bannedFindings.map((b) => `${b.name}: ${b.measuredUgKg} µg/kg`),
+          markets: Object.fromEntries(
+            (["USA", "EU", "Japan", "China"] as const).map((code) => [
+              code,
+              {
+                status: compliance.markets[code].status,
+                failingRule: compliance.markets[code].failingRule,
+                measured: compliance.markets[code].measuredDisplay,
+                limit: compliance.markets[code].limitDisplay,
+                legalCitation: compliance.markets[code].legalCitation,
+              },
+            ])
+          ),
         },
       },
       {
         id: "agent-3",
-        agent: "Agent 3 — Cross-Document Integrity & Multi-Market Router",
-        detail: integrityAlert.detected
-          ? `Integrity mismatch detected (${integrityAlert.conflicts.length} conflict) -> Blocked`
-          : safeHarvestTimeline
-            ? `Safe Harvest calculated (${safeHarvestTimeline.earliestSafeHarvestDate}) -> ${passCount}/4 PASS`
-            : `Verified cross-document integrity & routed USA, EU, Japan, China -> ${passCount}/4 PASS`,
-        status: integrityAlert.detected || anyFail ? "failed" : anyDelay ? "warning" : "completed",
-        toolName: "verify_integrity_and_route_markets",
+        agent: "Agent 3 — Cross-Doc Integrity & Safe Harvest Calculator",
+        detail: integrity.crossDocMismatch
+          ? `Integrity mismatch detected (${integrity.integrityAlert.conflicts.length} conflict) -> ${integrity.verdict}`
+          : integrity.safeHarvestDelayDays > 0
+            ? `${integrity.verdict} (${integrity.safeHarvestDelayDays}d delay -> ${integrity.safeHarvestDate}) · ${passCount}/4 PASS`
+            : `Cross-doc verified · e-PHT ${integrity.ephtAgeDays}d (${integrity.ephtExpired ? "EXPIRED" : "VALID"}) -> ${integrity.verdict}`,
+        status:
+          integrity.verdict === "EXPORT BLOCKED" || integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED"
+            ? "failed"
+            : integrity.verdict === "DELAY HARVEST"
+              ? "warning"
+              : "completed",
+        toolName: "evaluate_integrity_and_verdict",
         toolInput: {
           documentClaimsCount: extracted.documentClaims.length,
-          markets: ["USA", "EU", "Japan", "China"],
           plannedHarvestDate: extracted.harvestDate,
+          ephtIssueDate: extracted.ephtIssueDate,
         },
         toolOutput: {
-          integrityAlert,
-          safeHarvestTimeline: safeHarvestTimeline ?? null,
-          markets: Object.fromEntries(markets.map((m) => [m.code, { status: m.status, reason: m.reason }])),
+          verdict: integrity.verdict,
+          ephtAgeDays: integrity.ephtAgeDays,
+          ephtExpired: integrity.ephtExpired,
+          safeHarvestDelayDays: integrity.safeHarvestDelayDays,
+          safeHarvestDate: integrity.safeHarvestDate,
+          integrityAlert: integrity.integrityAlert,
         },
       },
       {
         id: "agent-4",
-        agent: "Agent 4 — Report & Audit Trail Builder",
-        detail: "Compiled final verdict dossier, PDF payload & saved audit to History",
+        agent: "Agent 4 — Certificate & SHA-256 Audit Seal Builder",
+        detail: `Compiled Compliance Certificate (${integrity.verdict}) · SHA-256 Seal ${sha256Seal.slice(0, 12)}…`,
         status: "completed",
-        toolName: "compile_compliance_dossier",
-        toolInput: {
-          lotId: extracted.lotId,
-          verdictStatus,
-        },
+        toolName: "compile_compliance_certificate",
+        toolInput: { lotId: extracted.lotId, verdict: integrity.verdict },
         toolOutput: {
-          verdictStatus,
-          tone,
-          countriesSummary,
-          preventedLossInrCr,
+          verdictLabel: integrity.verdict,
+          verdictStatus: integrity.verdictStatus,
+          sha256Seal,
           pdfReady: true,
         },
       },
     ];
 
-    const nowIso = new Date().toISOString();
     const result: AuditRunResult = {
-      id: randomUUID(),
+      id: auditId,
       created_at: nowIso,
       updated_at: nowIso,
       created_by: "quality-manager",
@@ -1097,24 +443,26 @@ export async function POST(request: Request) {
       lotId: sanitizeText(extracted.lotId, 64),
       farmId: sanitizeText(extracted.farmId, 64),
       timestamp: formatIstNow(),
-      countriesSummary: sanitizeText(countriesSummary, 160),
-      verdictStatus,
-      tone,
-      header: sanitizeText(header, 160),
-      summary: sanitizeText(summary, 420),
+      countriesSummary: sanitizeText(integrity.countriesSummary, 160),
+      verdictStatus: integrity.verdictStatus,
+      verdictLabel: integrity.verdict,
+      tone: integrity.tone,
+      header: sanitizeText(integrity.header, 160),
+      summary: sanitizeText(integrity.summary, 420),
       files: filesUsed,
       extracted,
-      integrityAlert,
-      safeHarvestTimeline,
+      integrityAlert: integrity.integrityAlert,
+      safeHarvestTimeline: integrity.safeHarvestTimeline,
       steps,
-      markets,
-      preventedLossInrCr,
+      markets: compliance.marketCards,
+      preventedLossInrCr: integrity.preventedLossInrCr,
+      sha256Seal,
       fdaContext: fdaStatus,
     };
 
     logger.info(route, "audit_completed", requestId, {
       auditId: result.id,
-      verdictStatus: result.verdictStatus,
+      verdictLabel: result.verdictLabel,
       extractionSource: extracted.extractionSource,
     });
 

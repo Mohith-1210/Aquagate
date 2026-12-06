@@ -4,10 +4,19 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { AppShell } from "@/components/AppShell";
-import { MANDATORY_DOCS, MANDATORY_DOC_KEYS } from "@/lib/document_parser";
+import {
+  LIVE_INSPECTION_TOTAL_MS,
+  LiveDocumentInspector,
+  type InspectionDocInput,
+} from "@/components/LiveDocumentInspector";
+import {
+  MANDATORY_DOCS,
+  MANDATORY_DOC_KEYS,
+  assignOptimalOneToOneSlots,
+} from "@/lib/doc_taxonomy";
 import fdaFallback from "@/rules/fda_refusals_fallback.json";
 import { getAuditRunById, saveAuditRunToHistory } from "@/lib/history_storage";
-import { downloadAuditPdfReport } from "@/lib/pdf_report";
+import { downloadAuditPdfReport } from "@/lib/report-pdf";
 import type {
   AuditRunResult,
   ClassifiedDocType,
@@ -40,38 +49,80 @@ const LIVE_AGENT_STAGES = [
   {
     id: "agent-1",
     agent: "Agent 1 — Multimodal Document Extractor",
-    durationLabel: "~1.3s",
-    startMs: 0,
-    endMs: 1300,
-    logLine: "Extracting Farm ID, pond unit, inputs, analytes (µg/kg) & citations from all 5 records...",
+    durationLabel: "~3.6s",
   },
   {
     id: "agent-2",
     agent: "Agent 2 — Deterministic MRL & Ban Rule-Checker",
-    durationLabel: "~1.4s",
-    startMs: 1300,
-    endMs: 2700,
-    logLine: "Running deterministic TypeScript MRL checks against 75 CAA bans, EU 2019/1871 & US FDA API...",
+    durationLabel: "~3.2s",
   },
   {
     id: "agent-3",
     agent: "Agent 3 — Cross-Document Integrity & Multi-Market Router",
-    durationLabel: "~1.2s",
-    startMs: 2700,
-    endMs: 3900,
-    logLine: "Verifying cross-document Farm ID & date consistency + routing USA, EU, Japan & China...",
+    durationLabel: "~2.4s",
   },
   {
     id: "agent-4",
     agent: "Agent 4 — Report & Audit Trail Builder",
-    durationLabel: "~0.9s",
-    startMs: 3900,
-    endMs: 4800,
-    logLine: "Compiling final compliance verdict, JSON traces & archiving report to History...",
+    durationLabel: "~1.8s",
   },
 ] as const;
 
-const TOTAL_PIPELINE_MS = 4800;
+const TOTAL_PIPELINE_MS = LIVE_INSPECTION_TOTAL_MS;
+
+function isSupportedAuditFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  if (lower.startsWith(".") || lower === "thumbs.db") return false;
+  return (
+    file.type === "application/pdf" ||
+    file.type === "image/png" ||
+    file.type === "image/jpeg" ||
+    file.type === "image/jpg" ||
+    /\.(pdf|png|jpe?g)$/i.test(lower)
+  );
+}
+
+async function readAllDirectoryEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
+  const entries: FileSystemEntry[] = [];
+  while (true) {
+    const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => {
+      reader.readEntries(resolve, reject);
+    });
+    if (batch.length === 0) break;
+    entries.push(...batch);
+  }
+  return entries;
+}
+
+async function collectFilesFromEntry(entry: FileSystemEntry): Promise<File[]> {
+  if (entry.isFile) {
+    const fileEntry = entry as FileSystemFileEntry;
+    const file = await new Promise<File>((resolve, reject) => {
+      fileEntry.file(resolve, reject);
+    });
+    return isSupportedAuditFile(file) ? [file] : [];
+  }
+  if (entry.isDirectory) {
+    const dirEntry = entry as FileSystemDirectoryEntry;
+    const children = await readAllDirectoryEntries(dirEntry.createReader());
+    const nested = await Promise.all(children.map(collectFilesFromEntry));
+    return nested.flat();
+  }
+  return [];
+}
+
+async function extractFilesFromDataTransfer(dataTransfer: DataTransfer): Promise<File[]> {
+  const items = Array.from(dataTransfer.items ?? []);
+  const entries = items
+    .map((item) => item.webkitGetAsEntry?.())
+    .filter((entry): entry is FileSystemEntry => Boolean(entry));
+
+  if (entries.length > 0) {
+    const collected = await Promise.all(entries.map(collectFilesFromEntry));
+    return collected.flat();
+  }
+  return Array.from(dataTransfer.files ?? []).filter(isSupportedAuditFile);
+}
 
 interface UploadedDocumentItem {
   id: string;
@@ -195,7 +246,9 @@ function AuditWorkspaceInner() {
   const [docsGuideOpen, setDocsGuideOpen] = useState(false);
 
   const [activeAudit, setActiveAudit] = useState<AuditRunResult | null>(null);
+  const [liveAuditDraft, setLiveAuditDraft] = useState<AuditRunResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isReplaying, setIsReplaying] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [accordionOpen, setAccordionOpen] = useState(true);
   const [expandedAgentId, setExpandedAgentId] = useState<string | null>(null);
@@ -204,7 +257,12 @@ function AuditWorkspaceInner() {
 
   const intervalRef = useRef<number | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const runIdRef = useRef(0);
+  const uploadEpochRef = useRef(0);
+  const pendingUploadOwnersRef = useRef<Set<number>>(new Set());
+  const nextUploadOwnerIdRef = useRef(0);
+  const [boundAuditId, setBoundAuditId] = useState<string | null>(null);
 
   const stopTimer = useCallback(() => {
     if (intervalRef.current !== null) {
@@ -260,8 +318,16 @@ function AuditWorkspaceInner() {
         const saved = getAuditRunById(reportIdParam);
         if (saved) {
           runIdRef.current += 1;
+          uploadEpochRef.current += 1;
+          pendingUploadOwnersRef.current.clear();
+          setIsClassifying(false);
           stopTimer();
           setActiveAudit(saved);
+          setLiveAuditDraft(saved);
+          setBoundAuditId(null);
+          setUploadedDocs([]);
+          setPreviewDoc(null);
+          setIsReplaying(false);
           setElapsedMs(TOTAL_PIPELINE_MS);
           setIsLoading(false);
           setAccordionOpen(true);
@@ -274,9 +340,15 @@ function AuditWorkspaceInner() {
       }
       if (resetParam === "1") {
         runIdRef.current += 1;
+        uploadEpochRef.current += 1;
+        pendingUploadOwnersRef.current.clear();
+        setIsClassifying(false);
         stopTimer();
         setMode("compose");
         setActiveAudit(null);
+        setLiveAuditDraft(null);
+        setBoundAuditId(null);
+        setIsReplaying(false);
         setUploadedDocs([]);
         setIncompleteNotice(null);
         setPreviewDoc(null);
@@ -288,9 +360,15 @@ function AuditWorkspaceInner() {
 
   const handleResetToComposer = () => {
     runIdRef.current += 1;
+    uploadEpochRef.current += 1;
+    pendingUploadOwnersRef.current.clear();
+    setIsClassifying(false);
     stopTimer();
     setMode("compose");
     setActiveAudit(null);
+    setLiveAuditDraft(null);
+    setBoundAuditId(null);
+    setIsReplaying(false);
     setUploadedDocs([]);
     setIncompleteNotice(null);
     setPreviewDoc(null);
@@ -306,44 +384,71 @@ function AuditWorkspaceInner() {
     });
   };
 
-  const handleUploadFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList);
-    setErrorMsg(null);
+  const handleUploadFiles = async (
+    input: FileList | File[] | Promise<File[]> | null
+  ) => {
+    if (!input) return;
+
+    const ownerId = ++nextUploadOwnerIdRef.current;
+    const ownerEpoch = uploadEpochRef.current;
+    pendingUploadOwnersRef.current.add(ownerId);
     setIsClassifying(true);
+    setErrorMsg(null);
 
     try {
-      const fd = new FormData();
-      files.forEach((f) => fd.append("files", f));
-      const res = await fetch("/api/classify", { method: "POST", body: fd });
-      const data = (await res.json()) as { results?: ClassifyFileResult[]; error?: string };
-      if (!res.ok || !data.results) {
-        throw new Error(data.error || "Document classification failed");
+      const resolvedInput = input instanceof Promise ? await input : input;
+      if (uploadEpochRef.current !== ownerEpoch) return;
+
+      const rawArray = Array.isArray(resolvedInput) ? resolvedInput : Array.from(resolvedInput);
+      const files = rawArray.filter(isSupportedAuditFile);
+      if (files.length === 0) {
+        setErrorMsg("No supported .pdf, .png, .jpg, or .jpeg files found in selection.");
+        return;
       }
 
-      const additions: UploadedDocumentItem[] = files.map((file, idx) => {
-        const cls = data.results![idx] ?? {
-          fileName: file.name,
-          docType: "unrecognized",
-          confidence: "low",
-          reason: "Unrecognized document — please upload one of the 5 required pre-harvest records.",
-          method: "content-keyword-fallback",
-        };
-        return {
-          id: `doc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-          file,
-          name: file.name,
-          kind: file.type.startsWith("image/") ? "image" : "pdf",
-          docType: cls.docType,
-          confidence: cls.confidence,
-          classificationReason: cls.reason,
-          classificationMethod: cls.method,
-        };
-      });
+      const batchResults: ClassifyFileResult[] = [];
+      for (let start = 0; start < files.length; start += 5) {
+        const chunk = files.slice(start, start + 5);
+        const fd = new FormData();
+        chunk.forEach((f) => fd.append("files", f));
+        const res = await fetch("/api/classify", { method: "POST", body: fd });
+        if (uploadEpochRef.current !== ownerEpoch) return;
+        const data = (await res.json()) as { results?: ClassifyFileResult[]; error?: string };
+        if (!res.ok || !data.results) {
+          throw new Error(data.error || "Document classification failed");
+        }
+        batchResults.push(...data.results);
+      }
+
+      if (uploadEpochRef.current !== ownerEpoch) return;
 
       setUploadedDocs((prev) => {
+        const occupied = new Set<MandatoryDocKey>(
+          prev.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized")
+        );
+        const assignedBatch = assignOptimalOneToOneSlots(batchResults, occupied);
+
+        const additions: UploadedDocumentItem[] = files.map((file, idx) => {
+          const cls = assignedBatch[idx] ?? {
+            fileName: file.name,
+            docType: "unrecognized",
+            confidence: "low",
+            reason: "Unrecognized document — please upload one of the 5 required pre-harvest records.",
+            method: "content-keyword-fallback",
+          };
+          return {
+            id: `doc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            file,
+            name: file.name,
+            kind: file.type.startsWith("image/") || /\.(png|jpe?g)$/i.test(file.name) ? "image" : "pdf",
+            docType: cls.docType,
+            confidence: cls.confidence,
+            classificationReason: cls.reason,
+            classificationMethod: cls.method,
+          };
+        });
+
         const next = [...prev, ...additions];
-        // Clear inline incomplete notice once all 5 slots become covered
         const covered = new Set(
           next.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized")
         );
@@ -353,9 +458,14 @@ function AuditWorkspaceInner() {
         return next;
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to classify uploaded files");
+      if (uploadEpochRef.current === ownerEpoch) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to classify uploaded files");
+      }
     } finally {
-      setIsClassifying(false);
+      pendingUploadOwnersRef.current.delete(ownerId);
+      if (uploadEpochRef.current === ownerEpoch && pendingUploadOwnersRef.current.size === 0) {
+        setIsClassifying(false);
+      }
     }
   };
 
@@ -426,6 +536,8 @@ function AuditWorkspaceInner() {
       setIncompleteNotice(null);
       setMode("active");
       setActiveAudit(null);
+      setLiveAuditDraft(null);
+      setIsReplaying(false);
       setIsLoading(true);
       setElapsedMs(0);
       setAccordionOpen(true);
@@ -437,15 +549,18 @@ function AuditWorkspaceInner() {
         if (runIdRef.current !== thisRunId) return;
         const delta = Math.min(performance.now() - startedAt, TOTAL_PIPELINE_MS);
         setElapsedMs(delta);
-      }, 100);
+      }, 60);
 
       try {
         const fd = new FormData();
+        const slotOrder: string[] = [];
         const manifest: Record<string, string> = {};
         docsToSubmit.forEach((d) => {
           fd.append("files", d.file);
+          slotOrder.push(d.docType);
           manifest[d.name] = d.docType;
         });
+        fd.append("slotOrder", JSON.stringify(slotOrder));
         fd.append("slotManifest", JSON.stringify(manifest));
 
         const apiPromise = fetch("/api/audit", { method: "POST", body: fd }).then(async (res) => {
@@ -459,7 +574,11 @@ function AuditWorkspaceInner() {
           if (!res.ok || "error" in payload) {
             throw new Error(("error" in payload && payload.error) || "Audit failed");
           }
-          return { result: payload as AuditRunResult };
+          const result = payload as AuditRunResult;
+          if (runIdRef.current === thisRunId) {
+            setLiveAuditDraft(result);
+          }
+          return { result };
         });
 
         const pacingPromise = new Promise<void>((resolve) => {
@@ -479,7 +598,9 @@ function AuditWorkspaceInner() {
 
         if ("result" in apiOutcome && apiOutcome.result) {
           setElapsedMs(TOTAL_PIPELINE_MS);
+          setLiveAuditDraft(apiOutcome.result);
           setActiveAudit(apiOutcome.result);
+          setBoundAuditId(apiOutcome.result.id);
           setIsLoading(false);
           saveAuditRunToHistory(apiOutcome.result);
         }
@@ -487,11 +608,48 @@ function AuditWorkspaceInner() {
         if (runIdRef.current !== thisRunId) return;
         stopTimer();
         setIsLoading(false);
+        setMode("compose");
         setErrorMsg(err instanceof Error ? err.message : "Failed to run audit");
       }
     },
     [stopTimer]
   );
+
+  const handleReplayInspection = useCallback(() => {
+    if (!activeAudit || boundAuditId !== activeAudit.id || uploadedDocs.length === 0) return;
+    stopTimer();
+    const thisRunId = ++runIdRef.current;
+    setLiveAuditDraft(activeAudit);
+    setIsReplaying(true);
+    setElapsedMs(0);
+
+    const startedAt = performance.now();
+    intervalRef.current = window.setInterval(() => {
+      if (runIdRef.current !== thisRunId) return;
+      const delta = performance.now() - startedAt;
+      if (delta >= TOTAL_PIPELINE_MS) {
+        stopTimer();
+        setElapsedMs(TOTAL_PIPELINE_MS);
+        setIsReplaying(false);
+      } else {
+        setElapsedMs(delta);
+      }
+    }, 60);
+  }, [activeAudit, boundAuditId, uploadedDocs.length, stopTimer]);
+
+  const inspectionDocs: InspectionDocInput[] = useMemo(() => {
+    return MANDATORY_DOCS.map((spec) => {
+      const slotItem = docBySlot.get(spec.key)?.[0];
+      return slotItem
+        ? {
+            slotKey: spec.key,
+            slotIndex: spec.num,
+            slotTitle: spec.shortLabel,
+            file: slotItem.file,
+          }
+        : null;
+    }).filter((item): item is InspectionDocInput => Boolean(item));
+  }, [docBySlot]);
 
   const handleRunAuditClick = () => {
     if (uploadedDocs.length === 0 || isClassifying) return;
@@ -531,14 +689,6 @@ function AuditWorkspaceInner() {
     sage: "bg-sage-soft text-on-sage-soft",
     ochre: "bg-ochre-soft text-on-ochre-soft",
   };
-
-  const activeStageIndex = useMemo(() => {
-    if (!isLoading) return 4;
-    const idx = LIVE_AGENT_STAGES.findIndex(
-      (st) => elapsedMs >= st.startMs && elapsedMs < st.endMs
-    );
-    return idx === -1 ? 3 : idx;
-  }, [isLoading, elapsedMs]);
 
   const fdaContext: FdaRefusalsContext = activeAudit?.fdaContext ?? {
     source: "local-fallback-cache",
@@ -620,7 +770,7 @@ function AuditWorkspaceInner() {
                     e.preventDefault();
                     e.stopPropagation();
                     setIsDragging(false);
-                    void handleUploadFiles(e.dataTransfer.files);
+                    void handleUploadFiles(extractFilesFromDataTransfer(e.dataTransfer));
                   }}
                   className={`rounded-xl border-2 border-dashed px-5 py-7 flex flex-col items-center justify-center text-center gap-gutter-md transition-colors duration-state-change ease-out ${
                     isDragging
@@ -641,10 +791,10 @@ function AuditWorkspaceInner() {
 
                   <div className="flex flex-col gap-1 max-w-md">
                     <p className="font-title text-title-lg text-on-surface">
-                      Drag &amp; drop pond certificates, lab PDFs, or scans here
+                      Drag &amp; drop pond certificates, lab PDFs, or an entire folder here
                     </p>
                     <p className="font-body text-body-sm text-on-surface-variant">
-                      Uploaded files are auto-classified into the 5 mandatory pre-harvest slots below (`.pdf`, `.png`, `.jpg`, `.jpeg`).
+                      Uploaded files are auto-classified 1-to-1 into the 5 mandatory pre-harvest slots below (`.pdf`, `.png`, `.jpg`, `.jpeg`).
                     </p>
                   </div>
 
@@ -666,7 +816,32 @@ function AuditWorkspaceInner() {
                       />
                     </label>
 
-                    <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-surface-elevated border-2 border-espresso text-espresso hover:bg-surface-subtle font-label text-label-lg transition-colors duration-state-change ease-out cursor-pointer">
+                    <button
+                      type="button"
+                      onClick={() => folderInputRef.current?.click()}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-surface-elevated border border-outline-strong text-espresso hover:bg-surface-subtle font-label text-label-lg transition-colors duration-state-change ease-out cursor-pointer"
+                    >
+                      <span
+                        className="material-symbols-outlined text-[18px] text-terracotta"
+                        aria-hidden="true"
+                      >
+                        drive_folder_upload
+                      </span>
+                      <span>Upload Folder</span>
+                    </button>
+                    <input
+                      ref={folderInputRef}
+                      type="file"
+                      multiple
+                      {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleUploadFiles(e.target.files);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+
+                    <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-surface-elevated border-2 border-espresso text-espresso hover:bg-surface-subtle font-label text-label-lg transition-colors duration-state-change ease-out cursor-pointer">
                       <span
                         className="material-symbols-outlined text-[18px] text-terracotta"
                         aria-hidden="true"
@@ -938,10 +1113,16 @@ function AuditWorkspaceInner() {
           </div>
         </div>
       ) : (
-        /* SCREEN 1B — Paced 4-Agent Execution & Verdict Card */
+        /* SCREEN 1B — Split-Screen Live Agent Inspection + Verdict Card */
         <div className="flex-1 flex flex-col justify-between">
-          <div className="w-full max-w-[820px] mx-auto px-4 sm:px-gutter-xl pt-gutter-xl pb-gutter-lg flex flex-col gap-gutter-lg">
-            {/* Submitted Dossier Header Chips */}
+          <div
+            className={`w-full mx-auto px-4 sm:px-gutter-xl pt-gutter-lg pb-gutter-lg flex flex-col gap-gutter-lg transition-[max-width] duration-300 ${
+              (isLoading || isReplaying) && inspectionDocs.length > 0
+                ? "max-w-7xl"
+                : "max-w-[960px]"
+            }`}
+          >
+            {/* Submitted Dossier Header Chips + Replay Live Inspection */}
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div className="flex flex-wrap items-center gap-gutter-xs">
                 {(activeAudit?.files ?? uploadedDocs.map((d) => d.name)).slice(0, 3).map((fname) => (
@@ -959,13 +1140,28 @@ function AuditWorkspaceInner() {
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleResetToComposer}
-                className="px-3.5 py-1 rounded-full bg-surface-elevated border border-outline hover:border-outline-strong text-on-surface font-label text-label-sm cursor-pointer transition-colors"
-              >
-                + New Pond Audit
-              </button>
+              <div className="flex items-center gap-2">
+                {activeAudit && boundAuditId === activeAudit.id && !isLoading && !isReplaying && inspectionDocs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleReplayInspection}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-terracotta-soft border border-terracotta/55 hover:border-terracotta text-on-terracotta-soft font-label text-label-sm cursor-pointer transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      play_circle
+                    </span>
+                    <span>Replay Live Inspection</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleResetToComposer}
+                  className="px-3.5 py-1 rounded-full bg-surface-elevated border border-outline hover:border-outline-strong text-on-surface font-label text-label-sm cursor-pointer transition-colors"
+                >
+                  + New Pond Audit
+                </button>
+              </div>
             </div>
 
             {errorMsg && (
@@ -977,110 +1173,66 @@ function AuditWorkspaceInner() {
               </div>
             )}
 
-            {/* Collapsible Agent Activity Accordion Box with Live Paced 4-Agent Execution */}
-            <section
-              aria-label="Agent activity and tool trace"
-              className="bg-surface-elevated border border-outline rounded-lg overflow-hidden"
-            >
-              <div className="flex">
-                <div className="w-1 bg-terracotta shrink-0" aria-hidden="true" />
-                <div className="flex-1 flex flex-col">
-                  <button
-                    type="button"
-                    aria-expanded={accordionOpen}
-                    aria-controls="agent-steps-list"
-                    onClick={() => setAccordionOpen((v) => !v)}
-                    className="w-full px-gutter-md py-3.5 flex items-center justify-between gap-gutter-sm text-left hover:bg-surface transition-colors duration-state-change ease-out cursor-pointer"
-                  >
-                    <div className="flex items-center gap-gutter-sm min-w-0">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          isLoading ? "bg-terracotta animate-pulse" : "bg-sage"
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span className="font-label text-label-lg text-on-surface truncate">
-                        {isLoading
-                          ? `Executing ${LIVE_AGENT_STAGES[activeStageIndex].agent} (${activeStageIndex + 1} of 4)`
-                          : "4 Agents Completed · Inspect Tool Trace"}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-gutter-sm shrink-0">
-                      <span className="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-surface border border-outline text-on-surface tabular-nums">
-                        {(elapsedMs / 1000).toFixed(1)}s
-                      </span>
-                      <span
-                        className="material-symbols-outlined text-[18px] text-on-surface-variant"
-                        aria-hidden="true"
-                      >
-                        {accordionOpen ? "expand_more" : "chevron_right"}
-                      </span>
-                    </div>
-                  </button>
+            {/* Split-Screen Live Agent Document Inspection Workspace (during active run or replay) */}
+            {(isLoading || isReplaying) && inspectionDocs.length > 0 && (
+              <LiveDocumentInspector
+                docs={inspectionDocs}
+                auditResult={liveAuditDraft ?? activeAudit}
+                elapsedMs={elapsedMs}
+                isRunning={isLoading || isReplaying}
+                onCloseReplay={
+                  isReplaying
+                    ? () => {
+                        stopTimer();
+                        setIsReplaying(false);
+                        setElapsedMs(TOTAL_PIPELINE_MS);
+                      }
+                    : undefined
+                }
+              />
+            )}
 
-                  {accordionOpen && (
-                    <div
-                      id="agent-steps-list"
-                      className="px-gutter-md pb-gutter-md pt-gutter-xs border-t border-outline flex flex-col gap-gutter-sm"
+            {/* Collapsible Agent Activity Accordion Box (shown after completion) */}
+            {activeAudit && !isLoading && (
+              <section
+                aria-label="Agent activity and tool trace"
+                className="bg-surface-elevated border border-outline rounded-lg overflow-hidden"
+              >
+                <div className="flex">
+                  <div className="w-1 bg-terracotta shrink-0" aria-hidden="true" />
+                  <div className="flex-1 flex flex-col">
+                    <button
+                      type="button"
+                      aria-expanded={accordionOpen}
+                      aria-controls="agent-steps-list"
+                      onClick={() => setAccordionOpen((v) => !v)}
+                      className="w-full px-gutter-md py-3.5 flex items-center justify-between gap-gutter-sm text-left hover:bg-surface transition-colors duration-state-change ease-out cursor-pointer"
                     >
-                      {isLoading || !activeAudit ? (
-                        <div className="flex flex-col gap-2.5 pt-1">
-                          {LIVE_AGENT_STAGES.map((stage, idx) => {
-                            const isDone = idx < activeStageIndex || elapsedMs >= stage.endMs;
-                            const isRunning = !isDone && idx === activeStageIndex;
-                            return (
-                              <div
-                                key={stage.id}
-                                className={`flex items-start gap-gutter-sm rounded-md px-2.5 py-2 transition-all duration-200 ${
-                                  isRunning
-                                    ? "bg-surface border border-terracotta/45 opacity-100"
-                                    : isDone
-                                      ? "opacity-100"
-                                      : "opacity-45"
-                                }`}
-                              >
-                                {isRunning ? (
-                                  <span
-                                    className="material-symbols-outlined text-[17px] text-terracotta mt-0.5 shrink-0 animate-spin"
-                                    aria-hidden="true"
-                                  >
-                                    progress_activity
-                                  </span>
-                                ) : isDone ? (
-                                  <span
-                                    className="material-symbols-outlined text-[17px] text-sage mt-0.5 shrink-0"
-                                    aria-hidden="true"
-                                  >
-                                    check_circle
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="material-symbols-outlined text-[17px] text-on-surface-variant mt-0.5 shrink-0"
-                                    aria-hidden="true"
-                                  >
-                                    radio_button_unchecked
-                                  </span>
-                                )}
+                      <div className="flex items-center gap-gutter-sm min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0 bg-sage" aria-hidden="true" />
+                        <span className="font-label text-label-lg text-on-surface truncate">
+                          4 Agents Completed · Inspect Tool Trace
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-gutter-sm shrink-0">
+                        <span className="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-surface border border-outline text-on-surface tabular-nums">
+                          {(TOTAL_PIPELINE_MS / 1000).toFixed(1)}s
+                        </span>
+                        <span
+                          className="material-symbols-outlined text-[18px] text-on-surface-variant"
+                          aria-hidden="true"
+                        >
+                          {accordionOpen ? "expand_more" : "chevron_right"}
+                        </span>
+                      </div>
+                    </button>
 
-                                <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-mono text-mono-sm font-semibold text-on-surface">
-                                      {stage.agent}
-                                    </span>
-                                    <span className="font-mono text-[11px] text-on-surface-variant tabular-nums shrink-0">
-                                      {isDone ? "Done" : isRunning ? stage.durationLabel : "Queued"}
-                                    </span>
-                                  </div>
-                                  <p className="font-mono text-mono-sm text-on-surface-variant leading-relaxed">
-                                    {stage.logLine}
-                                  </p>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        activeAudit.steps.map((st, idx) => {
+                    {accordionOpen && (
+                      <div
+                        id="agent-steps-list"
+                        className="px-gutter-md pb-gutter-md pt-gutter-xs border-t border-outline flex flex-col gap-gutter-sm"
+                      >
+                        {activeAudit.steps.map((st, idx) => {
                           const isExpanded = expandedAgentId === st.id;
                           const stageMeta = LIVE_AGENT_STAGES[idx];
                           return (
@@ -1145,13 +1297,13 @@ function AuditWorkspaceInner() {
                               )}
                             </div>
                           );
-                        })
-                      )}
-                    </div>
-                  )}
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            )}
 
             {/* Verdict Card + Integrity Alert + Safe Harvest Timeline + 4-Country MRL Cards */}
             {activeAudit && !isLoading && (
@@ -1386,12 +1538,21 @@ function AuditWorkspaceInner() {
                 </div>
 
                 <footer className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-outline">
-                  <span className="font-mono text-mono-sm text-on-surface-variant">
-                    {activeAudit.lotId} · {activeAudit.farmId} · Auto-saved to History
-                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-mono text-mono-sm text-on-surface-variant">
+                      {activeAudit.lotId} · {activeAudit.farmId} · Auto-saved to History
+                    </span>
+                    {activeAudit.sha256Seal && (
+                      <span className="font-mono text-[10px] text-on-surface-variant/80">
+                        SHA-256 Seal: {activeAudit.sha256Seal.slice(0, 24)}…
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => downloadAuditPdfReport(activeAudit)}
+                    onClick={() => {
+                      void downloadAuditPdfReport(activeAudit);
+                    }}
                     className="inline-flex items-center justify-center gap-gutter-sm px-6 py-2.5 rounded-full bg-espresso text-on-espresso hover:bg-espresso-hover transition-colors duration-state-change ease-out cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">

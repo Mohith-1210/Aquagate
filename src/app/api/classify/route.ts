@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import {
+  assignOptimalOneToOneSlots,
   classifyDocumentByContentAndName,
   extractReadableTextFromBuffer,
   isValidMandatoryDocKey,
@@ -26,14 +27,16 @@ async function classifyWithGemini(
   safeName: string,
   mimeType: string,
   buf: Buffer,
+  extractedText: string,
   apiKey: string
 ): Promise<ClassifyFileResult | null> {
   try {
     const ai = new GoogleGenAI({ apiKey });
+    const hasDigitalText = extractedText.trim().length >= 30;
     const response = await withTimeoutAndSingleRetry(async (signal) => {
       return ai.models.generateContent({
         model: "gemini-2.5-flash",
-        config: { abortSignal: signal },
+        config: { abortSignal: signal, responseMimeType: "application/json" },
         contents: [
           {
             text: `You are AquaGate Document Classifier. Inspect this uploaded file ("${safeName}") and classify strictly by the PRIMARY TITLE & PURPOSE of the document. IGNORE secondary metadata references like Farm ID, MPEDA ID, or CAA Reg No that appear inside hatchery bills, feed logs, lab reports, or harvest slips.
@@ -45,20 +48,24 @@ Classify into ONE of these exact keys:
 - "mpeda_epht": MPEDA e-PHT / PHTC Pre-Harvest Test Lab Report (LC-MS/MS, ELISA, NABL lab report, analyte residues in µg/kg / ug/kg, Chloramphenicol)
 - "harvest_slip": Harvest Batch Slip / Harvest Intimation (planned harvest date, biomass, ABW, reefer dispatch, lot number)
 - "unrecognized": Any document that is NOT one of the 5 pre-harvest shrimp aquaculture compliance records above
-
-Return ONLY valid JSON with no markdown fences:
+${hasDigitalText ? `\n=== EXTRACTED DOCUMENT TEXT (unpdf) ===\n${sanitizeText(extractedText, 8000)}\n` : ""}
+Return ONLY valid JSON:
 {
   "docType": "caa_farm_id" | "hatchery_cert" | "input_log" | "mpeda_epht" | "harvest_slip" | "unrecognized",
   "confidence": "high" | "medium" | "low",
   "reason": "Brief 1-sentence reason referencing the primary title and purpose of the document"
 }`,
           },
-          {
-            inlineData: {
-              data: buf.toString("base64"),
-              mimeType,
-            },
-          },
+          ...(hasDigitalText
+            ? []
+            : [
+                {
+                  inlineData: {
+                    data: buf.toString("base64"),
+                    mimeType,
+                  },
+                },
+              ]),
         ],
       });
     }, 25000, 1);
@@ -189,13 +196,19 @@ export async function POST(request: Request) {
       }
     }
 
-    const results: ClassifyFileResult[] = await Promise.all(
+    const rawResults: ClassifyFileResult[] = await Promise.all(
       validatedEntries.map(async ({ safeName, buffer, mime }) => {
-        const extractedText = sanitizeText(extractReadableTextFromBuffer(buffer, mime), 10000);
+        const extractedText = sanitizeText(await extractReadableTextFromBuffer(buffer, mime), 12000);
         const heuristic = classifyDocumentByContentAndName(safeName, extractedText);
 
         if (apiKey) {
-          const geminiResult = await classifyWithGemini(safeName, mime, buffer, apiKey);
+          const geminiResult = await classifyWithGemini(
+            safeName,
+            mime,
+            buffer,
+            extractedText,
+            apiKey
+          );
           if (geminiResult) {
             // Guard against secondary CAA/Farm ID metadata overriding a clear primary-title match
             if (
@@ -210,7 +223,10 @@ export async function POST(request: Request) {
                 reason: sanitizeText(heuristic.reason, 220),
               };
             }
-            return geminiResult;
+            return {
+              ...geminiResult,
+              scores: geminiResult.docType === "unrecognized" ? undefined : heuristic.scores,
+            };
           }
         }
         return {
@@ -220,6 +236,8 @@ export async function POST(request: Request) {
         };
       })
     );
+
+    const results = assignOptimalOneToOneSlots(rawResults);
 
     logger.info(route, "classification_completed", requestId, {
       fileCount: results.length,

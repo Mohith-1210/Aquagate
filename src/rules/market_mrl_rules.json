@@ -65,7 +65,7 @@
         { "key": "malachite_green", "name": "Malachite Green / LMG", "limitUgKg": 0, "limitDisplay": "Zero Tol.", "reason": "Unapproved aquaculture dye" }
       ],
       "mrlsUgKg": {
-        "oxytetracycline": { "name": "Oxytetracycline", "limit": 200.0, "limitDisplay": "MRL 200.0", "note": "FDA tolerance in uncooked shrimp muscle" },
+        "oxytetracycline": { "name": "Oxytetracycline", "limit": 2000.0, "limitDisplay": "MRL 2000.0", "note": "FDA tolerance (2.0 ppm) in crustacean muscle" },
         "florfenicol": { "name": "Florfenicol", "limit": 1000.0, "limitDisplay": "MRL 1000.0", "note": "Permitted with 12-day withdrawal" },
         "sulfadimethoxine": { "name": "Sulfadimethoxine / Ormetoprim", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "Approved under VFD with 14-day withdrawal" }
       }
@@ -162,7 +162,7 @@
         { "name": "Malachite Green / Leucomalachite Green & Gentian Violet", "code": "IA 16-124 · Zero Tol.", "note": "Prohibited unapproved triphenylmethane aquaculture dyes." }
       ],
       "mrls": [
-        { "name": "Oxytetracycline (OTC)", "limit": "200.0 µg/kg", "note": "US FDA tolerance in uncooked crustacean muscle (0.20 ppm); requires verified 14-day withdrawal." },
+        { "name": "Oxytetracycline (OTC)", "limit": "2000.0 µg/kg", "note": "US FDA tolerance in crustacean muscle (2.0 ppm); requires verified 14-day withdrawal." },
         { "name": "Florfenicol", "limit": "1000.0 µg/kg", "note": "Permitted muscle tolerance when backed by veterinary treatment log and 12-day withdrawal." },
         { "name": "Sulfadimethoxine / Ormetoprim", "limit": "100.0 µg/kg", "note": "Approved aquaculture drug tolerance under Veterinary Feed Directive (VFD); 14-day withdrawal." }
       ],
