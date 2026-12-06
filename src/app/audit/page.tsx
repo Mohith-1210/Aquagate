@@ -16,6 +16,7 @@ import {
 } from "@/lib/doc_taxonomy";
 import fdaFallback from "@/rules/fda_refusals_fallback.json";
 import { getAuditRunById, saveAuditRunToHistory } from "@/lib/history_storage";
+import { buildQualityManagerBrief, formatTonnageMt } from "@/lib/qm-guidance";
 import { downloadAuditPdfReport } from "@/lib/report-pdf";
 import type {
   AuditRunResult,
@@ -130,6 +131,7 @@ interface UploadedDocumentItem {
   name: string;
   kind: "pdf" | "image";
   docType: ClassifiedDocType;
+  rawSlotCandidate: ClassifiedDocType;
   confidence: "high" | "medium" | "low";
   classificationReason: string;
   classificationMethod: "gemini-2.5-flash" | "content-keyword-fallback";
@@ -157,6 +159,23 @@ function deriveFallbackThresholdBar(m: MarketVerdictCard): MarketThresholdBarDat
 
 function MarketMrlThresholdBar({ market }: { market: MarketVerdictCard }) {
   const bar = deriveFallbackThresholdBar(market);
+  if (bar.unavailable) {
+    const isConflict = bar.unit === "conflict";
+    return (
+      <div className="flex flex-col gap-1 pt-1.5 border-t border-outline">
+        <div className="flex items-center justify-between gap-1 font-mono text-[10px] text-on-crimson-soft">
+          <span className="truncate">{bar.analyte}</span>
+          <span className="shrink-0">{isConflict ? "Panel incomplete" : "Unverified"}</span>
+        </div>
+        <div className="font-mono text-[10px] text-on-surface-variant leading-snug">
+          {isConflict
+            ? "Missing core analyte reading — gauge omitted"
+            : market.reason || "e-PHT age window unverified — threshold gauge omitted"}
+        </div>
+      </div>
+    );
+  }
+
   const isZeroTol = bar.isZeroTolerance && bar.limitValue === 0;
   const scaleMax = isZeroTol
     ? Math.max(bar.measuredValue * 1.35, 0.3)
@@ -238,6 +257,7 @@ function AuditWorkspaceInner() {
   const [greetingIdx, setGreetingIdx] = useState(0);
 
   const [uploadedDocs, setUploadedDocs] = useState<UploadedDocumentItem[]>([]);
+  const [submittedFiles, setSubmittedFiles] = useState<string[] | null>(null);
   const [isClassifying, setIsClassifying] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [incompleteNotice, setIncompleteNotice] = useState<IncompleteDossierResponse | null>(null);
@@ -324,6 +344,7 @@ function AuditWorkspaceInner() {
           stopTimer();
           setActiveAudit(saved);
           setLiveAuditDraft(saved);
+          setSubmittedFiles(null);
           setBoundAuditId(null);
           setUploadedDocs([]);
           setPreviewDoc(null);
@@ -347,6 +368,7 @@ function AuditWorkspaceInner() {
         setMode("compose");
         setActiveAudit(null);
         setLiveAuditDraft(null);
+        setSubmittedFiles(null);
         setBoundAuditId(null);
         setIsReplaying(false);
         setUploadedDocs([]);
@@ -367,6 +389,7 @@ function AuditWorkspaceInner() {
     setMode("compose");
     setActiveAudit(null);
     setLiveAuditDraft(null);
+    setSubmittedFiles(null);
     setBoundAuditId(null);
     setIsReplaying(false);
     setUploadedDocs([]);
@@ -429,6 +452,7 @@ function AuditWorkspaceInner() {
         const assignedBatch = assignOptimalOneToOneSlots(batchResults, occupied);
 
         const additions: UploadedDocumentItem[] = files.map((file, idx) => {
+          const preSlotDocType = batchResults[idx]?.docType ?? "unrecognized";
           const cls = assignedBatch[idx] ?? {
             fileName: file.name,
             docType: "unrecognized",
@@ -442,6 +466,7 @@ function AuditWorkspaceInner() {
             name: file.name,
             kind: file.type.startsWith("image/") || /\.(png|jpe?g)$/i.test(file.name) ? "image" : "pdf",
             docType: cls.docType,
+            rawSlotCandidate: preSlotDocType,
             confidence: cls.confidence,
             classificationReason: cls.reason,
             classificationMethod: cls.method,
@@ -481,6 +506,7 @@ function AuditWorkspaceInner() {
           ? {
               ...d,
               docType: nextDocType,
+              rawSlotCandidate: nextDocType,
               confidence: "high" as const,
               classificationReason:
                 nextDocType === "unrecognized"
@@ -527,6 +553,11 @@ function AuditWorkspaceInner() {
     [docBySlot]
   );
 
+  const duplicateEphtCount = uploadedDocs.filter(
+    (d) => d.docType === "mpeda_epht" || d.rawSlotCandidate === "mpeda_epht"
+  ).length;
+  const hasDuplicateEpht = duplicateEphtCount > 1;
+
   const executeRealAudit = useCallback(
     async (docsToSubmit: UploadedDocumentItem[]) => {
       stopTimer();
@@ -537,6 +568,7 @@ function AuditWorkspaceInner() {
       setMode("active");
       setActiveAudit(null);
       setLiveAuditDraft(null);
+      setSubmittedFiles(docsToSubmit.map((d) => d.name));
       setIsReplaying(false);
       setIsLoading(true);
       setElapsedMs(0);
@@ -654,6 +686,13 @@ function AuditWorkspaceInner() {
   const handleRunAuditClick = () => {
     if (uploadedDocs.length === 0 || isClassifying) return;
 
+    if (hasDuplicateEpht) {
+      setErrorMsg(
+        `Only 1 authoritative MPEDA e-PHT Lab Report (Doc 04) is permitted per lot (${duplicateEphtCount} attached). Remove ${duplicateEphtCount - 1} extra Doc 04 file before running the audit.`
+      );
+      return;
+    }
+
     // Strict Inline Incomplete-Dossier Refusal (ZERO browser alerts/popups/toasts)
     if (missingDocKeys.length > 0) {
       setIncompleteNotice({
@@ -698,7 +737,11 @@ function AuditWorkspaceInner() {
     recentRefusals: fdaFallback.recentRefusals,
   };
 
-  const canClickRunAudit = uploadedDocs.length > 0 && !isClassifying;
+  const canClickRunAudit = uploadedDocs.length > 0 && !isClassifying && !hasDuplicateEpht;
+  const qmBrief = useMemo(
+    () => (activeAudit ? buildQualityManagerBrief(activeAudit) : null),
+    [activeAudit]
+  );
 
   return (
     <AppShell activeNav="audit" onNewAuditClick={handleResetToComposer}>
@@ -929,12 +972,18 @@ function AuditWorkspaceInner() {
 
                 {/* Vault Action Footer */}
                 <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-outline">
-                  <span className="font-body text-body-sm text-on-surface-variant">
+                  <span
+                    className={`font-body text-body-sm ${
+                      hasDuplicateEpht ? "font-semibold text-crimson" : "text-on-surface-variant"
+                    }`}
+                  >
                     {uploadedDocs.length === 0
                       ? "Upload all 5 required pre-harvest documents to begin audit"
-                      : missingDocKeys.length === 0
-                        ? "All 5 mandatory documents verified — ready for 4-agent export gate."
-                        : `${presentDocKeys.length} of 5 mandatory documents attached (${missingDocKeys.length} missing).`}
+                      : hasDuplicateEpht
+                        ? `Only 1 Doc 04 (MPEDA e-PHT Lab Report) allowed (${duplicateEphtCount} attached) — remove extra Doc 04 file to run audit.`
+                        : missingDocKeys.length === 0
+                          ? "All 5 mandatory documents verified — ready for 4-agent export gate."
+                          : `${presentDocKeys.length} of 5 mandatory documents attached (${missingDocKeys.length} missing).`}
                   </span>
 
                   <button
@@ -942,9 +991,11 @@ function AuditWorkspaceInner() {
                     disabled={!canClickRunAudit}
                     onClick={handleRunAuditClick}
                     title={
-                      uploadedDocs.length === 0
-                        ? "Upload all 5 required pre-harvest documents to begin audit"
-                        : "Run 4-agent pre-harvest compliance audit"
+                      hasDuplicateEpht
+                        ? "Remove duplicate Doc 04 files (only 1 MPEDA e-PHT report allowed)"
+                        : uploadedDocs.length === 0
+                          ? "Upload all 5 required pre-harvest documents to begin audit"
+                          : "Run 4-agent pre-harvest compliance audit"
                     }
                     className={
                       canClickRunAudit
@@ -1042,8 +1093,16 @@ function AuditWorkspaceInner() {
                           {spec.title}
                         </span>
                         {slotItems.length > 1 && (
-                          <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-ochre-soft border border-ochre/50 text-on-ochre-soft shrink-0">
-                            {slotItems.length} files in slot · Re-assign if needed
+                          <span
+                            className={`font-mono text-[10px] px-2 py-0.5 rounded-full border shrink-0 ${
+                              spec.key === "mpeda_epht"
+                                ? "bg-crimson-soft border-crimson/55 text-on-crimson-soft"
+                                : "bg-ochre-soft border-ochre/50 text-on-ochre-soft"
+                            }`}
+                          >
+                            {spec.key === "mpeda_epht"
+                              ? `${slotItems.length} files · Remove extra (max 1 Doc 04)`
+                              : `${slotItems.length} files in slot · Re-assign if needed`}
                           </span>
                         )}
                       </div>
@@ -1124,20 +1183,15 @@ function AuditWorkspaceInner() {
           >
             {/* Submitted Dossier Header Chips + Replay Live Inspection */}
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <div className="flex flex-wrap items-center gap-gutter-xs">
-                {(activeAudit?.files ?? uploadedDocs.map((d) => d.name)).slice(0, 3).map((fname) => (
+              <div className="flex flex-wrap items-center gap-gutter-xs min-w-0">
+                {(activeAudit?.files ?? submittedFiles ?? uploadedDocs.map((d) => d.name)).map((fname, idx) => (
                   <span
-                    key={fname}
-                    className="font-mono text-mono-sm px-3 py-1 rounded-full bg-surface-elevated border border-outline text-on-surface tabular-nums"
+                    key={`${idx}-${fname}`}
+                    className="font-mono text-mono-sm px-3 py-1 rounded-2xl bg-surface-elevated border border-outline text-on-surface tabular-nums max-w-full sm:max-w-[260px] break-all"
                   >
                     {fname}
                   </span>
                 ))}
-                {(activeAudit?.files.length ?? uploadedDocs.length) > 3 && (
-                  <span className="font-mono text-mono-sm px-3 py-1 rounded-full bg-surface-elevated border border-outline text-on-surface-variant tabular-nums">
-                    +{(activeAudit?.files.length ?? uploadedDocs.length) - 3} records
-                  </span>
-                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -1403,10 +1457,20 @@ function AuditWorkspaceInner() {
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                       <div className="bg-surface-elevated border border-outline rounded p-2.5 flex flex-col gap-0.5">
                         <span className="font-mono text-[10px] uppercase text-on-surface-variant">
-                          1. Drug Applied
+                          {activeAudit.safeHarvestTimeline.drugAppliedDateVerified === false
+                            ? "1. Est. Baseline Date"
+                            : "1. Drug Applied"}
                         </span>
                         <span className="font-mono text-mono-md text-on-surface font-semibold tabular-nums">
-                          {activeAudit.safeHarvestTimeline.drugAppliedDate}
+                          {activeAudit.safeHarvestTimeline.drugAppliedDateVerified === false
+                            ? activeAudit.extracted.inputsUsed.length > 0 ||
+                              (activeAudit.extracted.documentClaims ?? []).some(
+                                (c) => c.docType === "input_log"
+                              ) ||
+                              activeAudit.files.some((f) => /03|input|medicine/i.test(f))
+                              ? "Application date unverified (Doc 03)"
+                              : "Unverified (Doc 03 omitted)"
+                            : activeAudit.safeHarvestTimeline.drugAppliedDate}
                         </span>
                       </div>
                       <div className="bg-surface-elevated border border-outline rounded p-2.5 flex flex-col gap-0.5">
@@ -1425,13 +1489,42 @@ function AuditWorkspaceInner() {
                           {activeAudit.safeHarvestTimeline.earliestEphtBookingDate}
                         </span>
                       </div>
-                      <div className="bg-sage-soft border border-sage/60 rounded p-2.5 flex flex-col gap-0.5">
-                        <span className="font-mono text-[10px] uppercase text-on-sage-soft">
-                          4. Earliest Safe Harvest
+                      <div
+                        className={`rounded p-2.5 flex flex-col gap-0.5 border ${
+                          activeAudit.verdictStatus === "Export Ready"
+                            ? "bg-sage-soft border-sage/60"
+                            : "bg-surface-elevated border-ochre/50"
+                        }`}
+                      >
+                        <span
+                          className={`font-mono text-[10px] uppercase ${
+                            activeAudit.verdictStatus === "Export Ready"
+                              ? "text-on-sage-soft"
+                              : "text-on-surface-variant"
+                          }`}
+                        >
+                          {activeAudit.verdictStatus === "Blocked"
+                            ? "4. Earliest Sample / Harvest (+ Fresh e-PHT)"
+                            : activeAudit.verdictStatus === "Partially Eligible"
+                              ? activeAudit.safeHarvestTimeline.activeTreatmentWithdrawalHold
+                                ? "4. Withdrawal End (+ Passing Retest)"
+                                : "4. Post-Hold Target (+ Passing Retest)"
+                              : "4. Earliest Safe Harvest"}
                         </span>
-                        <span className="font-mono text-mono-md text-on-sage-soft font-semibold tabular-nums">
+                        <span
+                          className={`font-mono text-mono-md font-semibold tabular-nums ${
+                            activeAudit.verdictStatus === "Export Ready"
+                              ? "text-on-sage-soft"
+                              : "text-on-ochre-soft"
+                          }`}
+                        >
                           {activeAudit.safeHarvestTimeline.earliestSafeHarvestDate}
                         </span>
+                        {activeAudit.verdictStatus !== "Export Ready" && (
+                          <span className="font-body text-[10px] text-on-surface-variant">
+                            Clearance requires a passing post-withdrawal retest
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1439,35 +1532,218 @@ function AuditWorkspaceInner() {
 
                 {/* 4-Country MRL Eligibility Cards with Visual Threshold Bars */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-sm items-stretch">
-                  {activeAudit.markets.map((m) => (
-                    <div
-                      key={m.code}
-                      className="bg-surface border border-outline rounded p-gutter-sm flex flex-col justify-between gap-gutter-xs h-full"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-label text-label-lg text-on-surface">{m.name}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-label text-label-sm shrink-0 ${
-                            pillTone[m.tone]
-                          }`}
-                        >
-                          {m.status}
-                        </span>
+                  {activeAudit.markets.map((m) => {
+                    const holdsAllMarkets = Boolean(
+                      qmBrief && qmBrief.destination.eligibleMarketsLabel.startsWith("NONE")
+                    );
+                    const isRecertHold =
+                      activeAudit.verdictLabel === "HOLD — RE-CERTIFICATION REQUIRED" ||
+                      activeAudit.verdictStatus === "Blocked";
+                    const heldOverPass = holdsAllMarkets && m.status === "Pass";
+                    const heldOverDelay = holdsAllMarkets && isRecertHold && m.status === "Delay";
+                    const displayStatus: typeof m.status =
+                      heldOverPass || heldOverDelay
+                        ? isRecertHold
+                          ? "Fail"
+                          : "Delay"
+                        : m.status;
+                    const displayTone: typeof m.tone =
+                      heldOverPass || heldOverDelay
+                        ? isRecertHold
+                          ? "crimson"
+                          : "ochre"
+                        : m.tone;
+                    const displayReason = heldOverPass
+                      ? `Residue limit met (${m.measured}) — export HELD pending lot clearance`
+                      : heldOverDelay
+                        ? `${m.reason}; HELD pending dossier verification`
+                        : m.reason;
+                    const displayMarket =
+                      heldOverPass || heldOverDelay
+                        ? { ...m, status: displayStatus, tone: displayTone, reason: displayReason }
+                        : m;
+                    return (
+                      <div
+                        key={m.code}
+                        className="bg-surface border border-outline rounded p-gutter-sm flex flex-col justify-between gap-gutter-xs h-full"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-label-lg text-on-surface">{m.name}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-label text-label-sm shrink-0 ${
+                              pillTone[displayTone]
+                            }`}
+                          >
+                            {displayStatus}
+                          </span>
+                        </div>
+
+                        <div className="font-mono text-mono-sm text-on-surface tabular-nums pt-1 border-t border-outline">
+                          <div>{m.measured}</div>
+                          <div className="text-on-surface-variant">Limit: {m.limit}</div>
+                        </div>
+
+                        <MarketMrlThresholdBar market={displayMarket} />
+
+                        <p className="font-body text-body-sm text-on-surface-variant pt-1 border-t border-outline">
+                          {displayReason}
+                        </p>
                       </div>
-
-                      <div className="font-mono text-mono-sm text-on-surface tabular-nums pt-1 border-t border-outline">
-                        <div>{m.measured}</div>
-                        <div className="text-on-surface-variant">Limit: {m.limit}</div>
-                      </div>
-
-                      <MarketMrlThresholdBar market={m} />
-
-                      <p className="font-body text-body-sm text-on-surface-variant pt-1 border-t border-outline">
-                        {m.reason}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+
+                {/* Quality Manager Decision Brief: What Was Found + Export Destination Routing + Action Checklist */}
+                {qmBrief && (
+                  <div className="flex flex-col gap-gutter-md pt-1">
+                    {/* 1. What Was Found (Plain-English Audit Findings) */}
+                    <section
+                      aria-label="What was found"
+                      className="rounded-lg border border-outline bg-surface p-4 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="material-symbols-outlined text-[18px] text-espresso shrink-0"
+                          aria-hidden="true"
+                        >
+                          assignment
+                        </span>
+                        <h2 className="font-title text-title-md text-on-surface">
+                          What Was Found — Plain-English Audit Findings
+                        </h2>
+                      </div>
+                      <ul className="space-y-2">
+                        {qmBrief.findings.map((finding, idx) => {
+                          const dotClass =
+                            finding.severity === "critical"
+                              ? "bg-crimson"
+                              : finding.severity === "warning"
+                                ? "bg-ochre"
+                                : "bg-sage";
+                          const titleClass =
+                            finding.severity === "critical"
+                              ? "text-on-crimson-soft"
+                              : finding.severity === "warning"
+                                ? "text-on-ochre-soft"
+                                : "text-on-sage-soft";
+                          const severityLabel =
+                            finding.severity === "critical"
+                              ? "CRITICAL"
+                              : finding.severity === "warning"
+                                ? "WARNING"
+                                : "VERIFIED";
+                          const badgeClass =
+                            finding.severity === "critical"
+                              ? "bg-crimson-soft text-on-crimson-soft border-crimson/35"
+                              : finding.severity === "warning"
+                                ? "bg-ochre-soft text-on-ochre-soft border-ochre/35"
+                                : "bg-sage-soft text-on-sage-soft border-sage/35";
+                          return (
+                            <li
+                              key={`${finding.title}-${idx}`}
+                              className="rounded border border-outline/80 bg-surface-elevated px-3.5 py-2.5 flex items-start gap-2.5"
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dotClass}`}
+                                aria-hidden="true"
+                              />
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={`font-mono text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border ${badgeClass}`}
+                                  >
+                                    {severityLabel}
+                                  </span>
+                                  <span className={`font-label text-label-lg ${titleClass}`}>
+                                    {finding.title}
+                                  </span>
+                                </div>
+                                <p className="font-body text-body-sm text-on-surface leading-relaxed text-pretty">
+                                  {finding.detail}
+                                </p>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+
+                    {/* 2. Where Can This Lot Be Exported? */}
+                    <section
+                      aria-label="Where can this lot be exported"
+                      className={`rounded-lg border p-4 flex flex-col gap-2 ${
+                        qmBrief.destination.caseType === "cleared_all"
+                          ? "bg-sage-soft/75 border-sage/65 text-on-sage-soft"
+                          : qmBrief.destination.caseType === "partial_split"
+                            ? "bg-ochre-soft/75 border-ochre/65 text-on-ochre-soft"
+                            : "bg-crimson-soft/75 border-crimson/65 text-on-crimson-soft"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="material-symbols-outlined text-[19px] shrink-0"
+                          aria-hidden="true"
+                        >
+                          public
+                        </span>
+                        <h2 className="font-title text-title-md">
+                          Where Can This Lot Be Exported?
+                        </h2>
+                      </div>
+                      <p className="font-body text-body-md font-semibold">
+                        {qmBrief.destination.headline}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-body-sm">
+                        <div className="rounded border border-current/20 bg-surface-elevated/85 px-3 py-2 text-on-surface">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant block">
+                            Eligible Export Markets
+                          </span>
+                          <span className="font-medium">{qmBrief.destination.eligibleMarketsLabel}</span>
+                        </div>
+                        <div className="rounded border border-current/20 bg-surface-elevated/85 px-3 py-2 text-on-surface">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant block">
+                            Blocked / Held Markets
+                          </span>
+                          <span className="font-medium">{qmBrief.destination.blockedMarketsLabel}</span>
+                        </div>
+                      </div>
+                      <p className="font-body text-body-sm leading-relaxed text-pretty pt-0.5">
+                        {qmBrief.destination.explanation}
+                      </p>
+                    </section>
+
+                    {/* 3. Required Next Steps for Quality Manager */}
+                    <section
+                      aria-label="Required next steps for quality manager"
+                      className="rounded-lg border border-outline bg-surface p-4 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="material-symbols-outlined text-[18px] text-terracotta shrink-0"
+                          aria-hidden="true"
+                        >
+                          checklist
+                        </span>
+                        <h2 className="font-title text-title-md text-on-surface">
+                          Required Next Steps for Quality Manager
+                        </h2>
+                      </div>
+                      <ol className="space-y-1.5">
+                        {qmBrief.nextSteps.map((step, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-start gap-2.5 font-body text-body-sm text-on-surface leading-relaxed"
+                          >
+                            <span className="font-mono text-mono-sm font-semibold px-2 py-0.5 rounded bg-surface-elevated border border-outline text-terracotta shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="text-pretty">{step}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  </div>
+                )}
 
                 {/* Collapsible "Live US FDA Border Refusals Context" Pill */}
                 <div className="flex flex-col gap-2">
@@ -1540,7 +1816,12 @@ function AuditWorkspaceInner() {
                 <footer className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-outline">
                   <div className="flex flex-col gap-0.5">
                     <span className="font-mono text-mono-sm text-on-surface-variant">
-                      {activeAudit.lotId} · {activeAudit.farmId} · Auto-saved to History
+                      {activeAudit.lotId} · {activeAudit.farmId} ·{" "}
+                      {formatTonnageMt(
+                        activeAudit.extracted.tonnageMt,
+                        activeAudit.extracted.tonnageVerified
+                      )}{" "}
+                      · Auto-saved to History
                     </span>
                     {activeAudit.sha256Seal && (
                       <span className="font-mono text-[10px] text-on-surface-variant/80">

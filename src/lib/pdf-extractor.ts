@@ -2,12 +2,15 @@ import { GoogleGenAI } from "@google/genai";
 import { extractText } from "unpdf";
 import {
   addDaysIso,
+  canonicalizeInputSubstanceName,
   diffCalendarDays,
+  extractCanonicalInputSubstanceNames,
   normalizeDateToIso,
+  normalizeExtractedText,
   parseLotDossierDeterministic,
   type CanonicalAnalyteKey,
 } from "@/lib/deterministic-parser";
-import { sanitizeText, withTimeoutAndSingleRetry } from "@/lib/security";
+import { sanitizePreservingLines, sanitizeText, withTimeoutAndSingleRetry } from "@/lib/security";
 import type {
   DocumentClaimRecord,
   ExtractedAnalyte,
@@ -117,12 +120,14 @@ interface GeminiParsedResponse {
   ephtIssueDate?: string;
   testingLab?: string;
   harvestDate?: string;
-  tonnageMt?: number;
+  harvestDateKind?: "planned" | "actual" | "unknown";
+  tonnageMt?: number | null;
+  tonnageVerifiedFromHarvestWeight?: boolean;
   inputsUsed?: Array<{
     name: string;
-    applicationDate?: string;
-    dosage?: string;
-    withdrawalDays?: number;
+    applicationDate?: string | null;
+    dosage?: string | null;
+    withdrawalDays?: number | null;
     sourceFile?: string;
     pageCitation?: string;
   }>;
@@ -130,11 +135,15 @@ interface GeminiParsedResponse {
     key: string;
     name?: string;
     measuredUgKg?: number | null;
+    readingStatus?: "numeric" | "nd" | "unreadable";
     explicitlyPrinted?: boolean;
+    docId?: string;
+    sourceSlot?: string;
     sourceFile?: string;
     pageCitation?: string;
   }>;
   documentClaims?: Array<{
+    docId?: string;
     docType: MandatoryDocKey;
     fileName?: string;
     farmId?: string | null;
@@ -153,14 +162,15 @@ async function runGeminiStructuredAndOcrExtraction(
   try {
     const ai = new GoogleGenAI({ apiKey });
     const digitalSections = tier1Docs
-      .filter((d) => d.isDigitalText)
-      .map(
-        (d) =>
-          `--- DOCUMENT (${d.docType}): ${d.file.name} [${d.totalPages} page(s)] ---\n${sanitizeText(
-            d.extractedText,
-            14000
-          )}`
+      .map((d, idx) =>
+        d.isDigitalText
+          ? `--- DOCUMENT [DOC_ID: doc-${idx + 1} | SLOT: ${d.docType} | FILE: ${d.file.name}] [${d.totalPages} page(s)] ---\n${sanitizeText(
+              d.extractedText,
+              14000
+            )}`
+          : null
       )
+      .filter((s): s is string => Boolean(s))
       .join("\n\n");
 
     const scannedDocs = tier1Docs.filter((d) => !d.isDigitalText);
@@ -170,10 +180,11 @@ You are given 5 pre-harvest shrimp aquaculture documents (${tier1Docs.length - s
 
 RULES:
 1. Extract ONLY facts, dates, chemical/drug names, and residue numbers that are ACTUALLY present in the documents.
-2. NEVER fabricate 0.00 µg/kg or ND when an analyte is missing or illegible; omit or set measuredUgKg to null if unreadable, and set explicitlyPrinted: true ONLY when the reading (or ND / Not Detected / < LOD) is literally printed in Doc 04.
+2. NEVER fabricate 0.00 µg/kg or ND when an analyte is missing or illegible; omit or set measuredUgKg to null and readingStatus: "unreadable" when smudged/illegible, set readingStatus: "nd" and explicitlyPrinted: true ONLY when ND / Not Detected / < LOD is cleanly readable in Doc 04, and set readingStatus: "numeric" when a quantitative number is cleanly readable. Always set docId, sourceSlot ("mpeda_epht"), and sourceFile from the actual Doc 04 (SLOT: mpeda_epht) document; do NOT derive labAnalytesUgKg from Doc 03 input logs.
 3. Convert ALL residue concentrations to µg/kg (ppb): multiply mg/kg or ppm by 1000.
-4. Normalize dates strictly to YYYY-MM-DD.
+4. Normalize dates strictly to YYYY-MM-DD (use null if an input treatment date, e-PHT issue date, or harvest date is not explicitly printed). Set "harvestDateKind": "planned" ONLY when the document labels a Planned/Scheduled/Estimated Harvest Date; set "harvestDateKind": "actual" when only an Actual/Past Harvest Date is printed (do NOT mark Actual Harvest Date as "planned").
 5. Record documentClaims per file (docType, fileName, farmId, pondNumber, lotId, species, documentDate) so cross-document mismatches are never hidden.
+6. Set tonnageMt ONLY from printed harvested shrimp lot/net weight in MT (divide kg by 1000) with tonnageVerifiedFromHarvestWeight: true; set tonnageMt: null and tonnageVerifiedFromHarvestWeight: false if the only weights present are ice, chill water, feed, or tank capacity.
 
 ${digitalSections ? `=== EXTRACTED DIGITAL TEXT (TIER 1 unpdf) ===\n${digitalSections}\n` : ""}
 
@@ -190,16 +201,18 @@ Return ONLY valid JSON:
   "ephtSampleDate": "YYYY-MM-DD" | null,
   "ephtIssueDate": "YYYY-MM-DD" | null,
   "testingLab": string | null,
-  "harvestDate": "YYYY-MM-DD",
-  "tonnageMt": number,
+  "harvestDate": "YYYY-MM-DD" | null,
+  "harvestDateKind": "planned" | "actual" | "unknown",
+  "tonnageMt": number | null,
+  "tonnageVerifiedFromHarvestWeight": boolean,
   "inputsUsed": [
-    { "name": string, "applicationDate": "YYYY-MM-DD", "dosage": string | null, "withdrawalDays": number | null, "sourceFile": string, "pageCitation": string }
+    { "name": string, "applicationDate": "YYYY-MM-DD" | null, "dosage": string | null, "withdrawalDays": number | null, "sourceFile": string, "pageCitation": string }
   ],
   "labAnalytesUgKg": [
-    { "key": "chloramphenicol" | "aoz" | "amoz" | "ahd" | "sem" | "malachite_green" | "oxytetracycline" | "enrofloxacin" | "ciprofloxacin" | "sulfonamides", "name": string, "measuredUgKg": number | null, "explicitlyPrinted": boolean, "sourceFile": string, "pageCitation": string }
+    { "key": "chloramphenicol" | "aoz" | "amoz" | "ahd" | "sem" | "malachite_green" | "oxytetracycline" | "enrofloxacin" | "ciprofloxacin" | "sulfonamides", "name": string, "measuredUgKg": number | null, "readingStatus": "numeric" | "nd" | "unreadable", "explicitlyPrinted": boolean, "docId": string, "sourceSlot": "mpeda_epht", "sourceFile": string, "pageCitation": string }
   ],
   "documentClaims": [
-    { "docType": "caa_farm_id" | "hatchery_cert" | "input_log" | "mpeda_epht" | "harvest_slip", "fileName": string, "farmId": string | null, "pondNumber": string | null, "lotId": string | null, "species": string | null, "documentDate": "YYYY-MM-DD" | null }
+    { "docId": string, "docType": "caa_farm_id" | "hatchery_cert" | "input_log" | "mpeda_epht" | "harvest_slip", "fileName": string, "farmId": string | null, "pondNumber": string | null, "lotId": string | null, "species": string | null, "documentDate": "YYYY-MM-DD" | null }
   ],
   "pageCitations": string[]
 }`;
@@ -209,6 +222,10 @@ Return ONLY valid JSON:
     ];
 
     for (const sc of scannedDocs) {
+      const idx = tier1Docs.indexOf(sc);
+      parts.push({
+        text: `--- SCANNED DOCUMENT [DOC_ID: doc-${idx + 1} | SLOT: ${sc.docType} | FILE: ${sc.file.name}] ---`,
+      });
       parts.push({
         inlineData: {
           data: sc.buffer.toString("base64"),
@@ -239,6 +256,268 @@ Return ONLY valid JSON:
   }
 }
 
+/** Isolated OCR call containing ONLY scanned Doc 04 so other uploads cannot inject fake lab readings. */
+async function runGeminiIsolatedDoc04Ocr(
+  doc04: Tier1ExtractedDoc,
+  apiKey: string
+): Promise<GeminiParsedResponse | null> {
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = `You are AquaGate Lab Reader parsing ONLY Document 04 (MPEDA e-PHT Laboratory Report: ${doc04.file.name}).
+Extract ONLY what is literally printed on this attached Doc 04 image/PDF. Do NOT invent 0.00 or ND for illegible or missing rows (use measuredUgKg: null and readingStatus: "unreadable" if smudged/illegible). Convert mg/kg or ppm to ug/kg (* 1000). Normalize dates to YYYY-MM-DD or null.
+Return ONLY valid JSON:
+{
+  "ephtCertId": string | null,
+  "ephtSampleDate": "YYYY-MM-DD" | null,
+  "ephtIssueDate": "YYYY-MM-DD" | null,
+  "testingLab": string | null,
+  "labAnalytesUgKg": [
+    { "key": "chloramphenicol" | "aoz" | "amoz" | "ahd" | "sem" | "malachite_green" | "oxytetracycline" | "enrofloxacin" | "ciprofloxacin" | "sulfonamides", "name": string, "measuredUgKg": number | null, "readingStatus": "numeric" | "nd" | "unreadable", "explicitlyPrinted": boolean, "sourceFile": "${doc04.file.name}", "pageCitation": string }
+  ]
+}`;
+    const response = await withTimeoutAndSingleRetry(
+      (signal) =>
+        ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          config: { responseMimeType: "application/json", abortSignal: signal },
+          contents: [
+            { text: prompt },
+            { inlineData: { data: doc04.buffer.toString("base64"), mimeType: doc04.mimeType } },
+          ],
+        }),
+      28000,
+      1
+    );
+    const raw = (response.text ?? "").trim();
+    if (!raw) return null;
+    return JSON.parse(raw) as GeminiParsedResponse;
+  } catch {
+    return null;
+  }
+}
+
+const DIGITAL_DOC04_ANALYTE_RX: Record<CanonicalAnalyteKey, RegExp> = {
+  chloramphenicol: /\bchloramphenicol\b|\bcap\b/i,
+  nitrofurans: /\bnitrofurans?\b|\bnf[-\s]*metabolites?\b|\bfurazolidone\b|\baoz\b[^.\n]{0,20}\bamoz\b/i,
+  aoz: /\baoz\b/i,
+  amoz: /\bamoz\b/i,
+  ahd: /\bahd\b/i,
+  sem: /\bsem\b/i,
+  malachite_green: /malachite\s*green|\blmg\b/i,
+  oxytetracycline: /\boxytetracycline\b|\botc\b/i,
+  enrofloxacin: /\benrofloxacin\b/i,
+  ciprofloxacin: /\bciprofloxacin\b/i,
+  sulfonamides: /\bsulfonamides?\b|\bsulfa/i,
+};
+
+/** Verifies that a model-reported reading on a digital Doc 04 genuinely traces to Doc 04's own extracted text. */
+function hasDoc04DigitalContentTrace(
+  doc04Flat: string,
+  canon: CanonicalAnalyteKey,
+  status: string | undefined,
+  val: number,
+  detAnalytesMap: Record<CanonicalAnalyteKey, number>,
+  detGlobalNdOk: boolean
+): boolean {
+  if (!doc04Flat) return false;
+  const rx = DIGITAL_DOC04_ANALYTE_RX[canon];
+  if (!rx) return false;
+  const hasAnalyteMention = rx.test(doc04Flat);
+  if (!hasAnalyteMention && !detGlobalNdOk) return false;
+
+  const isNitroKey = (key: string) =>
+    key === "nitrofurans" || key === "aoz" || key === "amoz" || key === "ahd" || key === "sem";
+  const otherAnalyteSources = Object.entries(DIGITAL_DOC04_ANALYTE_RX)
+    .filter(([k]) => k !== canon && !(isNitroKey(canon) && isNitroKey(k)))
+    .map(([, r]) => r.source);
+  const nextOtherAnalyteRx =
+    otherAnalyteSources.length > 0 ? new RegExp(`(?:${otherAnalyteSources.join("|")})`, "i") : null;
+  const analyteMatches = Array.from(doc04Flat.matchAll(new RegExp(rx.source, "gi")));
+
+  if (status === "nd" || (val === 0 && status !== "numeric")) {
+    if (detAnalytesMap[canon] > 0) return false;
+    if (!hasAnalyteMention) return detGlobalNdOk;
+    const ndTokenRx =
+      /\b(?:nd|n\.?\s*d\.?|not\s*detected|absent|nil|negative|below\s*loq|bql|blq)\b|<\s*[0-9]+(?:\.[0-9]+)?|(?<![.\d])0(?:\.0+)?\s*(?:µg|ug|mg|ppb|ppm)?\s*\/\s*kg\b/i;
+    const measuredConcRx =
+      /(?<![<=\d.])(?:[1-9]\d*(?:\.\d+)?|0\.[1-9]\d*)\s*(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b/gi;
+    for (const m of analyteMatches) {
+      const start = m.index ?? 0;
+      let after = doc04Flat.slice(start + m[0].length, start + m[0].length + 75);
+      if (nextOtherAnalyteRx) {
+        const nextOther = after.match(nextOtherAnalyteRx);
+        if (nextOther && typeof nextOther.index === "number" && nextOther.index > 3) {
+          after = after.slice(0, nextOther.index);
+        }
+      }
+      const ndAfter = after.match(ndTokenRx);
+      if (ndAfter && typeof ndAfter.index === "number") {
+        const beforeNd = after.slice(0, ndAfter.index);
+        const hasPriorMeasuredConc = Array.from(beforeNd.matchAll(measuredConcRx)).some((cm) => {
+          const cIdx = cm.index ?? 0;
+          const lead = beforeNd.slice(Math.max(0, cIdx - 18), cIdx);
+          return !/\b(?:mrl|rpa|limit|max|std|standard|threshold|lod|loq)\s*[:(]?\s*$/i.test(lead);
+        });
+        if (!hasPriorMeasuredConc && !/\/\s*$/i.test(beforeNd.trimEnd())) {
+          return true;
+        }
+      }
+      const beforeRaw = doc04Flat.slice(Math.max(0, start - 36), start);
+      const boundMatches = Array.from(
+        beforeRaw.matchAll(
+          /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
+        )
+      );
+      const lastBound = boundMatches.at(-1);
+      const sameRowBefore =
+        lastBound && typeof lastBound.index === "number"
+          ? beforeRaw.slice(lastBound.index + lastBound[0].length)
+          : beforeRaw;
+      const ndBeforeToken = sameRowBefore.match(
+        /\b(?:nd|n\.?\s*d\.?|not\s*detected|absent|nil|negative)\b/i
+      );
+      if (ndBeforeToken && typeof ndBeforeToken.index === "number") {
+        const allAnalyteRx = new RegExp(
+          `(?:${Object.values(DIGITAL_DOC04_ANALYTE_RX).map((r) => r.source).join("|")})`,
+          "i"
+        );
+        const prefixBeforeNd = sameRowBefore.slice(0, ndBeforeToken.index);
+        const betweenNdAndAnalyte = sameRowBefore.slice(
+          ndBeforeToken.index + ndBeforeToken[0].length
+        );
+        const validConnector =
+          /^[:\s(\/,&-]*$/.test(betweenNdAndAnalyte) ||
+          (isNitroKey(canon) &&
+            /^(?:[:\s(\/,&-]|nitrofurans?|aoz|amoz|ahd|sem)+$/i.test(betweenNdAndAnalyte));
+        if (!allAnalyteRx.test(prefixBeforeNd) && validConnector) {
+          return true;
+        }
+      }
+    }
+    return detGlobalNdOk;
+  }
+
+  if (!hasAnalyteMention) return false;
+  // Parse each printed concentration with unit normalization (no rounding, excluding MRL/RPA/LOD/LOQ limits)
+  const measuredUnitRx =
+    /(?<![<≤.\d])([0-9]+(?:\.[0-9]+)?)\s*(?:(µg|ug|mcg)\s*\/\s*kg\b|(ppb)\b|(mg)\s*\/\s*kg\b|(ppm)\b)/gi;
+
+  const isLimitOrNdMatch = (rowText: string, idx: number, matchLen: number): boolean => {
+    const leftCtx = rowText.slice(Math.max(0, idx - 32), idx);
+    const rightCtx = rowText.slice(idx + matchLen, Math.min(rowText.length, idx + matchLen + 28));
+    if (/[<≤]\s*$/i.test(leftCtx)) return true;
+    if (
+      /\b(?:mrl|rpa|limit|limits|lod|loq|dl|ql|threshold|max(?:imum)?|standard|norm|safe\s*limit|tolerance|criteria|cut-?off)\b/i.test(
+        leftCtx
+      )
+    ) {
+      return true;
+    }
+    if (/\b(?:nd|n\.?\s*d\.?|not\s*detected|absent|nil|negative)\b/i.test(leftCtx)) {
+      return true;
+    }
+    if (
+      /^\s*(?:\([^)]*(?:rpa|mrl|limit|lod|loq|max)[^)]*\)|\/\s*(?:nd|not\s*detected))/i.test(
+        rightCtx
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const tolerance = Math.max(1e-6, val * 1e-4);
+  const allAnalyteSourceList = Object.entries(DIGITAL_DOC04_ANALYTE_RX).map(([k, r]) => ({
+    k,
+    rx: new RegExp(r.source, "gi"),
+  }));
+  const rowBoundaryRx = /(?:[;|)\r\n]|\b(?:non-compliant|compliant|pass|fail)\b)/gi;
+
+  for (const m of analyteMatches) {
+    const start = m.index ?? 0;
+    const winStart = Math.max(0, start - 20);
+    let after = doc04Flat.slice(start + m[0].length, start + m[0].length + 75);
+    if (nextOtherAnalyteRx) {
+      const nextOther = after.match(nextOtherAnalyteRx);
+      if (nextOther && typeof nextOther.index === "number" && nextOther.index > 3) {
+        after = after.slice(0, nextOther.index);
+      }
+    }
+    const before = doc04Flat.slice(winStart, start);
+    const localRow = `${before} ${after}`;
+    for (const hit of localRow.matchAll(measuredUnitRx)) {
+      const hitIdx = hit.index ?? 0;
+      if (isLimitOrNdMatch(localRow, hitIdx, hit[0].length)) continue;
+      // Reject preceding value belonging to another analyte row before the current label
+      if (hitIdx < before.length) {
+        const absHitStart = winStart + hitIdx;
+        const precedeCtx = doc04Flat.slice(Math.max(0, absHitStart - 60), absHitStart);
+        const bounds = Array.from(precedeCtx.matchAll(rowBoundaryRx));
+        const afterBound =
+          bounds.length > 0 && typeof bounds.at(-1)?.index === "number"
+            ? precedeCtx.slice((bounds.at(-1)!.index as number) + bounds.at(-1)![0].length)
+            : precedeCtx;
+        const ownedByOtherBefore = allAnalyteSourceList.some(
+          ({ k, rx: arx }) => k !== canon && !(isNitroKey(canon) && isNitroKey(k)) && arx.test(afterBound)
+        );
+        if (ownedByOtherBefore) continue;
+      }
+      const numVal = Number(hit[1]);
+      if (!Number.isFinite(numVal)) continue;
+      const isMilliScale = Boolean(hit[4] || hit[5]);
+      const normalizedUgKg = isMilliScale ? numVal * 1000 : numVal;
+      if (Math.abs(normalizedUgKg - val) <= tolerance) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const ISSUE_DATE_LABEL_RX =
+  /\b(?:certificate\s*issue\s*date|issue\s*date|date\s*of\s*issue|issued\s*(?:on|date)?|report\s*date|e-?pht\s*date|certified\s*(?:on|date))\b/gi;
+const SAMPLE_DATE_LABEL_RX =
+  /\b(?:sample\s*(?:collection\s*date|collected\s*(?:date|on)|date)|sampled?\s*(?:date|on)|sampling\s*date|collection\s*date|date\s*of\s*sampling)\b/gi;
+const PLANNED_HARVEST_DATE_LABEL_RX =
+  /\b(?:planned|scheduled|target|expected)\s*(?:harvest|pond\s*harvest)\s*date\b|(?<!\b(?:actual|prior|last|previous|historical)\s+)harvest\s*date\b/gi;
+
+function parseFieldSingleDateIso(rawSegment: string): string | undefined {
+  const std = normalizeDateToIso(rawSegment);
+  if (std) return std;
+  const monFirst = rawSegment.match(
+    /(?<!\d)([A-Za-z]{3,9})[\s,-]+(\d{1,2})(?:st|nd|rd|th)?[\s,]+(20\d{2})(?!\d)/i
+  );
+  if (!monFirst) return undefined;
+  return normalizeDateToIso(`${monFirst[2]} ${monFirst[1]} ${monFirst[3]}`);
+}
+
+/** Verifies digital text explicitly prints this date inside the matching field before the next label. */
+function hasDigitalFieldDateTrace(
+  flatText: string,
+  labelRx: RegExp,
+  isoDate: string
+): boolean {
+  if (!flatText || !isoDate) return false;
+  const stopBoundaryRx =
+    /\b(?:sample(?:\s*collection|\s*collected|\s*date|d)?|sampling|collection|certificate\s*(?:no|id|issue)|issue(?:d)?(?:\s*date|\s*on)?|date\s*of\s*(?:issue|sampling)|report\s*(?:date|no)|harvest|planned|actual|lot|pond|farm|species|quantity|biomass|weight|net|gross|testing\s*lab|laboratory|analyte|parameter|method|limit|mrl|status)\b|[|;\r\n]/i;
+  const allLabels = new RegExp(
+    labelRx.source,
+    labelRx.flags.includes("g") ? labelRx.flags : `${labelRx.flags}g`
+  );
+  for (const lbl of flatText.matchAll(allLabels)) {
+    const start = (lbl.index ?? 0) + lbl[0].length;
+    let slice = flatText.slice(start, start + 55);
+    const stopHit = slice.match(stopBoundaryRx);
+    if (stopHit && typeof stopHit.index === "number") {
+      slice = slice.slice(0, stopHit.index);
+    }
+    if (parseFieldSingleDateIso(slice) === isoDate) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeGeminiKey(rawKey: string): CanonicalAnalyteKey | null {
   const k = rawKey.toLowerCase().trim();
   if (k.includes("chloramphenicol") || k === "cap") return "chloramphenicol";
@@ -263,6 +542,15 @@ export async function extractStructuredDossier3Tier(
   entries: ExtractedDocBufferEntry[],
   apiKey: string
 ): Promise<ThreeTierExtractionOutcome | ThreeTierExtractionFailure> {
+  const ephtEntries = entries.filter((d) => d.docType === "mpeda_epht");
+  if (ephtEntries.length > 1) {
+    return {
+      ok: false,
+      status: 422,
+      error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${ephtEntries.map((d) => d.file.name).join(" and ")}). Upload a single authoritative e-PHT report per lot.`,
+    };
+  }
+
   // Tier 1: Extract real Unicode text from every uploaded buffer via unpdf
   const tier1Docs: Tier1ExtractedDoc[] = await Promise.all(
     entries.map(async (entry) => {
@@ -272,7 +560,7 @@ export async function extractStructuredDossier3Tier(
       );
       return {
         ...entry,
-        extractedText: sanitizeText(text, 16000),
+        extractedText: sanitizePreservingLines(text, 16000),
         totalPages,
         isDigitalText,
       };
@@ -301,23 +589,117 @@ export async function extractStructuredDossier3Tier(
     };
   }
 
-  // Tier 2 / Tier 3: Structured extraction via Gemini 2.5 Flash
-  const gemini = apiKey ? await runGeminiStructuredAndOcrExtraction(tier1Docs, apiKey) : null;
+  // Tier 2 / Tier 3: Structured extraction via Gemini 2.5 Flash (run isolated Doc 04 OCR when Doc 04 is scanned to prevent CWE-345 cross-doc contamination)
+  const doc04IsScanned = Boolean(doc04 && !doc04.isDigitalText);
+  const nonDoc04ScannedDocsExist = tier1Docs.some(
+    (d) => d.docType !== "mpeda_epht" && !d.isDigitalText
+  );
+  const [geminiGeneral, geminiDoc04Isolated] = apiKey
+    ? await Promise.all([
+        !doc04IsScanned || nonDoc04ScannedDocsExist || tier1Docs.some((d) => d.docType !== "mpeda_epht")
+          ? runGeminiStructuredAndOcrExtraction(tier1Docs, apiKey)
+          : Promise.resolve(null),
+        doc04IsScanned && doc04 ? runGeminiIsolatedDoc04Ocr(doc04, apiKey) : Promise.resolve(null),
+      ])
+    : [null, null];
 
-  // Cross-verify analytes: merge Gemini with deterministic readings conservatively (never erase > 0 findings)
+  const gemini = geminiGeneral;
+
+  // Cross-verify analytes: isolate scanned Doc 04 to doc04-only OCR, and trace digital Doc 04 claims strictly to doc04.extractedText
   const mergedAnalytesMap: Record<CanonicalAnalyteKey, number> = { ...det.analytesMap };
+  const geminiExplicitKeys = new Set<CanonicalAnalyteKey>();
   let geminiFoundLabEvidence = false;
 
-  if (gemini && Array.isArray(gemini.labAnalytesUgKg)) {
-    for (const item of gemini.labAnalytesUgKg) {
-      const canon = normalizeGeminiKey(item.key || item.name || "");
+  const doc04Idx = tier1Docs.findIndex((d) => d.docType === "mpeda_epht");
+  const doc04Id = doc04Idx >= 0 ? `doc-${doc04Idx + 1}` : "";
+  const doc04Base = doc04Name.trim().toLowerCase();
+  const nonDoc04Names = new Set(
+    tier1Docs
+      .filter((d) => d.docType !== "mpeda_epht")
+      .map((d) => d.file.name.trim().toLowerCase())
+  );
+  const doc04Flat = doc04 ? normalizeExtractedText(doc04.extractedText).flatText : "";
+  const detGlobalNdSummary =
+    /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(
+      doc04Flat
+    );
+
+  const labCandidateSource = doc04IsScanned ? geminiDoc04Isolated : geminiGeneral;
+  if (labCandidateSource && Array.isArray(labCandidateSource.labAnalytesUgKg)) {
+    for (const item of labCandidateSource.labAnalytesUgKg) {
+      if (!item || typeof item !== "object") continue;
+      const canon = normalizeGeminiKey(
+        typeof item.key === "string" ? item.key : typeof item.name === "string" ? item.name : ""
+      );
       if (!canon) continue;
-      if (typeof item.measuredUgKg === "number" && Number.isFinite(item.measuredUgKg)) {
-        const val = Math.max(0, item.measuredUgKg);
-        mergedAnalytesMap[canon] = Math.max(mergedAnalytesMap[canon], val);
-        if (item.explicitlyPrinted !== false) {
-          geminiFoundLabEvidence = true;
+
+      if (!doc04IsScanned) {
+        const docIdNorm = typeof item.docId === "string" ? item.docId.trim().toLowerCase() : "";
+        const slotNorm = typeof item.sourceSlot === "string" ? item.sourceSlot.trim().toLowerCase() : "";
+        const srcNorm = typeof item.sourceFile === "string" ? item.sourceFile.trim().toLowerCase() : "";
+
+        if (/^doc-\d+$/.test(docIdNorm) && doc04Id && docIdNorm !== doc04Id) continue;
+        if (slotNorm.length > 0 && slotNorm !== "mpeda_epht") continue;
+        if (
+          srcNorm.length > 0 &&
+          srcNorm !== doc04Base &&
+          !(srcNorm.endsWith(`/${doc04Base}`) || doc04Base.endsWith(`/${srcNorm}`)) &&
+          nonDoc04Names.has(srcNorm)
+        ) {
+          continue;
         }
+        const doc04HasCollidingName = nonDoc04Names.has(doc04Base);
+        const boundByIdentity =
+          (doc04Id.length > 0 && docIdNorm === doc04Id) ||
+          (!doc04HasCollidingName && slotNorm === "mpeda_epht");
+        const matchedDoc04Filename =
+          srcNorm.length > 0 &&
+          !nonDoc04Names.has(srcNorm) &&
+          (srcNorm === doc04Base ||
+            srcNorm.endsWith(`/${doc04Base}`) ||
+            doc04Base.endsWith(`/${srcNorm}`));
+        if (!boundByIdentity && !matchedDoc04Filename) continue;
+      }
+
+      const rawStatus =
+        typeof item.readingStatus === "string" ? item.readingStatus.trim().toLowerCase() : undefined;
+      if (rawStatus === "unreadable") continue;
+      if (rawStatus !== undefined && rawStatus !== "nd" && rawStatus !== "numeric") continue;
+
+      const rawNum = item.measuredUgKg;
+      if (rawStatus === "nd") {
+        if (rawNum !== null && rawNum !== undefined && rawNum !== 0) continue;
+      } else if (typeof rawNum !== "number" || !Number.isFinite(rawNum) || rawNum < 0) {
+        continue;
+      }
+
+      const hasFiniteVal = typeof rawNum === "number" && Number.isFinite(rawNum) && rawNum >= 0;
+      const val = hasFiniteVal ? (rawNum as number) : 0;
+
+      if (!doc04IsScanned && doc04?.isDigitalText) {
+        if (
+          !hasDoc04DigitalContentTrace(
+            doc04Flat,
+            canon,
+            rawStatus,
+            val,
+            det.analytesMap,
+            detGlobalNdSummary
+          )
+        ) {
+          continue;
+        }
+      }
+
+      if (hasFiniteVal) {
+        mergedAnalytesMap[canon] = Math.max(mergedAnalytesMap[canon], val);
+      }
+
+      if (item.explicitlyPrinted === true && (hasFiniteVal || rawStatus === "nd")) {
+        geminiFoundLabEvidence = true;
+        geminiExplicitKeys.add(canon);
+      } else if (hasFiniteVal && val > 0) {
+        geminiFoundLabEvidence = true;
       }
     }
   }
@@ -343,65 +725,292 @@ export async function extractStructuredDossier3Tier(
     };
   }
 
-  // Reconcile dates (deterministic exact PDF date matches take priority when present, else Gemini)
-  const geminiHarvest = normalizeDateToIso(gemini?.harvestDate);
-  const geminiIssue = normalizeDateToIso(gemini?.ephtIssueDate);
-  const harvestDate = det.extracted.harvestDate || geminiHarvest || new Date().toISOString().slice(0, 10);
-  const ephtIssueDate =
-    (det.hasExplicitEphtIssueDate ? det.extracted.ephtIssueDate : geminiIssue) ||
-    det.extracted.ephtIssueDate ||
-    addDaysIso(harvestDate, -4);
-  const ePhtAgeDays = ephtIssueDate ? diffCalendarDays(harvestDate, ephtIssueDate) : det.extracted.ePhtAgeDays;
+  // Reconcile dates (deterministic exact PDF date matches take priority over Gemini; never validate against fallback audit date or Actual Harvest Date)
+  const harvestDoc = tier1Docs.find((d) => d.docType === "harvest_slip");
+  const harvestFlat = harvestDoc ? normalizeExtractedText(harvestDoc.extractedText).flatText : "";
+  const detHarvest = det.hasExplicitHarvestDate ? det.extracted.harvestDate : "";
+  const rawGeminiHarvest = normalizeDateToIso(gemini?.harvestDate);
+  const geminiHarvestVerified = Boolean(
+    rawGeminiHarvest &&
+      gemini?.harvestDateKind === "planned" &&
+      (!harvestDoc ||
+        !harvestDoc.isDigitalText ||
+        hasDigitalFieldDateTrace(harvestFlat, PLANNED_HARVEST_DATE_LABEL_RX, rawGeminiHarvest))
+  );
+  const geminiHarvest = geminiHarvestVerified ? (rawGeminiHarvest as string) : "";
+  const resolvedHarvestDate = detHarvest || geminiHarvest || "";
+  const harvestDateVerified = Boolean(resolvedHarvestDate);
+  const harvestDate = resolvedHarvestDate || det.extracted.harvestDate;
 
-  // Reconcile inputsUsed safely
+  const detIssue = det.hasExplicitIssueDate ? det.extracted.ephtIssueDate : "";
+  const rawGeminiIssue = normalizeDateToIso(
+    doc04IsScanned ? geminiDoc04Isolated?.ephtIssueDate : gemini?.ephtIssueDate
+  );
+  const geminiIssue =
+    rawGeminiIssue &&
+    (doc04IsScanned ||
+      !doc04?.isDigitalText ||
+      hasDigitalFieldDateTrace(doc04Flat, ISSUE_DATE_LABEL_RX, rawGeminiIssue))
+      ? rawGeminiIssue
+      : "";
+  const ephtIssueDate = detIssue || geminiIssue || "";
+
+  // Never synthesize an issue date from relative-to-harvest text or sample collection dates
+  const ephtIssueDateVerified = Boolean(harvestDateVerified && Boolean(ephtIssueDate));
+  const ePhtAgeDays =
+    harvestDateVerified && ephtIssueDate
+      ? diffCalendarDays(resolvedHarvestDate, ephtIssueDate)
+      : -1;
+
+  // Reconcile inputsUsed preserving distinct treatments (including dosage & canonical name) and keeping longest verified WD
+  const inputDoc = tier1Docs.find((d) => d.docType === "input_log");
+  const inputDocIsDigital = inputDoc?.isDigitalText !== false;
+  const inputDedupeKey = (name: string, dateKey: string, dosage?: string | null) => {
+    const canonName = canonicalizeInputSubstanceName(name).toLowerCase();
+    const dosagePart = typeof dosage === "string" ? dosage.trim().toLowerCase() : "";
+    return `${canonName}::${dateKey}${dosagePart ? `::${dosagePart}` : ""}`;
+  };
+  const mergeVerifiedWd = (
+    prevWd: number | undefined,
+    prevVerified: boolean | undefined,
+    nextWd: number | undefined,
+    nextVerified: boolean | undefined
+  ) => {
+    if (prevVerified && nextVerified) {
+      return {
+        withdrawalDays: Math.max(prevWd ?? 0, nextWd ?? 0) || prevWd || nextWd,
+        withdrawalDaysVerified: true,
+      };
+    }
+    if (nextVerified) return { withdrawalDays: nextWd, withdrawalDaysVerified: true };
+    if (prevVerified) return { withdrawalDays: prevWd, withdrawalDaysVerified: true };
+    return { withdrawalDays: nextWd ?? prevWd, withdrawalDaysVerified: false };
+  };
+
   const mergedInputs = new Map<string, ExtractedInputUsage>();
   for (const inp of det.extracted.inputsUsed) {
-    mergedInputs.set(inp.name.toLowerCase(), inp);
+    // Resolve relative treatment offsets (e.g. "30 days before harvest") once final harvestDate is verified
+    const resolvedInp =
+      inp.applicationDateVerified === false &&
+      harvestDateVerified &&
+      typeof inp.relativeDaysBeforeHarvest === "number"
+        ? {
+            ...inp,
+            applicationDate: addDaysIso(resolvedHarvestDate, -inp.relativeDaysBeforeHarvest),
+            applicationDateVerified: true,
+          }
+        : inp;
+    const key = inputDedupeKey(
+      resolvedInp.name,
+      resolvedInp.applicationDateVerified === false
+        ? `unverified${typeof resolvedInp.relativeDaysBeforeHarvest === "number" ? `:rel-${resolvedInp.relativeDaysBeforeHarvest}` : ""}`
+        : resolvedInp.applicationDate,
+      resolvedInp.dosage
+    );
+    const prev = mergedInputs.get(key);
+    if (!prev) {
+      mergedInputs.set(key, resolvedInp);
+    } else {
+      const mergedWd = mergeVerifiedWd(
+        prev.withdrawalDays,
+        prev.withdrawalDaysVerified,
+        resolvedInp.withdrawalDays,
+        resolvedInp.withdrawalDaysVerified
+      );
+      mergedInputs.set(key, {
+        ...prev,
+        ...resolvedInp,
+        dosage: prev.dosage ?? resolvedInp.dosage,
+        ...mergedWd,
+      });
+    }
   }
   if (gemini && Array.isArray(gemini.inputsUsed)) {
     for (const gInp of gemini.inputsUsed) {
-      if (!gInp?.name) continue;
-      const key = gInp.name.toLowerCase();
-      if (!mergedInputs.has(key)) {
-        mergedInputs.set(key, {
-          name: gInp.name,
-          applicationDate: normalizeDateToIso(gInp.applicationDate) ?? harvestDate,
-          dosage: gInp.dosage ?? undefined,
-          withdrawalDays: typeof gInp.withdrawalDays === "number" ? gInp.withdrawalDays : undefined,
-          sourceFile: gInp.sourceFile ?? "03_Farm_Input_Medicine_Log.pdf",
-          pageCitation: gInp.pageCitation ?? "Input Log · Extracted",
-        });
+      if (!gInp?.name || typeof gInp.name !== "string") continue;
+      const canonNames = extractCanonicalInputSubstanceNames(gInp.name);
+      if (canonNames.length === 0) continue;
+      const rawAppDate = typeof gInp.applicationDate === "string" ? gInp.applicationDate : undefined;
+      const parsedGeminiAppDate = normalizeDateToIso(rawAppDate);
+      const cleanDosage =
+        typeof gInp.dosage === "string" && gInp.dosage.trim().length > 0 ? gInp.dosage.trim() : undefined;
+      const hasGeminiWd =
+        typeof gInp.withdrawalDays === "number" &&
+        Number.isFinite(gInp.withdrawalDays) &&
+        gInp.withdrawalDays > 0;
+
+      for (const canonName of canonNames) {
+        const key = inputDedupeKey(canonName, parsedGeminiAppDate ?? "unverified", cleanDosage);
+        const existing = mergedInputs.get(key);
+        const nameLower = canonName.toLowerCase();
+        const unverifiedPrefix = `${nameLower}::unverified`;
+        const compatiblePlaceholders = !existing && parsedGeminiAppDate
+          ? Array.from(mergedInputs.entries()).filter(
+              ([k, v]) =>
+                (k === unverifiedPrefix || k.startsWith(`${unverifiedPrefix}:`)) &&
+                (!v.dosage ||
+                  !cleanDosage ||
+                  v.dosage.trim().toLowerCase() === cleanDosage.toLowerCase())
+            )
+          : [];
+        const placeholderEntry =
+          compatiblePlaceholders.length === 1 ? compatiblePlaceholders[0] : undefined;
+
+        // Avoid adding redundant unverified row when digital Doc 03 already yielded a dated entry for the exact drug
+        const skipRedundantUndatedEcho =
+          !parsedGeminiAppDate &&
+          inputDocIsDigital &&
+          Array.from(mergedInputs.values()).some(
+            (v) =>
+              canonicalizeInputSubstanceName(v.name).toLowerCase() === nameLower &&
+              v.applicationDateVerified !== false &&
+              (!cleanDosage || !v.dosage || v.dosage.trim().toLowerCase() === cleanDosage.toLowerCase())
+          );
+        if (skipRedundantUndatedEcho) continue;
+
+        if (placeholderEntry) {
+          const [phKey, phVal] = placeholderEntry;
+          mergedInputs.delete(phKey);
+          const mergedWd = mergeVerifiedWd(
+            phVal.withdrawalDays,
+            phVal.withdrawalDaysVerified,
+            hasGeminiWd ? (gInp.withdrawalDays as number) : undefined,
+            hasGeminiWd
+          );
+          mergedInputs.set(key, {
+            ...phVal,
+            name: canonName,
+            applicationDate: parsedGeminiAppDate as string,
+            applicationDateVerified: true,
+            dosage: cleanDosage ?? phVal.dosage,
+            ...mergedWd,
+          });
+        } else if (!existing) {
+          mergedInputs.set(key, {
+            name: canonName,
+            applicationDate: parsedGeminiAppDate ?? harvestDate,
+            applicationDateVerified: Boolean(parsedGeminiAppDate),
+            dosage: cleanDosage,
+            withdrawalDays: hasGeminiWd ? (gInp.withdrawalDays as number) : undefined,
+            withdrawalDaysVerified: hasGeminiWd,
+            sourceFile: typeof gInp.sourceFile === "string" ? gInp.sourceFile : "03_Farm_Input_Medicine_Log.pdf",
+            pageCitation: typeof gInp.pageCitation === "string" ? gInp.pageCitation : "Input Log · Extracted",
+          });
+        } else {
+          const shouldUpgradeDate = !existing.applicationDateVerified && Boolean(parsedGeminiAppDate);
+          const mergedWd = mergeVerifiedWd(
+            existing.withdrawalDays,
+            existing.withdrawalDaysVerified,
+            hasGeminiWd ? (gInp.withdrawalDays as number) : undefined,
+            hasGeminiWd
+          );
+          if (shouldUpgradeDate || mergedWd.withdrawalDays !== existing.withdrawalDays || mergedWd.withdrawalDaysVerified !== existing.withdrawalDaysVerified) {
+            mergedInputs.set(key, {
+              ...existing,
+              applicationDate: shouldUpgradeDate ? (parsedGeminiAppDate as string) : existing.applicationDate,
+              applicationDateVerified: existing.applicationDateVerified || Boolean(parsedGeminiAppDate),
+              ...mergedWd,
+            });
+          }
+        }
       }
     }
   }
 
-  // Reconcile documentClaims conservatively so cross-document mismatches are preserved
-  const claimsByType = new Map<MandatoryDocKey, DocumentClaimRecord>();
-  for (const c of det.extracted.documentClaims) {
-    claimsByType.set(c.docType, c);
-  }
+  // Reconcile documentClaims strictly within uploaded document types/slots (no synthetic phantom docs)
+  const claimsList: DocumentClaimRecord[] = det.extracted.documentClaims.map((c) => ({ ...c }));
+  const uploadedDocTypes = new Set<MandatoryDocKey>(tier1Docs.map((d) => d.docType));
   if (gemini && Array.isArray(gemini.documentClaims)) {
+    const mergedClaimIndices = new Set<number>();
+    const normalizeGeminiFarmId = (raw: unknown): string | undefined => {
+      if (typeof raw !== "string") return undefined;
+      const up = raw.trim().toUpperCase();
+      if (!up || up === "UNSPECIFIED" || up === "UNSPECIFIED-FARM-ID" || up === "NULL") return undefined;
+      return up;
+    };
     for (const gc of gemini.documentClaims) {
-      if (!gc?.docType) continue;
-      const existing = claimsByType.get(gc.docType);
-      claimsByType.set(gc.docType, {
-        docType: gc.docType,
-        fileName: existing?.fileName || gc.fileName || `${gc.docType}.pdf`,
-        farmId: existing?.farmId || (gc.farmId ? gc.farmId.toUpperCase() : undefined),
-        pondNumber: existing?.pondNumber || (gc.pondNumber ? gc.pondNumber.toUpperCase() : undefined),
-        lotId: existing?.lotId || (gc.lotId ? gc.lotId.toUpperCase() : undefined),
-        species: existing?.species || gc.species || undefined,
-        documentDate: existing?.documentDate || normalizeDateToIso(gc.documentDate),
-      });
+      if (!gc || typeof gc.docType !== "string" || !uploadedDocTypes.has(gc.docType as MandatoryDocKey)) {
+        continue;
+      }
+      const docIdRaw = typeof gc.docId === "string" ? gc.docId.trim().toLowerCase() : "";
+      const rawName = typeof gc.fileName === "string" ? gc.fileName.trim() : "";
+      let targetIdx = -1;
+      const docIdMatch = docIdRaw.match(/^doc-(\d+)$/);
+      if (docIdMatch) {
+        const idx = Number(docIdMatch[1]) - 1;
+        if (idx >= 0 && idx < claimsList.length && claimsList[idx].docType === gc.docType) {
+          targetIdx = idx;
+        }
+      }
+      if (targetIdx < 0 && rawName) {
+        const lowerName = rawName.toLowerCase();
+        const sameNameMatches = claimsList
+          .map((c, idx) => ({ c, idx }))
+          .filter((x) => x.c.docType === gc.docType && x.c.fileName.trim().toLowerCase() === lowerName);
+        if (sameNameMatches.length === 1) {
+          targetIdx = sameNameMatches[0].idx;
+        } else if (sameNameMatches.length > 1) {
+          const nextUnmerged = sameNameMatches.find((x) => !mergedClaimIndices.has(x.idx));
+          if (nextUnmerged) targetIdx = nextUnmerged.idx;
+        }
+      }
+      if (targetIdx < 0) {
+        const sameTypeMatches = claimsList
+          .map((c, idx) => ({ c, idx }))
+          .filter((x) => x.c.docType === gc.docType);
+        if (sameTypeMatches.length === 1) {
+          targetIdx = sameTypeMatches[0].idx;
+        }
+      }
+      const gFarm = normalizeGeminiFarmId(gc.farmId);
+      const gPond =
+        typeof gc.pondNumber === "string" && gc.pondNumber.trim().length > 0
+          ? gc.pondNumber.trim().toUpperCase()
+          : undefined;
+      const gLot =
+        typeof gc.lotId === "string" && gc.lotId.trim().length > 0
+          ? gc.lotId.trim().toUpperCase()
+          : undefined;
+      const gSpecies =
+        typeof gc.species === "string" && gc.species.trim().length > 0
+          ? gc.species.trim()
+          : undefined;
+      if (targetIdx >= 0) {
+        mergedClaimIndices.add(targetIdx);
+        const existing = claimsList[targetIdx];
+        const useDetFarm = existing.farmIdFromText === true && Boolean(existing.farmId?.trim());
+        const useDetPond = existing.pondFromText === true && Boolean(existing.pondNumber?.trim());
+        const useDetLot = existing.lotFromText === true && Boolean(existing.lotId?.trim());
+        const useDetSpecies = existing.speciesFromText === true && Boolean(existing.species?.trim());
+        claimsList[targetIdx] = {
+          docType: existing.docType,
+          fileName: existing.fileName || rawName || `${gc.docType}.pdf`,
+          farmId: useDetFarm ? existing.farmId : gFarm || existing.farmId,
+          farmIdFromText: useDetFarm ? true : Boolean(gFarm),
+          pondNumber: useDetPond ? existing.pondNumber : gPond || existing.pondNumber,
+          pondFromText: useDetPond ? true : Boolean(gPond),
+          lotId: useDetLot ? existing.lotId : gLot || existing.lotId,
+          lotFromText: useDetLot ? true : Boolean(gLot),
+          species: useDetSpecies ? existing.species : gSpecies || existing.species,
+          speciesFromText: useDetSpecies ? true : Boolean(gSpecies),
+          documentDate: existing.documentDate || normalizeDateToIso(gc.documentDate),
+        };
+      }
     }
   }
+
+  const detExplicit = (key: string) =>
+    det.extracted.labAnalytesUgKg.find((a) => a.key === key)?.explicitlyPrinted ?? false;
 
   const labAnalytesUgKg: ExtractedAnalyte[] = [
     {
       key: "chloramphenicol",
       name: "Chloramphenicol",
       measuredUgKg: mergedAnalytesMap.chloramphenicol,
-      explicitlyPrinted: true,
+      explicitlyPrinted:
+        detExplicit("chloramphenicol") ||
+        geminiExplicitKeys.has("chloramphenicol") ||
+        mergedAnalytesMap.chloramphenicol > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },
@@ -409,7 +1018,11 @@ export async function extractStructuredDossier3Tier(
       key: "aoz",
       name: "Nitrofurans (AOZ/AMOZ/AHD/SEM)",
       measuredUgKg: mergedAnalytesMap.nitrofurans,
-      explicitlyPrinted: true,
+      explicitlyPrinted:
+        detExplicit("aoz") ||
+        geminiExplicitKeys.has("nitrofurans") ||
+        geminiExplicitKeys.has("aoz") ||
+        mergedAnalytesMap.nitrofurans > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },
@@ -417,7 +1030,10 @@ export async function extractStructuredDossier3Tier(
       key: "malachite_green",
       name: "Malachite Green / LMG",
       measuredUgKg: mergedAnalytesMap.malachite_green,
-      explicitlyPrinted: true,
+      explicitlyPrinted:
+        detExplicit("malachite_green") ||
+        geminiExplicitKeys.has("malachite_green") ||
+        mergedAnalytesMap.malachite_green > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },
@@ -425,7 +1041,10 @@ export async function extractStructuredDossier3Tier(
       key: "oxytetracycline",
       name: "Oxytetracycline",
       measuredUgKg: mergedAnalytesMap.oxytetracycline,
-      explicitlyPrinted: true,
+      explicitlyPrinted:
+        detExplicit("oxytetracycline") ||
+        geminiExplicitKeys.has("oxytetracycline") ||
+        mergedAnalytesMap.oxytetracycline > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },
@@ -462,11 +1081,14 @@ export async function extractStructuredDossier3Tier(
   }
 
   const inputsArr = Array.from(mergedInputs.values());
-  const extractionSource: ExtractedLotData["extractionSource"] = anyScannedNeeded && gemini
-    ? "gemini-2.5-flash-ocr"
-    : gemini
-      ? "gemini-2.5-flash+deterministic"
-      : "deterministic-parser";
+  const doc04MetaSource = doc04IsScanned && geminiDoc04Isolated ? geminiDoc04Isolated : gemini;
+  const hasAnyGemini = Boolean(gemini || geminiDoc04Isolated);
+  const extractionSource: ExtractedLotData["extractionSource"] =
+    anyScannedNeeded && hasAnyGemini
+      ? "gemini-2.5-flash-ocr"
+      : hasAnyGemini
+        ? "gemini-2.5-flash+deterministic"
+        : "deterministic-parser";
 
   const extracted: ExtractedLotData = {
     lotId:
@@ -496,23 +1118,48 @@ export async function extractStructuredDossier3Tier(
       inputsArr.length > 0
         ? inputsArr.map(
             (i) =>
-              `${i.name} (Applied: ${i.applicationDate}${i.withdrawalDays && i.withdrawalDays < 999 ? `, ${i.withdrawalDays}d WD` : ""})`
+              `${i.name} (${i.applicationDateVerified === false ? "Date unverified" : `Applied: ${i.applicationDate}`}${i.withdrawalDays && i.withdrawalDays < 999 ? `, ${i.withdrawalDays}d${i.withdrawalDaysVerified === false ? " est." : ""} WD` : ""})`
           )
         : det.extracted.inputsAndDates,
     labAnalytesUgKg,
-    ephtCertId: det.extracted.ephtCertId || gemini?.ephtCertId || undefined,
-    ephtSampleDate: det.extracted.ephtSampleDate || normalizeDateToIso(gemini?.ephtSampleDate),
+    ephtCertId: det.extracted.ephtCertId || doc04MetaSource?.ephtCertId || gemini?.ephtCertId || undefined,
+    ephtSampleDate:
+      det.extracted.ephtSampleDate ||
+      (() => {
+        const cand = normalizeDateToIso(
+          doc04IsScanned ? geminiDoc04Isolated?.ephtSampleDate : gemini?.ephtSampleDate
+        );
+        if (!cand) return undefined;
+        if (doc04IsScanned || !doc04?.isDigitalText) return cand;
+        return hasDigitalFieldDateTrace(doc04Flat, SAMPLE_DATE_LABEL_RX, cand)
+          ? cand
+          : undefined;
+      })(),
     ephtIssueDate,
-    testingLab: det.extracted.testingLab || gemini?.testingLab || undefined,
+    ephtIssueDateVerified,
+    testingLab: det.extracted.testingLab || doc04MetaSource?.testingLab || gemini?.testingLab || undefined,
     ePhtAgeDays,
     samplingLeadDays: Math.max(0, ePhtAgeDays),
     harvestDate,
+    harvestDateVerified,
     tonnageMt:
-      typeof gemini?.tonnageMt === "number" && gemini.tonnageMt > 0 && det.extracted.tonnageMt === 4.0
-        ? gemini.tonnageMt
-        : det.extracted.tonnageMt,
+      det.extracted.tonnageVerified
+        ? det.extracted.tonnageMt
+        : gemini?.tonnageVerifiedFromHarvestWeight === true &&
+            typeof gemini?.tonnageMt === "number" &&
+            Number.isFinite(gemini.tonnageMt) &&
+            gemini.tonnageMt > 0
+          ? gemini.tonnageMt
+          : det.extracted.tonnageMt,
+    tonnageVerified: Boolean(
+      det.extracted.tonnageVerified ||
+        (gemini?.tonnageVerifiedFromHarvestWeight === true &&
+          typeof gemini?.tonnageMt === "number" &&
+          Number.isFinite(gemini.tonnageMt) &&
+          gemini.tonnageMt > 0)
+    ),
     labDataExtracted: true,
-    documentClaims: Array.from(claimsByType.values()),
+    documentClaims: claimsList,
     pageCitations:
       gemini?.pageCitations && gemini.pageCitations.length > 0
         ? gemini.pageCitations.slice(0, 6)

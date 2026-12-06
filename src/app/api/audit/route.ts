@@ -258,6 +258,22 @@ export async function POST(request: Request) {
       return withCorsHeaders(NextResponse.json(incomplete, { status: 422 }), request);
     }
 
+    const ephtEntries = classifiedEntries.filter((e) => e.docType === "mpeda_epht");
+    if (ephtEntries.length > 1) {
+      return withCorsHeaders(
+        NextResponse.json(
+          {
+            error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${ephtEntries
+              .map((d) => sanitizeFilename(d.file.name))
+              .join(" and ")}). Upload a single authoritative e-PHT report per lot.`,
+            requestId,
+          },
+          { status: 422 }
+        ),
+        request
+      );
+    }
+
     if (apiKey) {
       const quota = checkDailyGeminiQuota(clientIp);
       if (!quota.allowed) {
@@ -454,7 +470,37 @@ export async function POST(request: Request) {
       integrityAlert: integrity.integrityAlert,
       safeHarvestTimeline: integrity.safeHarvestTimeline,
       steps,
-      markets: compliance.marketCards,
+      markets:
+        integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED"
+          ? compliance.marketCards.map((c) =>
+              c.status === "Pass"
+                ? {
+                    ...c,
+                    status: "Fail",
+                    tone: "crimson",
+                    reason: `Residue screen passed (${c.measured}), HELD pending dossier verification (${integrity.countriesSummary})`,
+                  }
+                : c.status === "Delay"
+                  ? {
+                      ...c,
+                      status: "Fail",
+                      tone: "crimson",
+                      reason: `${c.reason}; HELD pending dossier verification (${integrity.countriesSummary})`,
+                    }
+                  : c
+            )
+          : integrity.safeHarvestTimeline?.activeTreatmentWithdrawalHold
+            ? compliance.marketCards.map((c) =>
+                c.status === "Pass"
+                  ? {
+                      ...c,
+                      status: "Delay",
+                      tone: "ochre",
+                      reason: `Residue screen passed (${c.measured}), HELD ${integrity.safeHarvestDelayDays}d pending active ${integrity.safeHarvestTimeline?.drugName ?? "antibiotic"} withdrawal completion`,
+                    }
+                  : c
+              )
+            : compliance.marketCards,
       preventedLossInrCr: integrity.preventedLossInrCr,
       sha256Seal,
       fdaContext: fdaStatus,

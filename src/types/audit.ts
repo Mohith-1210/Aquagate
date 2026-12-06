@@ -27,8 +27,11 @@ export type VerdictTone = "sage" | "ochre" | "crimson";
 export interface ExtractedInputUsage {
   name: string;
   applicationDate: string;
+  applicationDateVerified?: boolean;
+  relativeDaysBeforeHarvest?: number;
   dosage?: string;
   withdrawalDays?: number;
+  withdrawalDaysVerified?: boolean;
   sourceFile: string;
   pageCitation: string;
 }
@@ -46,9 +49,13 @@ export interface DocumentClaimRecord {
   docType: MandatoryDocKey;
   fileName: string;
   farmId?: string;
+  farmIdFromText?: boolean;
   pondNumber?: string;
+  pondFromText?: boolean;
   lotId?: string;
+  lotFromText?: boolean;
   species?: string;
+  speciesFromText?: boolean;
   documentDate?: string;
 }
 
@@ -66,11 +73,14 @@ export interface ExtractedLotData {
   ephtCertId?: string;
   ephtSampleDate?: string;
   ephtIssueDate: string;
+  ephtIssueDateVerified?: boolean;
   testingLab?: string;
   ePhtAgeDays: number;
   samplingLeadDays: number;
   harvestDate: string;
+  harvestDateVerified?: boolean;
   tonnageMt: number;
+  tonnageVerified?: boolean;
   labDataExtracted?: boolean;
   documentClaims: DocumentClaimRecord[];
   pageCitations: string[];
@@ -95,9 +105,13 @@ export interface IntegrityMismatchAlert {
 
 export interface SafeHarvestTimeline {
   required: boolean;
+  activeTreatmentWithdrawalHold?: boolean;
   drugName: string;
   withdrawalDays: number;
   drugAppliedDate: string;
+  dosage?: string;
+  drugAppliedDateVerified?: boolean;
+  withdrawalDaysVerified?: boolean;
   withdrawalCompleteDate: string;
   earliestEphtBookingDate: string;
   earliestSafeHarvestDate: string;
@@ -121,6 +135,7 @@ export interface MarketThresholdBarData {
   limitValue: number;
   unit: string;
   isZeroTolerance?: boolean;
+  unavailable?: boolean;
 }
 
 export interface MarketVerdictCard {

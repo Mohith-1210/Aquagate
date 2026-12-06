@@ -41,6 +41,20 @@ export function sanitizeText(value: string, maxLength = 500): string {
     .slice(0, maxLength);
 }
 
+/** Sanitizes multi-line extracted PDF text while preserving row/line boundaries for deterministic table parsing. */
+export function sanitizePreservingLines(value: string, maxLength = 16000): string {
+  return value
+    .replace(/\r\n/g, "\n")
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/(?:javascript|vbscript|data):/gi, "")
+    .replace(/on\w+\s*=/gi, "")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, maxLength);
+}
+
 export function sanitizeFilename(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? "document";
   const cleaned = base

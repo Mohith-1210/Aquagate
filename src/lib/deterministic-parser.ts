@@ -39,6 +39,10 @@ export interface DeterministicDossierResult {
   analyteDetails: Record<CanonicalAnalyteKey, AnalyteParseDetail>;
   labDataExtracted: boolean;
   hasExplicitEphtIssueDate: boolean;
+  hasExplicitIssueDate: boolean;
+  hasExplicitHarvestDate: boolean;
+  hasExplicitAgeClause: boolean;
+  ephtRelativeDaysBeforeHarvest?: number;
   doc04FileName: string;
 }
 
@@ -78,26 +82,53 @@ export function normalizeExtractedText(rawText: string): {
   return { flatText, lineText: repaired };
 }
 
-/** Normalizes ISO, DD/MM/YYYY, DD-MM-YYYY, or DD-MMM-YYYY dates to YYYY-MM-DD. */
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (year < 2000 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+/** Safe ISO date normalizer returning YYYY-MM-DD only for valid calendar dates. */
 export function normalizeDateToIso(raw: string | undefined | null): string | undefined {
-  if (!raw) return undefined;
+  if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
 
-  const iso = trimmed.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  const iso = trimmed.match(/(?<!\d)(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/);
   if (iso) {
-    return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+    const y = Number(iso[1]);
+    const m = Number(iso[2]);
+    const d = Number(iso[3]);
+    return isValidCalendarDate(y, m, d)
+      ? `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`
+      : undefined;
   }
 
-  const dmy = trimmed.match(/\b(\d{1,2})[-/](\d{1,2})[-/](20\d{2})\b/);
+  const dmy = trimmed.match(/(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](20\d{2})(?!\d)/);
   if (dmy) {
-    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    const d = Number(dmy[1]);
+    const m = Number(dmy[2]);
+    const y = Number(dmy[3]);
+    return isValidCalendarDate(y, m, d)
+      ? `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`
+      : undefined;
   }
 
-  const textMonth = trimmed.match(/\b(\d{1,2})[\s,-]+([A-Za-z]{3,9})[\s,-]+(20\d{2})\b/);
+  const textMonth = trimmed.match(/(?<!\d)(\d{1,2})[\s,-]+([A-Za-z]{3,9})[\s,-]+(20\d{2})(?!\d)/);
   if (textMonth) {
     const mon = MONTH_MAP[textMonth[2].slice(0, 3).toLowerCase()];
     if (mon) {
-      return `${textMonth[3]}-${mon}-${textMonth[1].padStart(2, "0")}`;
+      const d = Number(textMonth[1]);
+      const m = Number(mon);
+      const y = Number(textMonth[3]);
+      return isValidCalendarDate(y, m, d)
+        ? `${textMonth[3]}-${mon}-${textMonth[1].padStart(2, "0")}`
+        : undefined;
     }
   }
 
@@ -370,13 +401,7 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
       raw: `${maxNitroMetabolite} µg/kg`,
     };
   }
-  if (
-    explicitlyPrintedKeys.has("aoz") ||
-    explicitlyPrintedKeys.has("amoz") ||
-    explicitlyPrintedKeys.has("ahd") ||
-    explicitlyPrintedKeys.has("sem")
-  ) {
-    explicitlyPrintedKeys.add("nitrofurans");
+  if (explicitlyPrintedKeys.has("nitrofurans")) {
     if (details.nitrofurans.raw === "MISSING") {
       details.nitrofurans = { value: maxNitroMetabolite, detected: maxNitroMetabolite > 0, raw: "ND" };
     }
@@ -419,22 +444,60 @@ const TRACKED_INPUT_SUBSTANCES: Array<{
     name: "Chloramphenicol",
     defaultWithdrawalDays: 999,
   },
-  { pattern: /\bfurazolidone\b|\bnitrofurans?\b/i, name: "Nitrofurans", defaultWithdrawalDays: 999 },
-  { pattern: /\bmalachite\s*green\b/i, name: "Malachite Green", defaultWithdrawalDays: 999 },
+  {
+    pattern: /\bfurazolidone\b|\bfuraltadone\b|\bnitrofurazone\b|\bnitrofurans?\b|\baoz\b|\bamoz\b|\bahd\b|\bsem\b/i,
+    name: "Nitrofurans",
+    defaultWithdrawalDays: 999,
+  },
+  {
+    pattern: /\bmalachite\s*green\b|\bcrystal\s*violet\b/i,
+    name: "Malachite Green",
+    defaultWithdrawalDays: 999,
+  },
   { pattern: /\benrofloxacin\b/i, name: "Enrofloxacin", defaultWithdrawalDays: 999 },
   { pattern: /\bciprofloxacin\b/i, name: "Ciprofloxacin", defaultWithdrawalDays: 999 },
+  { pattern: /\bmetronidazole\b|\bdimetridazole\b|\bnitroimidazoles?\b/i, name: "Nitroimidazoles", defaultWithdrawalDays: 999 },
+  { pattern: /\bcolistin\b/i, name: "Colistin", defaultWithdrawalDays: 999 },
 ];
+
+/** Returns every tracked canonical substance named in a combined input string (or `[trimmed]`). */
+export function extractCanonicalInputSubstanceNames(raw: string): string[] {
+  const cleaned = raw.trim();
+  if (!cleaned) return [];
+  const matches: string[] = [];
+  for (const drug of TRACKED_INPUT_SUBSTANCES) {
+    if (drug.pattern.test(cleaned) && !matches.includes(drug.name)) {
+      matches.push(drug.name);
+    }
+  }
+  return matches.length > 0 ? matches : [cleaned];
+}
+
+/** Canonicalizes input substance/brand aliases (e.g. OTC, Chloram-Vet) consistently across parsers. */
+export function canonicalizeInputSubstanceName(raw: string): string {
+  const names = extractCanonicalInputSubstanceNames(raw);
+  return names[0] ?? "";
+}
 
 /** Extracts medication/chemical logs (supporting wrapped table dates & product aliases) from Doc 03. */
 export function parseInputLogEntries(
   rawText: string,
   sourceFile: string,
-  harvestDateIso?: string
+  harvestDateIso?: string,
+  harvestDateVerified = true
 ): ExtractedInputUsage[] {
   if (!rawText || rawText.trim().length === 0) return [];
   const { lineText } = normalizeExtractedText(rawText);
   const lines = lineText.split(/\r?\n/);
   const found = new Map<string, ExtractedInputUsage>();
+
+  const claimedContinuationLines = new Set<number>();
+  const dateRegex =
+    /(?<!\d)(\d{1,2}[\s,-]+[A-Za-z]{3,9}[\s,-]+20\d{2}|20\d{2}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]20\d{2})(?!\d)/i;
+  const daysAgoRegex = /(\d{1,3})\s*days?\s*(?:ago|prior(?:\s*to\s*harvest)?|before\s*harvest)/i;
+  const wdRegex =
+    /(?:with\s*drawal(?:\s*period)?[:=\s-]*(\d{1,3})\s*days?|(\d{1,3})[\s-]*day\s*withdrawal|\b(\d{1,3})\s*d\s*WD\b)/i;
+  const dosageRegex = /\b([0-9]+(?:\.[0-9]+)?\s*(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g))\b/i;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
@@ -452,8 +515,68 @@ export function parseInputLogEntries(
       continue;
     }
 
-    // Join 2 neighboring lines around row so multi-line table cells (`Premix` + `(Chloramphenicol)` + `24-Nov-2026`) stay intact
-    const windowText = [lines[i - 1] ?? "", line, lines[i + 1] ?? "", lines[i + 2] ?? ""]
+    const lineHasTrackedDrug = (candidate: string) =>
+      TRACKED_INPUT_SUBSTANCES.some((d) => d.pattern.test(candidate));
+    const isSectionBreak = (candidate: string) =>
+      /^(?:[-=_*]{3,}|SECTION\b|PART\b|NOTE:|SUMMARY\b|SIGNATURE|AUTHORIZED|CERTIFIED)/i.test(
+        candidate.trim()
+      );
+    const hasLineDateEvidence = (candidate: string) =>
+      dateRegex.test(candidate) || daysAgoRegex.test(candidate);
+    const lineWantsDate = !hasLineDateEvidence(line);
+    const lineWantsWd = !wdRegex.test(line);
+    const canClaimAdj = (adjIdx: number, dir: -1 | 1): string => {
+      if (adjIdx < 0 || adjIdx >= lines.length) return "";
+      if (claimedContinuationLines.has(adjIdx) || lineHasTrackedDrug(lines[adjIdx])) return "";
+      const adjHasDate = hasLineDateEvidence(lines[adjIdx]);
+      const adjHasWd = wdRegex.test(lines[adjIdx]);
+      const adjHasDosage = dosageRegex.test(lines[adjIdx]);
+      const ownerNeedsAdj = (adjHasDate && lineWantsDate) || (adjHasWd && lineWantsWd) || adjHasDosage;
+      if (!ownerNeedsAdj) return "";
+      for (let oppOffset = 1; oppOffset <= 3; oppOffset++) {
+        const oppositeNeighbor = adjIdx + dir * oppOffset;
+        if (oppositeNeighbor < 0 || oppositeNeighbor >= lines.length) break;
+        const oppLine = lines[oppositeNeighbor];
+        if (!oppLine.trim()) continue;
+        if (lineHasTrackedDrug(oppLine)) {
+          const oppNeedsDate = adjHasDate && !hasLineDateEvidence(oppLine);
+          const oppNeedsWd = adjHasWd && !wdRegex.test(oppLine);
+          if (oppNeedsDate || oppNeedsWd) {
+            // Ambiguous continuation between two neighboring drug rows lacking that specific field
+            return "";
+          }
+          break;
+        }
+        if (isSectionBreak(oppLine)) break;
+        const oppIsMetaLine =
+          hasLineDateEvidence(oppLine) || wdRegex.test(oppLine) || dosageRegex.test(oppLine);
+        if (!oppIsMetaLine) break;
+      }
+      claimedContinuationLines.add(adjIdx);
+      return lines[adjIdx];
+    };
+
+    const claimDirAdj = (dir: -1 | 1, maxClaims: number): string[] => {
+      const claimed: string[] = [];
+      for (let offset = 1; offset <= 3; offset++) {
+        const idx = i + dir * offset;
+        if (idx < 0 || idx >= lines.length) break;
+        const raw = lines[idx];
+        if (!raw.trim()) continue;
+        if (lineHasTrackedDrug(raw) || isSectionBreak(raw)) break;
+        const claimedText = canClaimAdj(idx, dir);
+        if (!claimedText) break;
+        claimed.push(claimedText);
+        if (claimed.length >= maxClaims) break;
+      }
+      return claimed;
+    };
+
+    // Assign each continuation line to at most one row; skip blank lines in bounded lookahead
+    const lineNeedsMeta = lineWantsDate || lineWantsWd;
+    const prevAdjList = lineHasTrackedDrug(line) && lineNeedsMeta ? claimDirAdj(-1, 1) : [];
+    const nextAdjList = lineHasTrackedDrug(line) && lineNeedsMeta ? claimDirAdj(1, 2) : [];
+    const adjText = [...prevAdjList, ...nextAdjList]
       .join(" ")
       .replace(/\s+/g, " ")
       .trim();
@@ -468,32 +591,47 @@ export function parseInputLogEntries(
         continue;
       }
 
-      const explicitDate =
-        windowText.match(
-          /\b(\d{1,2}[\s,-]+[A-Za-z]{3,9}[\s,-]+20\d{2}|20\d{2}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]20\d{2})\b/i
-        ) ?? null;
-      const daysAgoMatch = windowText.match(
-        /(\d{1,3})\s*days?\s*(?:ago|prior(?:\s*to\s*harvest)?|before\s*harvest)/i
-      );
-      const wdMatch = windowText.match(
-        /(?:with\s*drawal(?:\s*period)?[:=\s-]*(\d{1,3})\s*days?|(\d{1,3})[\s-]*day\s*withdrawal)/i
-      );
-      const dosageMatch = windowText.match(
-        /\b([0-9]+(?:\.[0-9]+)?\s*(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g))\b/i
-      );
+      // Resolve date on the drug row itself before borrowing a date from continuation lines
+      const rowExplicitDate = line.match(dateRegex);
+      const rowDaysAgo = line.match(daysAgoRegex);
+      const rowHasOwnDate = Boolean(rowExplicitDate || rowDaysAgo);
+      const explicitDate = rowExplicitDate ?? (!rowHasOwnDate ? adjText.match(dateRegex) : null) ?? null;
+      const daysAgoMatch = rowDaysAgo ?? (!rowHasOwnDate ? adjText.match(daysAgoRegex) : null);
+      const wdMatch = line.match(wdRegex) ?? adjText.match(wdRegex);
+      const dosageMatch = line.match(dosageRegex) ?? adjText.match(dosageRegex);
 
       const refDate = harvestDateIso ?? new Date().toISOString().slice(0, 10);
+      const parsedExplicitIso = normalizeDateToIso(explicitDate?.[1]);
+      const hasRelativeDays = Boolean(daysAgoMatch && harvestDateIso && harvestDateVerified);
+      const applicationDateVerified = Boolean(parsedExplicitIso || hasRelativeDays);
       const isoDate =
-        normalizeDateToIso(explicitDate?.[1]) ??
-        (daysAgoMatch ? addDaysIso(refDate, -Number(daysAgoMatch[1])) : refDate);
+        parsedExplicitIso ??
+        (hasRelativeDays ? addDaysIso(harvestDateIso!, -Number(daysAgoMatch![1])) : refDate);
 
-      const wdDays = Number(wdMatch?.[1] ?? wdMatch?.[2]) || drug.defaultWithdrawalDays;
+      const parsedWd = Number(wdMatch?.[1] ?? wdMatch?.[2] ?? wdMatch?.[3]);
+      const withdrawalDaysVerified = parsedWd > 0;
+      const wdDays = withdrawalDaysVerified ? parsedWd : drug.defaultWithdrawalDays;
 
-      found.set(drug.name, {
+      const dosagePart = (dosageMatch?.[1] ?? "").trim().toLowerCase();
+      const relPart = !applicationDateVerified && daysAgoMatch ? `:rel-${daysAgoMatch[1]}` : "";
+      const dedupeKey = `${drug.name}::${applicationDateVerified ? isoDate : `UNVERIFIED${relPart}`}${dosagePart ? `::${dosagePart}` : ""}`;
+      const prev = found.get(dedupeKey);
+      const pickWdDays =
+        prev?.withdrawalDaysVerified && withdrawalDaysVerified
+          ? Math.max(prev.withdrawalDays ?? wdDays, wdDays)
+          : withdrawalDaysVerified
+            ? wdDays
+            : prev?.withdrawalDaysVerified
+              ? prev.withdrawalDays ?? wdDays
+              : wdDays;
+      found.set(dedupeKey, {
         name: drug.name,
         applicationDate: isoDate,
-        dosage: dosageMatch?.[1],
-        withdrawalDays: wdDays,
+        applicationDateVerified,
+        relativeDaysBeforeHarvest: daysAgoMatch ? Number(daysAgoMatch[1]) : prev?.relativeDaysBeforeHarvest,
+        dosage: dosageMatch?.[1] ?? prev?.dosage,
+        withdrawalDays: pickWdDays,
+        withdrawalDaysVerified: withdrawalDaysVerified || Boolean(prev?.withdrawalDaysVerified),
         sourceFile,
         pageCitation: `${sourceFile} · Input Ledger`,
       });
@@ -512,37 +650,49 @@ export function parseSingleDocumentMetadata(
   const { flatText } = normalizeExtractedText(rawText);
   const combined = `${flatText} ${fileName}`;
 
-  const farmMatch =
-    combined.match(/(?:MPEDA\s*Farm\s*(?:ID|No\.?))\s*[:#\-–]*\s*(MPEDA[-_][A-Z0-9-]{4,24})/i) ||
-    combined.match(/\bMPEDA[-_][A-Z0-9-]{4,24}\b/i) ||
-    combined.match(
+  const matchFarm = (src: string) =>
+    src.match(/(?:MPEDA\s*Farm\s*(?:ID|No\.?))\s*[:#\-–]*\s*(MPEDA[-_][A-Z0-9-]{4,24})/i) ||
+    src.match(/\bMPEDA[-_][A-Z0-9-]{4,24}\b/i) ||
+    src.match(
       /(?:(?:CAA|MPEDA)\s*Farm\s*(?:ID|Reg(?:istration)?(?:\s*No\.?)?))\s*[:#\-–]*\s*(CAA[-_][A-Z0-9-]+|[A-Z]{2,5}[-_][0-9A-Z-]{3,20})/i
     ) ||
-    combined.match(/\bCAA[-_][A-Z0-9-]{4,24}\b/i);
+    src.match(/\bCAA[-_][A-Z0-9-]{4,24}\b/i);
 
-  const pondMatch =
-    combined.match(/Pond\s*(?:ID|No\.?|Unit)?\s*[:#\-–]*\s*(?:Pond\s*)?(P-?[A-Z0-9]{1,5}|[A-Z]?\d{1,4}[A-Z]?)\b/i) ||
-    combined.match(/\bPond\s+(P-?[A-Z0-9]{1,5}|[A-Z]?\d{1,4}[A-Z]?)\b/i);
+  const farmMatchText = matchFarm(flatText);
+  const farmMatchAny = farmMatchText ?? matchFarm(fileName);
 
-  const lotMatch =
-    combined.match(/(?:Export\s*Lot\s*(?:Reference|Ref\.?)?\s*(?:ID|No\.?|Code)?|Lot\s*(?:ID|No\.?|Code)?)\s*[:#\-–]*\s*(LOT[-_A-Z0-9]{3,26})/i) ||
-    combined.match(/\bLOT[-_][A-Z0-9-]{3,26}\b/i);
+  const matchPond = (src: string) =>
+    src.match(/Pond\s*(?:ID|No\.?|Unit)?\s*[:#\-–]*\s*(?:Pond\s*)?(P-?[A-Z0-9]{1,5}|[A-Z]?\d{1,4}[A-Z]?)\b/i) ||
+    src.match(/\bPond\s+(P-?[A-Z0-9]{1,5}|[A-Z]?\d{1,4}[A-Z]?)\b/i);
+  const pondMatchText = matchPond(flatText);
+  const pondMatchAny = pondMatchText ?? matchPond(fileName);
 
-  const speciesMatch = combined.match(
-    /(?:Litopenaeus|Penaeus)\s+vannamei|Penaeus\s+monodon|L\.?\s*vannamei|Black\s+Tiger/i
-  );
+  const matchLot = (src: string) =>
+    src.match(/(?:Export\s*Lot\s*(?:Reference|Ref\.?)?\s*(?:ID|No\.?|Code)?|Lot\s*(?:ID|No\.?|Code)?)\s*[:#\-–]*\s*(LOT[-_A-Z0-9]{3,26})/i) ||
+    src.match(/\bLOT[-_][A-Z0-9-]{3,26}\b/i);
+  const lotMatchText = matchLot(flatText);
+  const lotMatchAny = lotMatchText ?? matchLot(fileName);
+
+  const matchSpecies = (src: string) =>
+    src.match(/(?:Litopenaeus|Penaeus)\s+vannamei|Penaeus\s+monodon|L\.?\s*vannamei|Black\s+Tiger/i);
+  const speciesMatchText = matchSpecies(flatText);
+  const speciesMatchAny = speciesMatchText ?? matchSpecies(fileName);
 
   const dateMatch = combined.match(
-    /\b(20\d{2}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]20\d{2}|\d{1,2}[\s,-]+[A-Za-z]{3,9}[\s,-]+20\d{2})\b/
+    /(?<!\d)(20\d{2}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]20\d{2}|\d{1,2}[\s,-]+[A-Za-z]{3,9}[\s,-]+20\d{2})(?!\d)/
   );
 
   return {
     docType,
     fileName,
-    farmId: farmMatch ? (farmMatch[1] ?? farmMatch[0]).toUpperCase() : undefined,
-    pondNumber: pondMatch ? `P-${pondMatch[1].replace(/^P-/i, "").toUpperCase()}` : undefined,
-    lotId: lotMatch ? (lotMatch[1] ?? lotMatch[0]).toUpperCase() : undefined,
-    species: speciesMatch ? speciesMatch[0] : undefined,
+    farmId: farmMatchAny ? (farmMatchAny[1] ?? farmMatchAny[0]).toUpperCase() : undefined,
+    farmIdFromText: Boolean(farmMatchText),
+    pondNumber: pondMatchAny ? `P-${pondMatchAny[1].replace(/^P-/i, "").toUpperCase()}` : undefined,
+    pondFromText: Boolean(pondMatchText),
+    lotId: lotMatchAny ? (lotMatchAny[1] ?? lotMatchAny[0]).toUpperCase() : undefined,
+    lotFromText: Boolean(lotMatchText),
+    species: speciesMatchAny ? speciesMatchAny[0] : undefined,
+    speciesFromText: Boolean(speciesMatchText),
     documentDate: normalizeDateToIso(dateMatch?.[1]),
   };
 }
@@ -595,50 +745,51 @@ export function parseLotDossierDeterministic(
 
   const todayIso = options?.referenceDateIso ?? new Date().toISOString().slice(0, 10);
 
-  const harvestDateMatch = harvestFlat.match(
-    /(?:Planned\s*Harvest\s*Date|Harvest\s*Date)\s*[:#\-–]*\s*([0-9A-Za-z\/,\-\s]{6,22})/i
-  );
-  const harvestDate = normalizeDateToIso(harvestDateMatch?.[1]) ?? todayIso;
+  const dateCapturePattern =
+    "(?<!\\d)(20\\d{2}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}[-/]\\d{1,2}[-/]20\\d{2}|\\d{1,2}[\\s,-]+[A-Za-z]{3,9}[\\s,-]+20\\d{2})(?!\\d)";
+  const harvestDateMatch =
+    harvestFlat.match(new RegExp(`Planned\\s*Harvest\\s*Date\\s*[:#\\-–]*\\s*${dateCapturePattern}`, "i")) ||
+    harvestFlat.match(
+      new RegExp(
+        `(?<!\\b(?:Actual|Prior|Last|Previous|Historical)\\s+)Harvest\\s*Date\\s*[:#\\-–]*\\s*${dateCapturePattern}`,
+        "i"
+      )
+    );
+  const parsedHarvestIso = normalizeDateToIso(harvestDateMatch?.[1]);
+  const hasExplicitHarvestDate = Boolean(parsedHarvestIso);
+  const harvestDate = parsedHarvestIso ?? todayIso;
 
   const ephtCertMatch = ephtFlat.match(
     /(?:e-?PHT\s*Certificate\s*(?:Number|No\.?|ID)|Certificate\s*(?:Number|No\.?|ID)|PHTC\s*(?:ID|No\.?))\s*[:#\-–]*\s*([A-Z0-9][A-Z0-9\/-]{3,32})/i
   );
   const ephtSampleMatch = ephtFlat.match(
-    /(?:Sample\s*Collection\s*Date|Sampled?\s*Date|Date\s*of\s*Sampling)\s*[:#\-–]*\s*([0-9A-Za-z\/,\-\s]{6,22})/i
+    new RegExp(`(?:Sample\\s*(?:Collection\\s*Date|Collected\\s*(?:Date|On)|Date)|Sampled?\\s*(?:Date|On)|Sampling\\s*Date|Collection\\s*Date|Date\\s*of\\s*Sampling)\\s*[:#\\-–]*\\s*${dateCapturePattern}`, "i")
   );
   const ephtIssueMatch = ephtFlat.match(
-    /(?:Certificate\s*Issue\s*Date|Issue\s*Date|Date\s*of\s*Issue|Report\s*Date|Issued\s*On|e-?PHT\s*Date)\s*[:#\-–]*\s*([0-9A-Za-z\/,\-\s]{6,22})/i
+    new RegExp(`(?:Certificate\\s*Issue\\s*Date|Issue\\s*Date|Date\\s*of\\s*Issue|Report\\s*Date|Issued\\s*On|e-?PHT\\s*Date)\\s*[:#\\-–]*\\s*${dateCapturePattern}`, "i")
   );
-  const ephtRelMatch = ephtFlat.match(/issued\s*(\d{1,3})\s*days?\s*(?:before|prior(?:\s*to)?)\s*harvest/i);
-  const ageExplicitMatch = ephtFlat.match(
-    /(?:e-?PHT\s*(?:Sample\s*)?Age|Age(?:\s+as\s+of\s+[^:]{4,24})?)\s*[:#\-–]+\s*(\d{1,3})\s*days?/i
+  const ephtRelMatch = ephtFlat.match(
+    /(?:(?:certificate\s*)?issued|(?:certificate|issue)\s*age(?:\s*[:#\-–]*))\s*(\d{1,3})\s*days?\s*(?:before|prior(?:\s*to)?)\s*harvest/i
   );
 
-  const ephtIssueDate =
-    normalizeDateToIso(ephtIssueMatch?.[1]) ??
-    normalizeDateToIso(ephtSampleMatch?.[1]) ??
-    (ephtRelMatch
-      ? addDaysIso(harvestDate, -Number(ephtRelMatch[1]))
-      : ageExplicitMatch
-        ? addDaysIso(harvestDate, -Number(ageExplicitMatch[1]))
-        : "");
-
-  // When explicit issueDate + harvestDate are both present, exact calendar delta wins; otherwise explicit Age clause
-  const ePhtAgeDays =
-    ephtIssueDate && harvestDateMatch
-      ? diffCalendarDays(harvestDate, ephtIssueDate)
-      : ageExplicitMatch
-        ? Number(ageExplicitMatch[1])
-        : ephtRelMatch
-          ? Number(ephtRelMatch[1])
-          : ephtIssueDate
-            ? diffCalendarDays(harvestDate, ephtIssueDate)
-            : 0;
-
+  const explicitIssueIso = normalizeDateToIso(ephtIssueMatch?.[1]) ?? "";
   const ephtSampleDate = normalizeDateToIso(ephtSampleMatch?.[1]);
-  const samplingLeadDays = ephtSampleDate
-    ? Math.max(0, diffCalendarDays(harvestDate, ephtSampleDate))
-    : Math.max(0, ePhtAgeDays);
+  const hasExplicitIssueDate = Boolean(explicitIssueIso);
+  // Keep relative clauses informational only: never verify an issue date that shifts when Planned Harvest Date changes
+  const ephtRelativeDaysBeforeHarvest = ephtRelMatch ? Number(ephtRelMatch[1]) : undefined;
+  const hasExplicitAgeClause = false;
+
+  const ephtIssueDate = explicitIssueIso || "";
+
+  const hasExplicitEphtIssueDate = Boolean(hasExplicitHarvestDate && explicitIssueIso);
+  const ePhtAgeDays = !hasExplicitEphtIssueDate
+    ? -1
+    : diffCalendarDays(harvestDate, explicitIssueIso);
+
+  const samplingLeadDays =
+    ephtSampleDate && hasExplicitHarvestDate
+      ? Math.max(0, diffCalendarDays(harvestDate, ephtSampleDate))
+      : Math.max(0, ePhtAgeDays);
 
   const labMatch = ephtText.match(
     /(?:Testing\s*Lab(?:oratory)?|Laboratory\s*Name|NABL\s*Lab)\s*[:#\-–]*\s*([^\n]{4,64})/i
@@ -650,16 +801,52 @@ export function parseLotDossierDeterministic(
     /(?:Stock(?:ing|ed)?\s*Date)\s*[:#\-–]*\s*([0-9A-Za-z\/,\-\s]{6,22})/i
   );
 
-  const biomassLabelMatch = harvestFlat.match(
-    /(?:Estimated\s*Harvest\s*Biomass|Harvest\s*Biomass|Biomass|Quantity)\s*[:#\-–]*\s*([0-9]+(?:\.[0-9]+)?)\s*(kg|MT|metric\s*tons?|tonnes?)?/i
+  const harvestRawForTonnage = harvestDoc?.text ?? allFlat;
+  const harvestWithoutNonLotOrIceInclusive = harvestRawForTonnage
+    .replace(
+      /(?:\b(?:Dispatch|Gross|Total|Ice|Chilled|Shipped)\s*(?:Weight|Mass|Biomass|Quantity|Volume|Tonnage|Yield)?\s*[:#\-–]*\s*)?\b[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:kg|MT|metric\s*tons?|tonnes?)\s*(?:\([^)]*(?:ice|chill|water|glaze)[^)]*\)|[^0-9.;|\r\n]{0,20}\b(?:includ(?:ing|es?)|incl\.?|with)\s+(?:ice|glaze|water|chill)\b)/gi,
+      " "
+    )
+    .replace(
+      /\b(?:total\s*)?(?:gross|tare)\b(?:(?![.;|\r\n]|\b(?:net|harvest)\b).){0,28}?\b(?:weight|mass|biomass|quantity|volume|tonnage|yield)\b\s*[:#\-–]*\s*[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:kg|MT|metric\s*tons?|tonnes?)\b/gi,
+      " "
+    )
+    .replace(
+      /\b(?:ice|chill(?:ed)?|water|tank|pond\s*(?:area|volume)|salinity|capacity|feed|lime|salt|mineral)\b(?:(?!\b(?:net\s*(?:shrimp\s*)?(?:weight|biomass)|(?:estimated\s*)?harvest\s*(?:biomass|weight|quantity)|(?:lot|export|dispatch)\s*(?:weight|biomass|quantity)|biomass|yield)\b)(?:[^.;|\r\n]|\r?\n(?=[ \t]*(?:[0-9]|quantity\b|weight\b|mass\b|amount\b|volume\b|[:\-–])))){0,45}?\b[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:kg|MT|metric\s*tons?|tonnes?)\b/gi,
+      " "
+    )
+    // Preserve field separation when Gross/Tare line is followed by a separate Net/Harvest weight row
+    .replace(
+      /\r?\n(?=[ \t]*(?:(?:Estimated\s*)?(?:Net|Harvest|Lot|Export|Dispatch)\s*(?:Shrimp\s*)?(?:Weight|Biomass|Quantity)\b))/gi,
+      " | "
+    );
+  const harvestFlatLotOnly = normalizeExtractedText(harvestWithoutNonLotOrIceInclusive).flatText;
+  const netWeightLabelMatch = harvestFlatLotOnly.match(
+    /(?:Estimated\s*)?Net\s*(?:Shrimp\s*)?(?:Weight|Biomass)\s*[:#\-–]*\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(kg|MT|metric\s*tons?|tonnes?)\b/i
   );
-  const mtFallbackMatch = harvestFlat.match(/([0-9]+(?:\.[0-9]+)?)\s*(?:MT|metric\s*tons?|tonnes?)/i);
+  const rawBiomassCandidate =
+    netWeightLabelMatch ??
+    harvestFlatLotOnly.match(
+      /(?:(?:Estimated\s*)?(?:Harvest|Lot|Export|Dispatch)\s*(?:Biomass|Weight|Quantity|Volume)|Biomass|Yield|Quantity)\s*[:#\-–]*\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(kg|MT|metric\s*tons?|tonnes?)\b/i
+    );
+  const biomassPrecedingRaw =
+    rawBiomassCandidate && typeof rawBiomassCandidate.index === "number"
+      ? harvestFlatLotOnly.slice(Math.max(0, rawBiomassCandidate.index - 24), rawBiomassCandidate.index)
+      : "";
+  const biomassPreceding = biomassPrecedingRaw.split(/[|;\r\n]/).at(-1) ?? biomassPrecedingRaw;
+  const biomassLabelMatch =
+    rawBiomassCandidate && !/\b(?:gross|tare)\b/i.test(biomassPreceding) ? rawBiomassCandidate : null;
+  const mtFallbackMatch = harvestFlatLotOnly.match(
+    /(?:harvest|biomass|lot|dispatch|export|net\s*weight|yield|vannamei|monodon)(?:(?!\b(?:gross|tare)\b)[^.;|\n]){0,40}?\b([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:MT|metric\s*tons?|tonnes?)\b/i
+  );
+  const tonnageVerified = Boolean(biomassLabelMatch || mtFallbackMatch);
+  const parseMassNum = (raw: string) => Number(raw.replace(/,/g, ""));
   const tonnageMt = biomassLabelMatch
-    ? biomassLabelMatch[2]?.toLowerCase() === "kg"
-      ? Number((Number(biomassLabelMatch[1]) / 1000).toFixed(2))
-      : Number(biomassLabelMatch[1])
+    ? biomassLabelMatch[2].toLowerCase() === "kg"
+      ? Number((parseMassNum(biomassLabelMatch[1]) / 1000).toFixed(4))
+      : parseMassNum(biomassLabelMatch[1])
     : mtFallbackMatch
-      ? Number(mtFallbackMatch[1])
+      ? parseMassNum(mtFallbackMatch[1])
       : 4.0;
 
   const doc04FileName = ephtDoc?.fileName ?? "04_MPEDA_ePHT_Lab_Report.pdf";
@@ -668,7 +855,8 @@ export function parseLotDossierDeterministic(
   const inputsUsed = parseInputLogEntries(
     inputText,
     inputDoc?.fileName ?? "03_Farm_Input_Medicine_Log.pdf",
-    harvestDate
+    harvestDate,
+    hasExplicitHarvestDate
   );
 
   const labAnalytesUgKg: ExtractedAnalyte[] = [
@@ -686,9 +874,6 @@ export function parseLotDossierDeterministic(
       measuredUgKg: parsedLab.analytes.nitrofurans,
       explicitlyPrinted:
         parsedLab.explicitlyPrintedKeys.has("aoz") ||
-        parsedLab.explicitlyPrintedKeys.has("amoz") ||
-        parsedLab.explicitlyPrintedKeys.has("ahd") ||
-        parsedLab.explicitlyPrintedKeys.has("sem") ||
         parsedLab.explicitlyPrintedKeys.has("nitrofurans"),
       sourceFile: doc04FileName,
       pageCitation: `${doc04FileName} · Residue Table`,
@@ -756,20 +941,25 @@ export function parseLotDossierDeterministic(
         inputsUsed.length > 0
           ? inputsUsed.map(
               (i) =>
-                `${i.name} (Applied: ${i.applicationDate}${
-                  i.withdrawalDays && i.withdrawalDays < 999 ? `, ${i.withdrawalDays}d WD` : ""
+                `${i.name} (${i.applicationDateVerified === false ? "Date unverified" : `Applied: ${i.applicationDate}`}${
+                  i.withdrawalDays && i.withdrawalDays < 999
+                    ? `, ${i.withdrawalDays}d${i.withdrawalDaysVerified === false ? " est." : ""} WD`
+                    : ""
                 })`
             )
           : ["Probiotics & standard commercial pelleted feed only"],
       labAnalytesUgKg,
       ephtCertId: ephtCertMatch?.[1],
       ephtSampleDate,
-      ephtIssueDate: ephtIssueDate || addDaysIso(harvestDate, -4),
+      ephtIssueDate: ephtIssueDate || "",
+      ephtIssueDateVerified: hasExplicitEphtIssueDate,
       testingLab: labMatch?.[1]?.trim(),
       ePhtAgeDays,
       samplingLeadDays,
       harvestDate,
+      harvestDateVerified: hasExplicitHarvestDate,
       tonnageMt,
+      tonnageVerified,
       labDataExtracted: parsedLab.foundAnyExplicitReading,
       documentClaims: claims,
       pageCitations: docs.map((d) => `${d.fileName} (${d.docType}) · Real Unicode PDF extraction`),
@@ -778,7 +968,11 @@ export function parseLotDossierDeterministic(
     analytesMap: parsedLab.analytes,
     analyteDetails: parsedLab.details,
     labDataExtracted: parsedLab.foundAnyExplicitReading,
-    hasExplicitEphtIssueDate: Boolean(ephtIssueDate),
+    hasExplicitEphtIssueDate,
+    hasExplicitIssueDate,
+    hasExplicitHarvestDate,
+    hasExplicitAgeClause,
+    ephtRelativeDaysBeforeHarvest,
     doc04FileName,
   };
 }

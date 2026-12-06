@@ -10,8 +10,8 @@ export interface EvaluatedMarketDecision {
   displayName: string;
   status: BinaryMarketStatus;
   failingRule: string | null;
-  extractedValueUgKg: number;
-  thresholdValueUgKg: number;
+  extractedValueUgKg?: number;
+  thresholdValueUgKg?: number;
   measuredDisplay: string;
   limitDisplay: string;
   legalCitation: string;
@@ -33,8 +33,20 @@ export interface ComplianceEvaluationResult {
   caaLegalCitation: string;
   ephtValid: boolean;
   ephtAgeDays: number;
+  corePanelComplete: boolean;
   markets: Record<MarketCode, EvaluatedMarketDecision>;
   marketCards: MarketVerdictCard[];
+}
+
+/** Shared single-source check confirming all four core target analytes have explicit Doc 04 evidence. */
+export function isCoreResiduePanelComplete(extracted: ExtractedLotData): boolean {
+  const coreKeys = ["chloramphenicol", "aoz", "malachite_green", "oxytetracycline"] as const;
+  return coreKeys.every((key) => {
+    const hit = extracted.labAnalytesUgKg.find(
+      (a) => a.key === key || (key === "aoz" && a.key === "nitrofurans")
+    );
+    return Boolean(hit && (hit.explicitlyPrinted === true || hit.measuredUgKg > 0));
+  });
 }
 
 const CAA_BANNED_SET = new Set<string>([
@@ -57,10 +69,20 @@ const CAA_BANNED_SET = new Set<string>([
 ]);
 
 const BANNED_INPUT_REGEXES: Array<{ key: string; name: string; rx: RegExp }> = [
-  { key: "chloramphenicol", name: "Chloramphenicol", rx: /chloramphenicol/i },
-  { key: "aoz", name: "Nitrofurans", rx: /nitrofuran|furazolidone|furaltadone|aoz|amoz/i },
+  { key: "chloramphenicol", name: "Chloramphenicol", rx: /chloramphenicol|chloram-?vet/i },
+  {
+    key: "aoz",
+    name: "Nitrofurans",
+    rx: /nitrofuran|furazolidone|furaltadone|nitrofurazone|aoz|amoz|ahd|sem/i,
+  },
   { key: "malachite_green", name: "Malachite Green", rx: /malachite|crystal\s*violet/i },
   { key: "enrofloxacin", name: "Enrofloxacin", rx: /enrofloxacin|ciprofloxacin/i },
+  {
+    key: "nitroimidazoles",
+    name: "Nitroimidazoles",
+    rx: /metronidazole|dimetridazole|ronidazole|nitroimidazole/i,
+  },
+  { key: "colistin", name: "Colistin", rx: /\bcolistin\b/i },
 ];
 
 const CAA_ORDER_CITATION =
@@ -120,7 +142,13 @@ export function evaluateCompliance(
 
   const caaBannedDetected = bannedFindings.length > 0;
   const ephtMaxDays = rules.mpedaShaphari.ePhtMaxValidityDays; // 20 days
-  const ephtValid = extracted.ePhtAgeDays <= ephtMaxDays && extracted.ePhtAgeDays >= 0;
+  const ephtIssueVerified =
+    extracted.harvestDateVerified !== false &&
+    extracted.ephtIssueDateVerified !== false &&
+    (Boolean(extracted.ephtIssueDate?.trim()) || extracted.ePhtAgeDays >= 0);
+  const ephtValid =
+    ephtIssueVerified && extracted.ePhtAgeDays <= ephtMaxDays && extracted.ePhtAgeDays >= 0;
+  const corePanelComplete = isCoreResiduePanelComplete(extracted);
 
   const capVal = readAnalyteValue(extracted, analytesMap, "chloramphenicol");
   const nitroVal = Math.max(
@@ -214,7 +242,7 @@ export function evaluateCompliance(
       citation: string;
       reason: string;
       isZeroTol: boolean;
-      unit: "µg/kg" | "days";
+      unit: "µg/kg" | "days" | "conflict";
     }> = [];
 
     if (capVal > cfg.capLimit) {
@@ -297,32 +325,60 @@ export function evaluateCompliance(
     }
 
     if (cfg.requiresEpht20d && !ephtValid) {
+      const negativeAge = ephtIssueVerified && extracted.ePhtAgeDays < 0;
       breaches.push({
         rule: "EPHT_EXPIRED",
         analyte: "e-PHT Validity",
-        measured: extracted.ePhtAgeDays,
+        measured: ephtIssueVerified ? extracted.ePhtAgeDays : 0,
         limit: ephtMaxDays,
         citation: "Commission Reg. (EU) 2023/411 & MPEDA SHAPHARI 20-Day Validity Cap",
-        reason: `MPEDA e-PHT issued ${extracted.ePhtAgeDays}d before harvest (exceeds ${ephtMaxDays}d cap)`,
+        reason: !ephtIssueVerified
+          ? extracted.harvestDateVerified === false && Boolean(extracted.ephtIssueDate?.trim())
+            ? "Planned harvest date missing or unverified in Doc 05 — e-PHT window unverifiable"
+            : extracted.harvestDateVerified === false
+              ? "Planned harvest date (Doc 05) and e-PHT issue date (Doc 04) missing or unverified"
+              : "MPEDA e-PHT issue date missing or unverified in Doc 04"
+          : negativeAge
+            ? `MPEDA e-PHT issue date follows planned harvest by ${Math.abs(extracted.ePhtAgeDays)}d (chronology conflict)`
+            : `MPEDA e-PHT issued ${extracted.ePhtAgeDays}d before harvest (exceeds ${ephtMaxDays}d cap)`,
         isZeroTol: false,
         unit: "days",
+      });
+    }
+
+    if (!corePanelComplete) {
+      breaches.push({
+        rule: "INCOMPLETE_RESIDUE_PANEL",
+        analyte: "Residue Panel",
+        measured: 0,
+        limit: 4,
+        citation: "India CAA / MPEDA Full 4-Analyte Screening Mandate",
+        reason: `Incomplete Doc 04 panel — unprinted core target analytes cannot be assumed Non-Detected for ${cfg.code}`,
+        isZeroTol: false,
+        unit: "conflict",
       });
     }
 
     if (breaches.length > 0) {
       const primary = breaches[0];
       const measuredDisplay =
-        primary.unit === "days"
-          ? `${primary.measured}d age`
-          : `${primary.measured.toFixed(primary.measured >= 10 ? 1 : 2)} µg/kg`;
+        primary.unit === "conflict"
+          ? "Incomplete Panel"
+          : primary.unit === "days"
+            ? ephtIssueVerified
+              ? `${primary.measured}d age`
+              : "Unverified"
+            : `${primary.measured.toFixed(primary.measured >= 10 ? 1 : 2)} µg/kg`;
       const limitDisplay =
-        primary.unit === "days"
-          ? `≤ ${primary.limit}d`
-          : primary.limit === 0
-            ? "0.00 (ND)"
-            : primary.limit < 1
-              ? `RPA ${primary.limit.toFixed(2)}`
-              : `MRL ${primary.limit.toFixed(0)}`;
+        primary.unit === "conflict"
+          ? "All 4 Core"
+          : primary.unit === "days"
+            ? `≤ ${primary.limit}d`
+            : primary.limit === 0
+              ? "0.00 (ND)"
+              : primary.limit < 1
+                ? `RPA ${primary.limit.toFixed(2)}`
+                : `MRL ${primary.limit.toFixed(0)}`;
 
       const isPermittedOtcHoldOnly =
         !caaBannedDetected &&
@@ -330,18 +386,26 @@ export function evaluateCompliance(
 
       const uiStatus: MarketVerdictCard["status"] = isPermittedOtcHoldOnly ? "Delay" : "Fail";
       const uiTone: MarketVerdictCard["tone"] = isPermittedOtcHoldOnly ? "ochre" : "crimson";
+      const hasIncompletePanelBreach = breaches.some((b) => b.rule === "INCOMPLETE_RESIDUE_PANEL");
+      const combinedReason =
+        primary.rule === "MRL_OTC_EXCEEDED" && hasIncompletePanelBreach
+          ? `${primary.reason}; incomplete Doc 04 panel (missing core target analytes)`
+          : primary.reason;
+      const isConflictCountCard = primary.unit === "conflict";
 
       return {
         code: cfg.code,
         displayName: cfg.displayName,
         status: "FAIL",
         failingRule: primary.rule,
-        extractedValueUgKg: primary.unit === "days" ? 0 : primary.measured,
-        thresholdValueUgKg: primary.unit === "days" ? 0 : primary.limit,
+        extractedValueUgKg:
+          isConflictCountCard || primary.unit === "days" ? undefined : primary.measured,
+        thresholdValueUgKg:
+          isConflictCountCard || primary.unit === "days" ? undefined : primary.limit,
         measuredDisplay,
         limitDisplay,
         legalCitation: primary.citation,
-        reason: primary.reason,
+        reason: combinedReason,
         card: {
           name: cfg.displayName,
           code: cfg.code,
@@ -349,17 +413,24 @@ export function evaluateCompliance(
           tone: uiTone,
           measured: measuredDisplay,
           limit: limitDisplay,
-          reason: primary.reason,
+          reason: combinedReason,
           failingRule: primary.rule,
           legalCitation: primary.citation,
-          extractedValueUgKg: primary.measured,
-          thresholdValueUgKg: primary.limit,
+          ...(isConflictCountCard || primary.unit === "days"
+            ? {}
+            : {
+                extractedValueUgKg: primary.measured,
+                thresholdValueUgKg: primary.limit,
+              }),
           thresholdBar: {
             analyte: primary.analyte,
             measuredValue: primary.measured,
             limitValue: primary.limit,
             unit: primary.unit,
             isZeroTolerance: primary.isZeroTol,
+            unavailable:
+              primary.unit === "conflict" ||
+              (primary.unit === "days" && (!ephtIssueVerified || extracted.ePhtAgeDays < 0)),
           },
         },
       };
@@ -421,6 +492,7 @@ export function evaluateCompliance(
     caaLegalCitation: CAA_ORDER_CITATION,
     ephtValid,
     ephtAgeDays: extracted.ePhtAgeDays,
+    corePanelComplete,
     markets: marketRecord,
     marketCards: evaluatedList.map((m) => m.card),
   };
