@@ -1,7 +1,7 @@
 # AquaGate — Autonomous Pre-Harvest Antibiotic-Residue & MPEDA/SHAPHARI Export-Lot Compliance Gate
 
 > *Verified before the net hits the water.*  
-> **Live Demo:** _Deployment link pending (`https://aquagate.vercel.app`)_  
+> **Live Demo:** [aquagate-drab.vercel.app](https://aquagate-drab.vercel.app)  
 > **Repository:** [github.com/Mohith-1210/Aquagate](https://github.com/Mohith-1210/Aquagate)
 
 ---
