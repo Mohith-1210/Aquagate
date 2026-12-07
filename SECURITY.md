@@ -16,6 +16,6 @@
 
 ## Reporting a Vulnerability
 
-Please **do not open public GitHub issues** for unpatched security vulnerabilities or exposed credentials.
+Please **do not open public GitHub issues** containing vulnerability details, affected routes/files, reproduction steps, exploit payloads, or exposed credentials.
 
-Report suspected security flaws responsibly via GitHub's private Security Advisory tab (`https://github.com/Mohith-1210/Aquagate/security/advisories/new`) or by opening an issue marked strictly for maintainer triage without exploit payloads or secrets. Include affected routes/files, reproduction steps, and potential impact; validated fixes are prioritized cleanly ahead of deployment.
+Report suspected security flaws strictly through GitHub's private Security Advisory workflow (`https://github.com/Mohith-1210/Aquagate/security/advisories/new`) with affected files, reproduction steps, and impact. If private advisories are unavailable for any reason, open a minimal issue requesting only a private maintainer contact without including any vulnerability details. Validated fixes are prioritized ahead of deployment.
