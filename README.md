@@ -110,7 +110,7 @@ flowchart TD
 
 ```bash
 # 1. Clone and install dependencies
-git clone https://github.com/mohitraj8503/Aquagate.git
+git clone https://github.com/Mohith-1210/Aquagate.git
 cd Aquagate
 npm install
 
