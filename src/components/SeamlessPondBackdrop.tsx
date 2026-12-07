@@ -12,12 +12,7 @@ export function SeamlessPondBackdrop() {
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          <pattern
-            id="aquagate-pond-ripples"
-            width="360"
-            height="360"
-            patternUnits="userSpaceOnUse"
-          >
+          <pattern id="aquagate-pond-ripples" width="360" height="360" patternUnits="userSpaceOnUse">
             <circle cx="92" cy="96" r="34" fill="none" stroke="#261A14" strokeWidth="1.1" />
             <circle
               cx="92"

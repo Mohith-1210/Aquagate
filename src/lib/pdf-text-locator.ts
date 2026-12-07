@@ -75,13 +75,17 @@ export function buildPdfLineClusters(
     if (!Array.isArray(raw.transform) || raw.transform.length < 6) continue;
 
     const tx = utilTransform(viewportTransform, raw.transform as number[]);
-    const baselineX = tx[4];
-    const baselineY = tx[5];
+    const tx0 = tx[0] ?? 1;
+    const tx1 = tx[1] ?? 0;
+    const tx2 = tx[2] ?? 0;
+    const tx3 = tx[3] ?? 1;
+    const baselineX = tx[4] ?? 0;
+    const baselineY = tx[5] ?? 0;
     const rawH = typeof raw.height === "number" ? raw.height : 0;
     const rawW = typeof raw.width === "number" ? raw.width : 0;
     const fontHeightPx = Math.max(
       9,
-      Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || rawH * viewportScale || 12
+      Math.hypot(tx2, tx3) || Math.hypot(tx0, tx1) || rawH * viewportScale || 12
     );
     const widthPx = Math.max(8, rawW * viewportScale || raw.str.length * fontHeightPx * 0.48);
 
@@ -108,8 +112,7 @@ export function buildPdfLineClusters(
     const prevLine = lines[lines.length - 1];
     const prevLast = prevLine?.spans[prevLine.spans.length - 1]?.word;
     const sameBaseline =
-      prevLine &&
-      Math.abs(word.baselineY - prevLine.baselineY) <= Math.max(6, word.height * 0.48);
+      prevLine && Math.abs(word.baselineY - prevLine.baselineY) <= Math.max(6, word.height * 0.48);
     const reasonableGap = prevLast ? word.left - prevLast.right < 180 : true;
 
     if (prevLine && sameBaseline && reasonableGap) {
@@ -194,9 +197,7 @@ export function locateBestTextBoxAcrossPages(
         }
 
         const matchEnd = matchIdx + cleanNeedle.length;
-        const matchedSpans = line.spans.filter(
-          (sp) => sp.endChar > matchIdx && sp.startChar < matchEnd
-        );
+        const matchedSpans = line.spans.filter((sp) => sp.endChar > matchIdx && sp.startChar < matchEnd);
         if (matchedSpans.length === 0) continue;
 
         let minLeft = Infinity;

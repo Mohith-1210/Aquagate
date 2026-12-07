@@ -22,24 +22,18 @@ export function InspectionRuleComparator({
     (m) => m.thresholdBar?.unavailable || m.thresholdBar?.unit === "conflict"
   );
   const anyMrlFail = mList.some(
-    (m) =>
-      m.status === "Fail" &&
-      m.thresholdBar?.unit !== "days" &&
-      m.thresholdBar?.unit !== "conflict"
+    (m) => m.status === "Fail" && m.thresholdBar?.unit !== "days" && m.thresholdBar?.unit !== "conflict"
   );
   const anyMrlDelay = mList.some(
-    (m) =>
-      m.status === "Delay" &&
-      m.thresholdBar?.unit !== "days" &&
-      m.thresholdBar?.unit !== "conflict"
+    (m) => m.status === "Delay" && m.thresholdBar?.unit !== "days" && m.thresholdBar?.unit !== "conflict"
   );
 
   const datesVerified = Boolean(
     ext &&
-      ext.ephtIssueDateVerified !== false &&
-      ext.harvestDateVerified !== false &&
-      Boolean(ext.ephtIssueDate?.trim()) &&
-      ext.ePhtAgeDays >= 0
+    ext.ephtIssueDateVerified !== false &&
+    ext.harvestDateVerified !== false &&
+    Boolean(ext.ephtIssueDate?.trim()) &&
+    ext.ePhtAgeDays >= 0
   );
   const ephtFailed = Boolean(
     ext && (!datesVerified || ext.ePhtAgeDays > rules.mpedaShaphari.ePhtMaxValidityDays)

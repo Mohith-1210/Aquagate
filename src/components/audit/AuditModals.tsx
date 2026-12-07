@@ -12,7 +12,7 @@ const FOCUSABLE_SELECTOR =
 function useModalFocusTrap(
   dialogRef: RefObject<HTMLDivElement | null>,
   overlayRef: RefObject<HTMLDivElement | null>,
-  onClose: () => void,
+  onClose: () => void
 ) {
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -47,6 +47,7 @@ function useModalFocusTrap(
 
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
+      if (!first || !last) return;
       if (e.shiftKey) {
         if (document.activeElement === first || !dialogEl.contains(document.activeElement)) {
           e.preventDefault();
@@ -215,7 +216,8 @@ export function RequiredDocsGuideModal({
               5 Required Documents for Pre-Harvest Verification
             </h2>
             <p className="font-body text-body-sm text-on-surface-variant mt-1">
-              Upload all 5 pond-lot records before harvest so AquaGate can verify residue compliance across USA, EU, Japan, and China.
+              Upload all 5 pond-lot records before harvest so AquaGate can verify residue compliance across
+              USA, EU, Japan, and China.
             </p>
           </div>
           <button

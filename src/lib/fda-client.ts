@@ -41,9 +41,7 @@ function extractFdaResultRows(payload: unknown): UnknownRow[] {
       ? candidate.Result
       : null;
   if (!rawList) return [];
-  return rawList.filter(
-    (entry): entry is UnknownRow => typeof entry === "object" && entry !== null
-  );
+  return rawList.filter((entry): entry is UnknownRow => typeof entry === "object" && entry !== null);
 }
 
 /**

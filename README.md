@@ -18,6 +18,19 @@ Indian coastal shrimp exporters (**Andhra Pradesh, Odisha, Tamil Nadu, Gujarat, 
 
 ---
 
+### Problem Statement Traceability Matrix (`PS-1`–`PS-6`)
+
+| Requirement | Capability & Enforcement | Primary Source & Proof |
+| :--- | :--- | :--- |
+| **PS-1 · 5-Doc Intake & Strict Gate** | 1-to-1 Bitmask DP slot assignment across PDF/image/folder/camera uploads, manual slot override, inline `< 5` dossier refusal (`HTTP 422`), duplicate Doc 04 block | [doc_taxonomy.ts](./src/lib/doc_taxonomy.ts), [DropzoneVault.tsx](./src/components/audit/DropzoneVault.tsx), [tests/security-api-routes.test.ts](./tests/security-api-routes.test.ts) |
+| **PS-2 · 3-Tier Zero-Fabrication Extraction** | `unpdf` digital Unicode -> Gemini 2.5 Flash OCR (isolated Doc 04 & Zod-validated) -> regex unit normalizer (`mg/kg`, `ppm -> µg/kg`); hard `422` refusal if Doc 04 yields no lab evidence | [pdf-extractor.ts](./src/lib/pdf-extractor.ts), [pdf-dossier-reconciler.ts](./src/lib/pdf-dossier-reconciler.ts), [tests/parser-extraction.test.ts](./tests/parser-extraction.test.ts) |
+| **PS-3 · Deterministic Regulatory Gate** | Full 7-class CAA June 3, 2026 75-ban screening (`Chloramphenicol`, `Nitrofurans`, `Malachite/Crystal/Brilliant Green`, `Fluoroquinolones`, `Nitroimidazoles`, `Colistin`, `Glycopeptides`, `Stilbenes/Beta-Agonists`), 4-market MRLs, live US FDA Import Refusals client, `ceil(√N) + 1` SHAPHARI calculator | [caa-ban-registry.ts](./src/lib/caa-ban-registry.ts), [compliance-engine.ts](./src/lib/compliance-engine.ts), [ShaphariSamplingCalculator.tsx](./src/components/guidelines/ShaphariSamplingCalculator.tsx), [tests/compliance-markets.test.ts](./tests/compliance-markets.test.ts) |
+| **PS-4 · Integrity & Safe Harvest Math** | Cross-document Farm/Pond/Lot/Species conflict detection, strict `20d` vs `21d` e-PHT boundary check, exact longest-withdrawal Safe Harvest & e-PHT booking calendar calculation | [integrity-engine.ts](./src/lib/integrity-engine.ts), [safe-harvest-calc.ts](./src/lib/safe-harvest-calc.ts), [tests/integrity-epht-boundary.test.ts](./tests/integrity-epht-boundary.test.ts) |
+| **PS-5 · Visual Theater & QM Dossier** | High-DPI `pdfjs-dist` Live Agent PDF Inspection Theater with bounding-box locks, Human QA Sign-Off Attestation, multi-section unclipped `jsPDF` Certificate + SHA-256 tamper seal | [LiveDocumentInspector.tsx](./src/components/LiveDocumentInspector.tsx), [VerdictPanel.tsx](./src/components/audit/VerdictPanel.tsx), [report-pdf.ts](./src/lib/report-pdf.ts), [tests/qm-and-pdf.test.ts](./tests/qm-and-pdf.test.ts) |
+| **PS-6 · Zero-Retention Security & A11y** | Magic-byte / PE-executable validation, `<UNTRUSTED_DOCUMENT_TEXT>` prompt isolation, DPDP PII log masking, Zod schema validation, offline-first `localStorage` history, interactive WCAG 2.2 AA (`0` Axe violations) | [security.ts](./src/lib/security.ts), [schemas.ts](./src/lib/schemas.ts), [e2e/aquagate.spec.ts](./e2e/aquagate.spec.ts), [docs/ACCESSIBILITY.md](./docs/ACCESSIBILITY.md) |
+
+---
+
 ## 2. System Architecture & 4-Agent Verification Pipeline
 
 ```mermaid
@@ -118,17 +131,20 @@ npm install
 cp .env.example .env.local
 # Add GEMINI_API_KEY=<your-google-ai-studio-key> in .env.local
 
-# 3. Run the 11-case deterministic & security verification suite
-npm test
+# 3. Run Vitest unit & route integration suite with >= 80% coverage + Playwright E2E + Axe WCAG 2.2 AA
+npm run test:coverage
+npm run build
+npx playwright install chromium
+npm run test:e2e
 
-# 4. Run static typecheck, security/a11y ESLint (0 warnings), dead-code check, and audit
-npx tsc --noEmit
+# 4. Run static typecheck, Prettier check, security/a11y ESLint, dead-code check, and audit
+npm run typecheck
+npm run format:check
 npm run lint
 npx knip
 npm audit --audit-level=high
-npm run build
 
-# 5. Start locally
+# 5. Start locally (use any 5-PDF pack inside ./samples for live judge drag-and-drop testing; see docs/DEMO_SCRIPT.md)
 npm run dev
 ```
 
@@ -148,4 +164,4 @@ npm run dev
 2. **Per-Instance Rate-Limit State & Trusted Proxy Headers:** In serverless Vercel deployments, in-memory rate-limit buckets (`src/lib/rate_limit.ts`) and FDA TTL caches (`src/lib/fda-client.ts`) apply per warm Node.js instance, reading client IPs strictly from trusted proxy headers (`x-vercel-forwarded-for` / `TRUST_PROXY=true`).
 3. **Decision-Support Boundary:** AquaGate is an upstream operational gate for Quality Managers; statutory health certification, lab Chain-of-Custody verification, US shrimp import-tolerance verification, and EIC/MPEDA/FDA clearances remain required before physical shipment.
 4. **Deterministic Mode & Daily AI Quota:** When `GEMINI_API_KEY` is unset, digital Unicode PDFs fall back deterministically to `unpdf` + `deterministic-parser.ts` (scanned-only Doc 04 lab reports still require Vision OCR rather than fabricating zero values). When `GEMINI_API_KEY` is configured and an IP exceeds `DAILY_GEMINI_CAP`, `/api/classify` & `/api/audit` enforce HTTP `429` with `Retry-After` rather than bypassing quota limits.
-5. **Verification Fixtures:** `npm test` (`scripts/verify-audit.ts`) generates compressed ReportLab-compatible in-memory PDF fixtures via `jsPDF` to exercise real `unpdf` decompression, multi-line parsing, security checks, and PDF report layout verification offline without external API keys.
+5. **Verification Fixtures & Sample Packs:** `tests/` runs isolated Vitest unit, security, and Next.js App Router integration tests (`tests/fixtures/pdf-dossier-fixtures.ts`), `e2e/aquagate.spec.ts` validates full-stack Playwright flows + interactive WCAG 2.2 AA (`@axe-core/playwright`), and three standalone 5-PDF judge scenarios are pre-generated in `samples/` (paired with [docs/DEMO_SCRIPT.md](./docs/DEMO_SCRIPT.md)).

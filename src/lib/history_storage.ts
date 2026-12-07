@@ -1,3 +1,4 @@
+import { StoredAuditRecordSchema } from "@/lib/schemas";
 import type { AuditRunResult } from "@/types/audit";
 
 const STORAGE_KEY = "aquagate_audit_history_v1";
@@ -21,8 +22,16 @@ function readAllRaw(): AuditRunResult[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as AuditRunResult[];
-    return Array.isArray(parsed) ? parsed.map(normalizeRecord) : [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const validated: AuditRunResult[] = [];
+    for (const item of parsed) {
+      const check = StoredAuditRecordSchema.safeParse(item);
+      if (check.success) {
+        validated.push(normalizeRecord(check.data as unknown as AuditRunResult));
+      }
+    }
+    return validated;
   } catch {
     return [];
   }
@@ -64,9 +73,7 @@ export function getAuditRunById(id: string): AuditRunResult | undefined {
 export function softDeleteAuditRun(id: string): AuditRunResult[] {
   const nowIso = new Date().toISOString();
   const next = readAllRaw().map((item) =>
-    item.id === id
-      ? { ...item, deleted_at: nowIso, updated_at: nowIso, updated_by: "quality-manager" }
-      : item
+    item.id === id ? { ...item, deleted_at: nowIso, updated_at: nowIso, updated_by: "quality-manager" } : item
   );
   writeAllRaw(next);
   return next;
@@ -78,9 +85,7 @@ export function softDeleteAuditRun(id: string): AuditRunResult[] {
 export function restoreAuditRun(id: string): AuditRunResult[] {
   const nowIso = new Date().toISOString();
   const next = readAllRaw().map((item) =>
-    item.id === id
-      ? { ...item, deleted_at: null, updated_at: nowIso, updated_by: "quality-manager" }
-      : item
+    item.id === id ? { ...item, deleted_at: null, updated_at: nowIso, updated_by: "quality-manager" } : item
   );
   writeAllRaw(next);
   return next;

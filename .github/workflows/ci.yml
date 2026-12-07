@@ -11,24 +11,37 @@ permissions:
 
 jobs:
   verify:
-    name: Typecheck, Lint, Dead Code, Test, Build & Security Audit
+    name: Typecheck, Lint, Format, Dead Code, Secrets, Tests & E2E
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks CLI)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.2/gitleaks_8.24.2_linux_x64.tar.gz | tar -xz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --redact --verbose
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
         run: npm ci
 
-      - name: TypeScript typecheck
-        run: npx tsc --noEmit
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Prettier formatting check
+        run: npm run format:check
+
+      - name: TypeScript typecheck (strict + noUncheckedIndexedAccess)
+        run: npm run typecheck
 
       - name: ESLint (React, a11y & security rules)
         run: npm run lint
@@ -36,11 +49,14 @@ jobs:
       - name: Dead-code & unused dependency check (knip)
         run: npx knip
 
-      - name: Deterministic & security unit verification (11 cases)
-        run: npm test
+      - name: Unit & API route integration tests with V8 coverage (>= 80%)
+        run: npm run test:coverage
 
       - name: Next.js production build
         run: npm run build
+
+      - name: Playwright E2E + Interactive Axe WCAG 2.2 AA
+        run: npm run test:e2e
 
       - name: NPM high/critical vulnerability audit
         run: npm audit --audit-level=high

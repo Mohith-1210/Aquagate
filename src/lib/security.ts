@@ -5,12 +5,7 @@ import { logger } from "@/lib/logger";
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_FILES_PER_REQUEST = 5;
 
-const ALLOWED_MIME_TYPES = new Set([
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "image/jpg",
-]);
+const ALLOWED_MIME_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/jpg"]);
 
 export function createRequestId(): string {
   return randomUUID();
@@ -129,11 +124,7 @@ export function validateUploadedFile(file: File, buffer: Buffer): FileValidation
     buffer[6] === 0x1a &&
     buffer[7] === 0x0a;
 
-  const isJpegMagic =
-    buffer.length >= 3 &&
-    buffer[0] === 0xff &&
-    buffer[1] === 0xd8 &&
-    buffer[2] === 0xff;
+  const isJpegMagic = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
 
   if (!isPdfMagic && !isPngMagic && !isJpegMagic) {
     return {
@@ -154,7 +145,7 @@ export function validateUploadedFile(file: File, buffer: Buffer): FileValidation
 
   // Reject spoofed extension vs magic bytes
   if (isPdfMagic) {
-    if ((ext.endsWith(".png") || ext.endsWith(".jpg") || ext.endsWith(".jpeg")) || (mime.startsWith("image/"))) {
+    if (ext.endsWith(".png") || ext.endsWith(".jpg") || ext.endsWith(".jpeg") || mime.startsWith("image/")) {
       return {
         ok: false,
         status: 400,
@@ -289,10 +280,7 @@ export function safeErrorResponse(
     ? "Unable to process request safely. Check your uploaded files and try again."
     : sanitizeText(rawMsg, 220) || "Request failed";
 
-  const res = NextResponse.json(
-    { error: clientMsg, requestId },
-    { status }
-  );
+  const res = NextResponse.json({ error: clientMsg, requestId }, { status });
   return request ? withCorsHeaders(res, request) : res;
 }
 

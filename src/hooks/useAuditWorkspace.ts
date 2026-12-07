@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/components/LiveDocumentInspector";
+import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/lib/doc-highlight-queries";
 import fdaFallback from "@/data/fda-refusals-fallback.json";
+import { buildUploadedAdditions, classifyFilesBatches, submitDossierAuditRequest } from "@/lib/audit-client";
 import { isSupportedAuditFile, type UploadedDocumentItem } from "@/lib/directory-upload";
-import { MANDATORY_DOCS, MANDATORY_DOC_KEYS, assignOptimalOneToOneSlots } from "@/lib/doc_taxonomy";
+import { MANDATORY_DOCS, MANDATORY_DOC_KEYS } from "@/lib/doc_taxonomy";
 import { getAuditRunById, saveAuditRunToHistory } from "@/lib/history_storage";
 import { buildQualityManagerBrief } from "@/lib/qm-guidance";
 import type {
   AuditRunResult,
   ClassifiedDocType,
-  ClassifyFileResult,
   FdaRefusalsContext,
   IncompleteDossierResponse,
   MandatoryDocKey,
@@ -187,53 +187,23 @@ export function useAuditWorkspace() {
     try {
       const resolvedInput = input instanceof Promise ? await input : input;
       if (uploadEpochRef.current !== ownerEpoch) return;
-      const files = (Array.isArray(resolvedInput) ? resolvedInput : Array.from(resolvedInput)).filter(isSupportedAuditFile);
+      const files = (Array.isArray(resolvedInput) ? resolvedInput : Array.from(resolvedInput)).filter(
+        isSupportedAuditFile
+      );
       if (files.length === 0) {
         setErrorMsg("No supported .pdf, .png, .jpg, or .jpeg files found in selection.");
         return;
       }
 
-      const batchResults: ClassifyFileResult[] = [];
-      for (let start = 0; start < files.length; start += 5) {
-        const chunk = files.slice(start, start + 5);
-        const fd = new FormData();
-        chunk.forEach((f) => fd.append("files", f));
-        const res = await fetch("/api/classify", { method: "POST", body: fd });
-        if (uploadEpochRef.current !== ownerEpoch) return;
-        const data = (await res.json()) as { results?: ClassifyFileResult[]; error?: string };
-        if (!res.ok || !data.results) throw new Error(data.error || "Document classification failed");
-        batchResults.push(...data.results);
-      }
+      const batchResults = await classifyFilesBatches(files, () => uploadEpochRef.current !== ownerEpoch);
+      if (!batchResults || uploadEpochRef.current !== ownerEpoch) return;
 
-      if (uploadEpochRef.current !== ownerEpoch) return;
       setUploadedDocs((prev) => {
-        const occupied = new Set<MandatoryDocKey>(
-          prev.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized")
-        );
-        const assignedBatch = assignOptimalOneToOneSlots(batchResults, occupied);
-        const additions: UploadedDocumentItem[] = files.map((file, idx) => {
-          const preSlotDocType = batchResults.at(idx)?.docType ?? "unrecognized";
-          const cls = assignedBatch.at(idx) ?? {
-            fileName: file.name,
-            docType: "unrecognized",
-            confidence: "low",
-            reason: "Unrecognized document — please upload one of the 5 required pre-harvest records.",
-            method: "content-keyword-fallback",
-          };
-          return {
-            id: `doc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-            file,
-            name: file.name,
-            kind: file.type.startsWith("image/") || /\.(png|jpe?g)$/i.test(file.name) ? "image" : "pdf",
-            docType: cls.docType,
-            rawSlotCandidate: preSlotDocType,
-            confidence: cls.confidence,
-            classificationReason: cls.reason,
-            classificationMethod: cls.method,
-          };
-        });
+        const additions = buildUploadedAdditions(files, batchResults, prev);
         const next = [...prev, ...additions];
-        const covered = new Set(next.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized"));
+        const covered = new Set(
+          next.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized")
+        );
         if (MANDATORY_DOC_KEYS.every((k) => covered.has(k))) setIncompleteNotice(null);
         return next;
       });
@@ -270,7 +240,9 @@ export function useAuditWorkspace() {
             }
           : d
       );
-      const covered = new Set(next.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized"));
+      const covered = new Set(
+        next.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized")
+      );
       if (MANDATORY_DOC_KEYS.every((k) => covered.has(k))) setIncompleteNotice(null);
       return next;
     });
@@ -285,10 +257,21 @@ export function useAuditWorkspace() {
     return map;
   }, [uploadedDocs]);
 
-  const unrecognizedDocs = useMemo(() => uploadedDocs.filter((d) => d.docType === "unrecognized"), [uploadedDocs]);
-  const presentDocKeys = useMemo(() => MANDATORY_DOC_KEYS.filter((key) => (docBySlot.get(key)?.length ?? 0) > 0), [docBySlot]);
-  const missingDocKeys = useMemo(() => MANDATORY_DOC_KEYS.filter((key) => (docBySlot.get(key)?.length ?? 0) === 0), [docBySlot]);
-  const duplicateEphtCount = uploadedDocs.filter((d) => d.docType === "mpeda_epht" || d.rawSlotCandidate === "mpeda_epht").length;
+  const unrecognizedDocs = useMemo(
+    () => uploadedDocs.filter((d) => d.docType === "unrecognized"),
+    [uploadedDocs]
+  );
+  const presentDocKeys = useMemo(
+    () => MANDATORY_DOC_KEYS.filter((key) => (docBySlot.get(key)?.length ?? 0) > 0),
+    [docBySlot]
+  );
+  const missingDocKeys = useMemo(
+    () => MANDATORY_DOC_KEYS.filter((key) => (docBySlot.get(key)?.length ?? 0) === 0),
+    [docBySlot]
+  );
+  const duplicateEphtCount = uploadedDocs.filter(
+    (d) => d.docType === "mpeda_epht" || d.rawSlotCandidate === "mpeda_epht"
+  ).length;
   const hasDuplicateEpht = duplicateEphtCount > 1;
 
   const executeRealAudit = useCallback(
@@ -309,28 +292,11 @@ export function useAuditWorkspace() {
       setFdaContextOpen(false);
 
       try {
-        const fd = new FormData();
-        const slotOrder: string[] = [];
-        const manifest: Record<string, string> = {};
-        docsToSubmit.forEach((d) => {
-          fd.append("files", d.file);
-          slotOrder.push(d.docType);
-          manifest[d.name] = d.docType;
-        });
-        fd.append("slotOrder", JSON.stringify(slotOrder));
-        fd.append("slotManifest", JSON.stringify(manifest));
-
-        const apiPromise = fetch("/api/audit", { method: "POST", body: fd }).then(async (res) => {
-          const payload = (await res.json()) as AuditRunResult | (IncompleteDossierResponse & { error?: string }) | { error: string };
-          if (res.status === 422 && "incompleteDossier" in payload && payload.incompleteDossier) {
-            return { incomplete: payload as IncompleteDossierResponse };
+        const apiPromise = submitDossierAuditRequest(docsToSubmit).then((outcome) => {
+          if (outcome.kind === "complete" && runIdRef.current === thisRunId) {
+            setLiveAuditDraft(outcome.result);
           }
-          if (!res.ok || "error" in payload) {
-            throw new Error(("error" in payload && payload.error) || "Audit failed");
-          }
-          const result = payload as AuditRunResult;
-          if (runIdRef.current === thisRunId) setLiveAuditDraft(result);
-          return { result };
+          return outcome;
         });
 
         const pacingPromise = new Promise<void>((resolve) => {
@@ -340,19 +306,17 @@ export function useAuditWorkspace() {
         const [apiOutcome] = await Promise.all([apiPromise, pacingPromise]);
         if (runIdRef.current !== thisRunId) return;
 
-        if ("incomplete" in apiOutcome && apiOutcome.incomplete) {
+        if (apiOutcome.kind === "incomplete") {
           setIsLoading(false);
           setMode("compose");
           setIncompleteNotice(apiOutcome.incomplete);
           return;
         }
-        if ("result" in apiOutcome && apiOutcome.result) {
-          setLiveAuditDraft(apiOutcome.result);
-          setActiveAudit(apiOutcome.result);
-          setBoundAuditId(apiOutcome.result.id);
-          setIsLoading(false);
-          saveAuditRunToHistory(apiOutcome.result);
-        }
+        setLiveAuditDraft(apiOutcome.result);
+        setActiveAudit(apiOutcome.result);
+        setBoundAuditId(apiOutcome.result.id);
+        setIsLoading(false);
+        saveAuditRunToHistory(apiOutcome.result);
       } catch (err) {
         if (runIdRef.current !== thisRunId) return;
         setIsLoading(false);
@@ -378,7 +342,9 @@ export function useAuditWorkspace() {
   const inspectionDocs: InspectionDocInput[] = useMemo(() => {
     return MANDATORY_DOCS.map((spec) => {
       const slotItem = docBySlot.get(spec.key)?.[0];
-      return slotItem ? { slotKey: spec.key, slotIndex: spec.num, slotTitle: spec.shortLabel, file: slotItem.file } : null;
+      return slotItem
+        ? { slotKey: spec.key, slotIndex: spec.num, slotTitle: spec.shortLabel, file: slotItem.file }
+        : null;
     }).filter((item): item is InspectionDocInput => Boolean(item));
   }, [docBySlot]);
 
@@ -393,14 +359,23 @@ export function useAuditWorkspace() {
     if (missingDocKeys.length > 0) {
       setIncompleteNotice({
         incompleteDossier: true,
-        message: "Incomplete Pre-Harvest Dossier — Uploaded record(s) alone are insufficient to verify export eligibility.",
+        message:
+          "Incomplete Pre-Harvest Dossier — Uploaded record(s) alone are insufficient to verify export eligibility.",
         presentDocs: presentDocKeys,
         missingDocs: missingDocKeys,
       });
       return;
     }
     void executeRealAudit(uploadedDocs.filter((d) => d.docType !== "unrecognized"));
-  }, [uploadedDocs, isClassifying, hasDuplicateEpht, duplicateEphtCount, missingDocKeys, presentDocKeys, executeRealAudit]);
+  }, [
+    uploadedDocs,
+    isClassifying,
+    hasDuplicateEpht,
+    duplicateEphtCount,
+    missingDocKeys,
+    presentDocKeys,
+    executeRealAudit,
+  ]);
 
   const handleDismissGuideForever = useCallback(() => {
     try {

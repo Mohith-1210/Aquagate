@@ -4,7 +4,7 @@ import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { InspectionRuleComparator } from "@/components/audit/InspectionRuleComparator";
 import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
-import type { DocReasoningRow } from "@/lib/doc-highlight-queries";
+import type { DocReasoningRow } from "@/lib/doc-reasoning-rows";
 import type { AuditRunResult } from "@/types/audit";
 
 /** Accessible right-panel live agent reasoning feed + 4-rule comparator with isolated timer display. */
@@ -28,11 +28,12 @@ export function InspectionFeedPanel({
   isFinished: boolean;
 }) {
   const activeStep = reasoningSteps.at(activeDocIndex);
-  const liveStatusAnnouncement = isFinished && auditResult
-    ? `Inspection complete: ${auditResult.verdictStatus}.`
-    : activeStep
-      ? `${activeStep.header}: ${subPhase}.`
-      : "Inspecting uploaded dossier.";
+  const liveStatusAnnouncement =
+    isFinished && auditResult
+      ? `Inspection complete: ${auditResult.verdictStatus}.`
+      : activeStep
+        ? `${activeStep.header}: ${subPhase}.`
+        : "Inspecting uploaded dossier.";
 
   return (
     <div className="flex flex-col min-h-0 justify-between gap-3 bg-surface-elevated p-4 overflow-y-auto">
@@ -71,17 +72,26 @@ export function InspectionFeedPanel({
                 key={row.docIdx}
                 className={`rounded-md border px-3 py-2.5 flex items-start gap-2.5 transition-all duration-200 ${
                   isActive
-                    ? "border-terracotta/70 bg-surface shadow-2xs opacity-100"
+                    ? "border-terracotta/70 bg-surface shadow-2xs"
                     : isDone
-                      ? "border-outline bg-surface/65 opacity-100"
-                      : "border-outline/40 bg-transparent opacity-45"
+                      ? "border-outline bg-surface/65"
+                      : "border-outline/45 bg-surface/40"
                 }`}
               >
                 {isActive ? (
-                  <AppIcon name="progress_activity" className="w-4 h-4 text-terracotta mt-0.5 shrink-0 animate-spin" />
+                  <AppIcon
+                    name="progress_activity"
+                    className="w-4 h-4 text-terracotta mt-0.5 shrink-0 animate-spin"
+                  />
                 ) : isDone ? (
                   <AppIcon
-                    name={row.statusTone === "crimson" ? "error" : row.statusTone === "ochre" ? "warning" : "check_circle"}
+                    name={
+                      row.statusTone === "crimson"
+                        ? "error"
+                        : row.statusTone === "ochre"
+                          ? "warning"
+                          : "check_circle"
+                    }
                     className={`w-4 h-4 mt-0.5 shrink-0 ${
                       row.statusTone === "crimson"
                         ? "text-crimson"
@@ -91,7 +101,10 @@ export function InspectionFeedPanel({
                     }`}
                   />
                 ) : (
-                  <AppIcon name="radio_button_unchecked" className="w-4 h-4 text-on-surface-variant mt-0.5 shrink-0" />
+                  <AppIcon
+                    name="radio_button_unchecked"
+                    className="w-4 h-4 text-on-surface-variant mt-0.5 shrink-0"
+                  />
                 )}
 
                 <div className="flex-1 min-w-0 flex flex-col gap-1">

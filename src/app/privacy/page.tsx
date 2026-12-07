@@ -24,7 +24,9 @@ export default function PrivacyPolicyPage() {
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
             AquaGate is designed under the data-minimization and purpose-limitation principles of India&apos;s{" "}
-            <strong className="text-on-surface">Digital Personal Data Protection (DPDP) Act, 2023</strong>. We do not require user accounts, do not sell personal or commercial farm data, and do not embed third-party advertising trackers or behavioral cookies.
+            <strong className="text-on-surface">Digital Personal Data Protection (DPDP) Act, 2023</strong>. We
+            do not require user accounts, do not sell personal or commercial farm data, and do not embed
+            third-party advertising trackers or behavioral cookies.
           </p>
         </section>
 
@@ -33,7 +35,10 @@ export default function PrivacyPolicyPage() {
             2. Transient Document Processing &amp; Local Browser Storage
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
-            Uploaded pre-harvest documents (CAA Farm ID certificates, hatchery seed records, input logs, MPEDA e-PHT lab reports, and harvest batch slips) are processed transiently in server memory solely to classify documents and compute export compliance verdicts. AquaGate does not persist uploaded PDFs or images on our servers after the API response completes.
+            Uploaded pre-harvest documents (CAA Farm ID certificates, hatchery seed records, input logs, MPEDA
+            e-PHT lab reports, and harvest batch slips) are processed transiently in server memory solely to
+            classify documents and compute export compliance verdicts. AquaGate does not persist uploaded PDFs
+            or images on our servers after the API response completes.
           </p>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
             Completed audit summaries are saved exclusively inside your own browser&apos;s{" "}
@@ -44,7 +49,8 @@ export default function PrivacyPolicyPage() {
             <code className="font-mono text-[13px] bg-surface-elevated px-1.5 py-0.5 rounded border border-outline">
               GEMINI_API_KEY
             </code>{" "}
-            is configured, uploaded document payloads are transmitted over TLS to Google Gemini 2.5 Flash solely for structured field extraction.
+            is configured, uploaded document payloads are transmitted over TLS to Google Gemini 2.5 Flash
+            solely for structured field extraction.
           </p>
         </section>
 
@@ -53,7 +59,9 @@ export default function PrivacyPolicyPage() {
             3. Server Logs &amp; Automatic PII Masking
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
-            Operational request logs capture only non-identifying metadata (timestamp, route, request UUID, status). Automated redaction masks API keys, Bearer tokens, email addresses, 10-digit Indian phone numbers, and 12-digit Aadhaar numbers prior to output.
+            Operational request logs capture only non-identifying metadata (timestamp, route, request UUID,
+            status). Automated redaction masks API keys, Bearer tokens, email addresses, 10-digit Indian phone
+            numbers, and 12-digit Aadhaar numbers prior to output.
           </p>
         </section>
 
@@ -63,11 +71,15 @@ export default function PrivacyPolicyPage() {
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
             You retain complete control over your local compliance archive. On the{" "}
-            <Link href="/history" className="text-on-terracotta-soft underline underline-offset-2 font-medium">
+            <Link
+              href="/history"
+              className="text-on-terracotta-soft underline underline-offset-2 font-medium"
+            >
               Audit History
             </Link>{" "}
-            page, you can export your full ledger as JSON or CSV at any time, soft-delete and restore individual audits, or click{" "}
-            <strong className="text-on-surface">Erase All Local Data</strong> to permanently wipe all stored records from your browser.
+            page, you can export your full ledger as JSON or CSV at any time, soft-delete and restore
+            individual audits, or click <strong className="text-on-surface">Erase All Local Data</strong> to
+            permanently wipe all stored records from your browser.
           </p>
         </section>
       </article>

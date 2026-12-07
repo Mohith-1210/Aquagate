@@ -49,11 +49,10 @@ export function MaintenanceGate({
         <p className="font-mono text-mono-sm text-terracotta uppercase tracking-wider">
           Scheduled Compliance Maintenance
         </p>
-        <h1 className="font-display text-headline-lg text-on-surface">
-          AquaGate is temporarily paused
-        </h1>
+        <h1 className="font-display text-headline-lg text-on-surface">AquaGate is temporarily paused</h1>
         <p className="font-body text-body-md text-on-surface-variant">
-          We are updating our regulatory rulebook and verification pipeline. Your archived audit history in this browser remains intact; pre-harvest clearances will resume shortly.
+          We are updating our regulatory rulebook and verification pipeline. Your archived audit history in
+          this browser remains intact; pre-harvest clearances will resume shortly.
         </p>
         <p className="font-mono text-mono-sm text-on-surface-variant pt-2 border-t border-outline w-full">
           Status: HTTP 503 · Maintenance Mode Active

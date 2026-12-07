@@ -14,9 +14,7 @@ function deriveFallbackThresholdBar(m: MarketVerdictCard): MarketThresholdBarDat
   };
   const measuredValue = numFrom(m.measured);
   const limitValue =
-    m.limit.toLowerCase().includes("zero") || m.limit.toLowerCase().includes("not")
-      ? 0
-      : numFrom(m.limit);
+    m.limit.toLowerCase().includes("zero") || m.limit.toLowerCase().includes("not") ? 0 : numFrom(m.limit);
   return {
     analyte: m.measured.includes("e-PHT") ? "e-PHT Validity" : "Residue Screen",
     measuredValue,
@@ -95,7 +93,11 @@ export function MarketMrlThresholdBar({ market }: { market: MarketVerdictCard })
       </div>
       <div className="flex items-center justify-between font-mono text-[10px] text-on-surface-variant">
         <span>0</span>
-        <span className={market.status === "Pass" ? "text-on-surface-variant" : "text-on-crimson-soft font-semibold"}>
+        <span
+          className={
+            market.status === "Pass" ? "text-on-surface-variant" : "text-on-crimson-soft font-semibold"
+          }
+        >
           {isZeroTol ? "Zero Tol. Marker" : `Limit ${limitLabel} ${bar.unit}`}
         </span>
       </div>

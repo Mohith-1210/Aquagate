@@ -31,9 +31,7 @@ export function GuidelinesSectionTable({
         <h2 id={id} className="font-headline text-headline-md text-on-surface">
           {title}
         </h2>
-        <span className={`font-mono text-[12px] uppercase tracking-wider shrink-0 ${tagClass}`}>
-          {tag}
-        </span>
+        <span className={`font-mono text-[12px] uppercase tracking-wider shrink-0 ${tagClass}`}>{tag}</span>
       </div>
 
       {rows.length > 0 ? (
@@ -81,9 +79,7 @@ export function GuidelinesSectionTable({
           </table>
         </div>
       ) : (
-        <p className="py-3 font-body text-[15px] leading-snug text-on-surface-variant">
-          {emptyLabel}
-        </p>
+        <p className="py-3 font-body text-[15px] leading-snug text-on-surface-variant">{emptyLabel}</p>
       )}
     </section>
   );

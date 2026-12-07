@@ -2,60 +2,60 @@
 
 @theme inline {
   /* Exact Stitch Warm Coastal Editorial Palette */
-  --color-surface: #F4EDE2;
-  --color-on-surface: #261A14;
-  --color-surface-elevated: #FAF6F0;
-  --color-on-surface-elevated: #261A14;
-  --color-surface-subtle: #EDE3D4;
-  --color-on-surface-subtle: #261A14;
-  --color-on-surface-variant: #6B574B;
-  --color-outline: #D9CBB8;
-  --color-outline-strong: #B8A58E;
+  --color-surface: #f4ede2;
+  --color-on-surface: #261a14;
+  --color-surface-elevated: #faf6f0;
+  --color-on-surface-elevated: #261a14;
+  --color-surface-subtle: #ede3d4;
+  --color-on-surface-subtle: #261a14;
+  --color-on-surface-variant: #6b574b;
+  --color-outline: #d9cbb8;
+  --color-outline-strong: #b8a58e;
 
-  --color-espresso: #261A14;
-  --color-on-espresso: #FAF6F0;
-  --color-espresso-hover: #3B2D27;
-  --color-espresso-muted: #A8988E;
+  --color-espresso: #261a14;
+  --color-on-espresso: #faf6f0;
+  --color-espresso-hover: #3b2d27;
+  --color-espresso-muted: #a8988e;
 
-  --color-terracotta: #D95D39;
-  --color-on-terracotta: #251A14;
-  --color-terracotta-soft: #FCECE7;
+  --color-terracotta: #d95d39;
+  --color-on-terracotta: #140c08;
+  --color-terracotta-soft: #fcece7;
   --color-on-terracotta-soft: #862201;
 
-  --color-sage: #2E6F5E;
-  --color-on-sage: #FFFFFF;
-  --color-sage-soft: #E7F2EE;
-  --color-on-sage-soft: #1A473B;
+  --color-sage: #2e6f5e;
+  --color-on-sage: #ffffff;
+  --color-sage-soft: #e7f2ee;
+  --color-on-sage-soft: #1a473b;
 
-  --color-ochre: #C88420;
-  --color-on-ochre: #261A14;
-  --color-ochre-soft: #FBF1E1;
-  --color-on-ochre-soft: #6E460A;
+  --color-ochre: #c88420;
+  --color-on-ochre: #261a14;
+  --color-ochre-soft: #fbf1e1;
+  --color-on-ochre-soft: #6e460a;
 
-  --color-crimson: #B63A2E;
-  --color-on-crimson: #FFFFFF;
-  --color-crimson-soft: #FBEAE8;
-  --color-on-crimson-soft: #7A2017;
+  --color-crimson: #b63a2e;
+  --color-on-crimson: #ffffff;
+  --color-crimson-soft: #fbeae8;
+  --color-on-crimson-soft: #7a2017;
 
   /* shadcn compatibility tokens */
-  --color-background: #F4EDE2;
-  --color-foreground: #261A14;
-  --color-card: #FAF6F0;
-  --color-card-foreground: #261A14;
-  --color-popover: #FAF6F0;
-  --color-popover-foreground: #261A14;
-  --color-primary: #D95D39;
-  --color-primary-foreground: #FAF6F0;
-  --color-secondary: #EDE3D4;
-  --color-secondary-foreground: #261A14;
-  --color-muted: #EDE3D4;
-  --color-muted-foreground: #6B574B;
-  --color-accent: #EDE3D4;
-  --color-accent-foreground: #261A14;
-  --color-destructive: #B63A2E;
-  --color-border: #D9CBB8;
-  --color-input: #D9CBB8;
-  --color-ring: #D95D39;
+  --color-background: #f4ede2;
+  --color-foreground: #261a14;
+  --color-card: #faf6f0;
+  --color-card-foreground: #261a14;
+  --color-popover: #faf6f0;
+  --color-popover-foreground: #261a14;
+  --color-primary: #d95d39;
+  --color-primary-foreground: #faf6f0;
+  --color-secondary: #ede3d4;
+  --color-secondary-foreground: #261a14;
+  --color-muted: #ede3d4;
+  --color-muted-foreground: #6b574b;
+  --color-accent: #ede3d4;
+  --color-accent-foreground: #261a14;
+  --color-destructive: #b63a2e;
+  --color-border: #d9cbb8;
+  --color-input: #d9cbb8;
+  --color-ring: #d95d39;
 
   /* Fonts */
   --font-display: var(--font-display), "Instrument Serif", Georgia, serif;
@@ -134,12 +134,13 @@
 
 /* Crisp accessible keyboard focus rings */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid #D95D39;
+  outline: 2px solid #d95d39;
   outline-offset: 2px;
 }
 
 @keyframes coastal-drift {
-  0%, 100% {
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) scale(1);
   }
   50% {

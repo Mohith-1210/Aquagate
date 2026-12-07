@@ -10,14 +10,7 @@ export function SidebarShrimpMark() {
   const antennaId = `${uid}-antenna`;
 
   return (
-    <svg
-      width="32"
-      height="32"
-      viewBox="0 0 32 32"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true" className="shrink-0">
       <defs>
         <linearGradient id={shellId} x1="26" y1="9" x2="7" y2="25" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#E8925A" />
@@ -100,9 +93,24 @@ export function SidebarShrimpMark() {
           strokeLinecap="round"
           opacity="0.68"
         />
-        <path d="M18.9 10.2 C 19.6 12.0, 19.6 13.9, 18.9 15.4" stroke="#261A14" strokeWidth="0.65" strokeLinecap="round" />
-        <path d="M14.2 11.5 C 15.0 13.0, 15.3 14.5, 14.9 15.9" stroke="#261A14" strokeWidth="0.65" strokeLinecap="round" />
-        <path d="M10.4 15.0 C 11.3 16.1, 11.8 17.3, 11.7 18.5" stroke="#261A14" strokeWidth="0.65" strokeLinecap="round" />
+        <path
+          d="M18.9 10.2 C 19.6 12.0, 19.6 13.9, 18.9 15.4"
+          stroke="#261A14"
+          strokeWidth="0.65"
+          strokeLinecap="round"
+        />
+        <path
+          d="M14.2 11.5 C 15.0 13.0, 15.3 14.5, 14.9 15.9"
+          stroke="#261A14"
+          strokeWidth="0.65"
+          strokeLinecap="round"
+        />
+        <path
+          d="M10.4 15.0 C 11.3 16.1, 11.8 17.3, 11.7 18.5"
+          stroke="#261A14"
+          strokeWidth="0.65"
+          strokeLinecap="round"
+        />
 
         <circle cx="24.0" cy="11.7" r="1.25" fill="#261A14" />
         <circle cx="24.35" cy="11.35" r="0.42" fill="#FAF6F0" />

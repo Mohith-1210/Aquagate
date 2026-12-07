@@ -3,10 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { AppShell } from "@/components/AppShell";
-import {
-  GuidelinesSectionTable,
-  type GuidelineRow,
-} from "@/components/guidelines/GuidelinesSectionTable";
+import { ShaphariSamplingCalculator } from "@/components/guidelines/ShaphariSamplingCalculator";
+import { GuidelinesSectionTable, type GuidelineRow } from "@/components/guidelines/GuidelinesSectionTable";
 import fdaFallback from "@/data/fda-refusals-fallback.json";
 import rules from "@/data/regulatory-rules.json";
 import type { FdaRefusalsContext } from "@/types/audit";
@@ -73,27 +71,25 @@ export default function CountryGuidelinesPage() {
 
   const bannedRows: GuidelineRow[] = useMemo(
     () =>
-      (!q
-        ? data.banned
-        : data.banned.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
-      ).map((b) => ({
-        substance: b.name,
-        limitStatus: b.code,
-        legalSource: b.note,
-      })),
+      (!q ? data.banned : data.banned.filter((item) => JSON.stringify(item).toLowerCase().includes(q))).map(
+        (b) => ({
+          substance: b.name,
+          limitStatus: b.code,
+          legalSource: b.note,
+        })
+      ),
     [data.banned, q]
   );
 
   const mrlRows: GuidelineRow[] = useMemo(
     () =>
-      (!q
-        ? data.mrls
-        : data.mrls.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
-      ).map((m) => ({
-        substance: m.name,
-        limitStatus: m.limit,
-        legalSource: m.note,
-      })),
+      (!q ? data.mrls : data.mrls.filter((item) => JSON.stringify(item).toLowerCase().includes(q))).map(
+        (m) => ({
+          substance: m.name,
+          limitStatus: m.limit,
+          legalSource: m.note,
+        })
+      ),
     [data.mrls, q]
   );
 
@@ -149,7 +145,8 @@ export default function CountryGuidelinesPage() {
               Country Guidelines &amp; Regulatory Reference
             </h1>
             <p className="font-body text-[15px] leading-snug text-on-surface-variant mt-1 max-w-3xl">
-              Authoritative zero-tolerance prohibitions, numeric MRL / RPA tolerances, pre-harvest certificate validity, and border enforcement mechanics enforced by AquaGate.
+              Authoritative zero-tolerance prohibitions, numeric MRL / RPA tolerances, pre-harvest certificate
+              validity, and border enforcement mechanics enforced by AquaGate.
             </p>
           </div>
 
@@ -263,6 +260,8 @@ export default function CountryGuidelinesPage() {
             emptyLabel={`No enforcement rules match “${query}” in ${data.label}.`}
           />
 
+          {activeRegion === "caa" && <ShaphariSamplingCalculator />}
+
           {activeRegion === "usa" && (
             <section aria-labelledby="sec-fda-radar" className="flex flex-col gap-2 pt-2">
               <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-outline-strong pb-1.5">
@@ -278,13 +277,22 @@ export default function CountryGuidelinesPage() {
                 <table className="w-full border-collapse text-left min-w-[640px]">
                   <thead>
                     <tr className="border-b border-outline">
-                      <th scope="col" className="w-[34%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant">
+                      <th
+                        scope="col"
+                        className="w-[34%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
+                      >
                         Substance / Product
                       </th>
-                      <th scope="col" className="w-[22%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant">
+                      <th
+                        scope="col"
+                        className="w-[22%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
+                      >
                         Import Alert / Date
                       </th>
-                      <th scope="col" className="w-[44%] py-2 font-label text-[12px] uppercase tracking-wider text-on-surface-variant">
+                      <th
+                        scope="col"
+                        className="w-[44%] py-2 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
+                      >
                         Origin &amp; Enforcement Action
                       </th>
                     </tr>

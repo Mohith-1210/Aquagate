@@ -23,9 +23,13 @@ export default function TermsOfServicePage() {
             1. Decision-Support Tool Only (Not Statutory Certification)
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
-            AquaGate is an operational pre-harvest compliance <strong className="text-on-surface">decision-support system</strong> designed to assist seafood export Quality Managers in cross-checking pond dossiers against published regulatory thresholds. AquaGate does not issue official government clearance and{" "}
+            AquaGate is an operational pre-harvest compliance{" "}
+            <strong className="text-on-surface">decision-support system</strong> designed to assist seafood
+            export Quality Managers in cross-checking pond dossiers against published regulatory thresholds.
+            AquaGate does not issue official government clearance and{" "}
             <strong className="text-on-surface">
-              does not replace statutory certification or laboratory testing by MPEDA, EIC, CAA, SHAPHARI, US FDA, EFSA, Japan MHLW, or China GACC
+              does not replace statutory certification or laboratory testing by MPEDA, EIC, CAA, SHAPHARI, US
+              FDA, EFSA, Japan MHLW, or China GACC
             </strong>
             .
           </p>
@@ -36,7 +40,11 @@ export default function TermsOfServicePage() {
             2. Mandatory 5-Document Completeness &amp; Human Review
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
-            Export verdicts require all five mandatory pre-harvest records (CAA Farm ID Certificate, Hatchery Seed Certificate, Farm Input &amp; Medicine Log, MPEDA e-PHT Lab Test Report, and Harvest Batch Slip). Quality Managers remain responsible for verifying physical sample chain-of-custody, original stamped laboratory certificates, and current destination port alerts prior to harvest or container dispatch.
+            Export verdicts require all five mandatory pre-harvest records (CAA Farm ID Certificate, Hatchery
+            Seed Certificate, Farm Input &amp; Medicine Log, MPEDA e-PHT Lab Test Report, and Harvest Batch
+            Slip). Quality Managers remain responsible for verifying physical sample chain-of-custody,
+            original stamped laboratory certificates, and current destination port alerts prior to harvest or
+            container dispatch.
           </p>
         </section>
 
@@ -45,7 +53,9 @@ export default function TermsOfServicePage() {
             3. Acceptable Use &amp; Rate Limits
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
-            You agree to upload only valid PDF, PNG, or JPEG aquaculture records (up to 10 MB per file, 5 files per request) that you are authorized to inspect. Automated scraping, credential probing, or bypassing API rate and daily quota limits is prohibited.
+            You agree to upload only valid PDF, PNG, or JPEG aquaculture records (up to 10 MB per file, 5
+            files per request) that you are authorized to inspect. Automated scraping, credential probing, or
+            bypassing API rate and daily quota limits is prohibited.
           </p>
         </section>
 
@@ -55,10 +65,14 @@ export default function TermsOfServicePage() {
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
             Importing-country MRLs, RPAs, and border inspection orders change periodically. Reference our{" "}
-            <Link href="/guidelines" className="text-on-terracotta-soft underline underline-offset-2 font-medium">
+            <Link
+              href="/guidelines"
+              className="text-on-terracotta-soft underline underline-offset-2 font-medium"
+            >
               Country Guidelines
             </Link>{" "}
-            and official gazette notifications before shipping. AquaGate is provided &ldquo;as is&rdquo; without warranty of uninterrupted availability or border admission.
+            and official gazette notifications before shipping. AquaGate is provided &ldquo;as is&rdquo;
+            without warranty of uninterrupted availability or border admission.
           </p>
         </section>
       </article>

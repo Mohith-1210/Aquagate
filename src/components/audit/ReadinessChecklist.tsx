@@ -71,7 +71,7 @@ export function ReadinessChecklist({
                         type="button"
                         onClick={() => onPreviewDoc(item)}
                         title="Click to preview uploaded file"
-                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-0.5 font-mono text-[11px] hover:underline cursor-pointer rounded-l-full"
+                        className="min-h-6 inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 font-mono text-[11px] hover:underline cursor-pointer rounded-l-full"
                       >
                         <AppIcon
                           name={item.kind === "image" ? "image" : "description"}
@@ -83,7 +83,7 @@ export function ReadinessChecklist({
                         type="button"
                         onClick={() => onRemoveDoc(item.id)}
                         aria-label={`Remove ${item.name}`}
-                        className="pr-2 pl-0.5 py-0.5 text-on-surface-variant hover:text-crimson cursor-pointer rounded-r-full"
+                        className="min-w-6 min-h-6 inline-flex items-center justify-center px-1.5 text-on-surface-variant hover:text-crimson cursor-pointer rounded-r-full"
                       >
                         <AppIcon name="close" className="w-[13px] h-[13px]" />
                       </button>
@@ -94,7 +94,7 @@ export function ReadinessChecklist({
                       value={item.docType}
                       onChange={(e) => onReassignDocType(item.id, e.target.value as ClassifiedDocType)}
                       title="Re-assign document slot"
-                      className="px-2 py-0.5 rounded-full bg-surface border border-outline hover:border-outline-strong font-label text-[11px] text-on-surface-variant hover:text-on-surface cursor-pointer"
+                      className="min-h-6 px-2 py-0.5 rounded-full bg-surface border border-outline hover:border-outline-strong font-label text-[11px] text-on-surface-variant hover:text-on-surface cursor-pointer"
                     >
                       {CATEGORY_OVERRIDE_OPTIONS.map((opt) => (
                         <option key={opt.key} value={opt.key}>
