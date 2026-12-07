@@ -127,7 +127,7 @@ npm run test:e2e
 | Check / Route | Command / Scope | Measured Result |
 | :--- | :--- | :--- |
 | **Static Quality & Hygiene** | `prettier --check`, `tsc --noEmit`, `eslint` (`complexity <= 15`, `max-lines <= 400`) | `0` formatting issues, `0` TS errors, `0` ESLint errors/warnings (`knip` runs on Linux CI) |
-| **Unit & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `10` test files, `50/50` tests passed — **86.36% Stmts / 70.49% Branches / 89.98% Funcs / 88.99% Lines** |
+| **Unit & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `10` test files, `50/50` tests passed — **86.37% Stmts / 70.52% Branches / 89.98% Funcs / 89.01% Lines** |
 | **Playwright & Axe WCAG 2.2 AA** | `npm run test:e2e` (Chromium production build, all 5 sample lots + splash reduced motion) | `4/4` suites passed (`1.6m`) — `0` `wcag2a`/`wcag2aa`/`wcag21aa`/`wcag22aa` violations |
 | **Lighthouse `/` (Splash)** | Desktop production (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
 | **Lighthouse `/audit`** | Desktop production (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.8s** · CLS **0** |

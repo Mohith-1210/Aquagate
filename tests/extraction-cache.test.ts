@@ -69,6 +69,21 @@ describe("Bounded SHA-256 LRU extraction cache & Tier-1 Promise.allSettled extra
     );
     expect(getCachedExtractionOutcome(evictedKey, a1)).toBeUndefined();
     expect(getCachedExtractionOutcome(kDet, a1)?.extracted.lotId).toBe("LOT-KEEP");
+
+    // Reordered upload submissions must match per-file extracted text by identity, never by upload index
+    const docA = dummyEntry("caa_farm_id", "CAA Farm Registration ID: AP-01");
+    const docB = dummyEntry("harvest_slip", "Planned Harvest Date: 2026-12-01");
+    const keyAB = buildDossierCacheKey([docA, docB], false);
+    const outcomeAB = dummyOutcome("LOT-ORDER", "");
+    outcomeAB.tier1Docs = [
+      { ...docA, extractedText: "TEXT_OF_DOC_A", totalPages: 1, isDigitalText: true },
+      { ...docB, extractedText: "TEXT_OF_DOC_B", totalPages: 2, isDigitalText: true },
+    ];
+    setCachedExtractionOutcome(keyAB, outcomeAB);
+
+    const hitBA = getCachedExtractionOutcome(buildDossierCacheKey([docB, docA], false), [docB, docA]);
+    expect(hitBA?.tier1Docs[0]?.extractedText).toBe("TEXT_OF_DOC_B");
+    expect(hitBA?.tier1Docs[1]?.extractedText).toBe("TEXT_OF_DOC_A");
   });
 
   it("extractAllDocsTier1Concurrent handles valid text and corrupted PDF buffers cleanly without aborting siblings", async () => {

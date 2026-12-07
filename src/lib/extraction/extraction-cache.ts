@@ -10,17 +10,24 @@ import type { ExtractedLotData } from "@/types/audit";
 
 export const MAX_EXTRACTION_CACHE_ENTRIES = 32;
 
+export interface CachedTier1Meta {
+  extractedText: string;
+  totalPages: number;
+  isDigitalText: boolean;
+}
+
 export interface CachedDossierSnapshot {
   extracted: ExtractedLotData;
   analytesMap: Record<CanonicalAnalyteKey, number>;
-  tier1Meta: Array<{
-    extractedText: string;
-    totalPages: number;
-    isDigitalText: boolean;
-  }>;
+  tier1MetaByIdentity: Map<string, CachedTier1Meta>;
 }
 
 const extractionLruCache = new Map<string, CachedDossierSnapshot>();
+
+function buildEntryIdentity(entry: ExtractedDocBufferEntry): string {
+  const bufSha = createHash("sha256").update(entry.buffer).digest("hex");
+  return `${entry.docType}:${entry.file.name}:${entry.buffer.length}:${bufSha}`;
+}
 
 /**
  * Computes a deterministic SHA-256 cache key across uploaded document bytes,
@@ -51,8 +58,12 @@ export function getCachedExtractionOutcome(
   extractionLruCache.delete(cacheKey);
   extractionLruCache.set(cacheKey, hit);
 
-  const tier1Docs: Tier1ExtractedDoc[] = entries.map((entry, idx) => {
-    const meta = hit.tier1Meta.at(idx) ?? { extractedText: "", totalPages: 1, isDigitalText: false };
+  const tier1Docs: Tier1ExtractedDoc[] = entries.map((entry) => {
+    const meta = hit.tier1MetaByIdentity.get(buildEntryIdentity(entry)) ?? {
+      extractedText: "",
+      totalPages: 1,
+      isDigitalText: false,
+    };
     return {
       ...entry,
       extractedText: meta.extractedText,
@@ -79,13 +90,18 @@ export function setCachedExtractionOutcome(cacheKey: string, outcome: ThreeTierE
     }
   }
 
-  extractionLruCache.set(cacheKey, {
-    extracted: structuredClone(outcome.extracted),
-    analytesMap: { ...outcome.analytesMap },
-    tier1Meta: outcome.tier1Docs.map((doc) => ({
+  const tier1MetaByIdentity = new Map<string, CachedTier1Meta>();
+  for (const doc of outcome.tier1Docs) {
+    tier1MetaByIdentity.set(buildEntryIdentity(doc), {
       extractedText: doc.extractedText,
       totalPages: doc.totalPages,
       isDigitalText: doc.isDigitalText,
-    })),
+    });
+  }
+
+  extractionLruCache.set(cacheKey, {
+    extracted: structuredClone(outcome.extracted),
+    analytesMap: { ...outcome.analytesMap },
+    tier1MetaByIdentity,
   });
 }
