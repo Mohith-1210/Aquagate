@@ -5,19 +5,16 @@ import {
   normalizeExtractedText,
   parseLotDossierDeterministic,
 } from "@/lib/extraction/deterministic-parser";
-/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   hasDigitalFieldDateTrace,
   ISSUE_DATE_LABEL_RX,
   PLANNED_HARVEST_DATE_LABEL_RX,
   SAMPLE_DATE_LABEL_RX,
 } from "@/lib/extraction/doc04-trace-verifier";
-/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   runGeminiIsolatedDoc04Ocr,
   runGeminiStructuredAndOcrExtraction,
 } from "@/lib/extraction/gemini-ocr-client";
-/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   buildFinalLabAnalytes,
   hydrateInputsAndClaimsFromServer,
@@ -25,7 +22,6 @@ import {
   reconcileInputUsages,
   reconcileLabAnalytesFromGemini,
 } from "@/lib/extraction/pdf-dossier-reconciler";
-/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   extractDocumentTextTier1,
   type ExtractedDocBufferEntry,
@@ -33,7 +29,6 @@ import {
   type ThreeTierExtractionOutcome,
   type Tier1ExtractedDoc,
 } from "@/lib/extraction/pdf-text-tier1";
-/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import { sanitizePreservingLines } from "@/lib/security/security";
 import type { ExtractedLotData } from "@/types/audit";
 

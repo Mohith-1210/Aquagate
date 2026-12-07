@@ -83,7 +83,7 @@ function writeStructuredLog(
   } else if (level === "warn") {
     console.warn(line);
   } else {
-    console.log(line);
+    console.info(line);
   }
 }
 
