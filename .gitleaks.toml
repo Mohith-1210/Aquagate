@@ -3,6 +3,11 @@ title = "AquaGate Gitleaks Configuration"
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = "Ignore browser localStorage/sessionStorage key identifier literals (non-secret)"
-regexes = ['''aquagate_(?:greeting_idx|docs_guide_dismissed|audit_history)_v1''']
+[allowlist]
+description = "Ignore non-secret browser localStorage/sessionStorage key identifier literals"
+regexTarget = "match"
+regexes = [
+  '''aquagate_greeting_idx_v1''',
+  '''aquagate_docs_guide_dismissed_v1''',
+  '''aquagate_audit_history_v1''',
+]
