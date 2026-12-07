@@ -1,0 +1,8 @@
+title = "AquaGate Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Ignore browser localStorage/sessionStorage key identifier literals (non-secret)"
+regexes = ['''aquagate_(?:greeting_idx|docs_guide_dismissed|audit_history)_v1''']
