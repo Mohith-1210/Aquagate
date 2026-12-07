@@ -22,7 +22,7 @@ function sanitizePdfText(raw: string): string {
   let out = "";
   for (let i = 0; i < normalized.length; i++) {
     const cu = normalized.charCodeAt(i);
-    const ch = normalized[i];
+    const ch = normalized.charAt(i);
     if ((cu <= 0x7e && cu >= 0x20) || (cu >= 0xa0 && cu <= 0xff)) {
       out += ch;
     } else if (ch === "\n" || ch === "\r" || ch === "\t") {
@@ -44,7 +44,7 @@ function sanitizePdfFilename(raw: string): string {
     } else if (cu === 0x22) {
       out += '\\"';
     } else if (cu >= 0x21 && cu <= 0x7e) {
-      out += raw[i];
+      out += raw.charAt(i);
     } else {
       out += `\\u${cu.toString(16).toUpperCase().padStart(4, "0")}`;
     }
@@ -361,13 +361,14 @@ export async function buildAuditPdfDocument(audit: AuditRunResult): Promise<jsPD
     let itemIdx = 0;
     let isFirstSlice = true;
     while (itemIdx < bannerItems.length) {
-      const topPad = isFirstSlice && bannerItems[itemIdx].kind === "header" ? 6.5 : 5.5;
+      const topPad = isFirstSlice && bannerItems.at(itemIdx)?.kind === "header" ? 6.5 : 5.5;
       const bottomPad = 4.0;
       const availHeight = maxBodyBottomY - y - topPad - bottomPad;
       const slice: BannerItem[] = [];
       let usedH = 0;
       while (itemIdx < bannerItems.length) {
-        const nextItem = bannerItems[itemIdx];
+        const nextItem = bannerItems.at(itemIdx);
+        if (!nextItem) break;
         if (nextItem.kind === "spacer" && slice.length === 0) {
           itemIdx++;
           continue;
@@ -729,7 +730,9 @@ export async function buildAuditPdfDocument(audit: AuditRunResult): Promise<jsPD
   let fIdx = 0;
   let isFirstFindingCard = true;
   while (fIdx < findingPieces.length) {
-    const minNeededForCard = 11 + findingPieces[fIdx].h;
+    const firstPiece = findingPieces.at(fIdx);
+    if (!firstPiece) break;
+    const minNeededForCard = 11 + firstPiece.h;
     ensureSpace(minNeededForCard);
 
     doc.setFont("helvetica", "bold");
@@ -748,7 +751,8 @@ export async function buildAuditPdfDocument(audit: AuditRunResult): Promise<jsPD
     const cardItems: RenderedFinding[] = [];
     let usedInner = 0;
     while (fIdx < findingPieces.length) {
-      const next = findingPieces[fIdx];
+      const next = findingPieces.at(fIdx);
+      if (!next) break;
       if (cardItems.length > 0 && usedInner + next.h > availInner) {
         break;
       }

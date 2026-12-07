@@ -305,22 +305,103 @@ Return ONLY valid JSON:
   }
 }
 
-const DIGITAL_DOC04_ANALYTE_RX: Record<CanonicalAnalyteKey, RegExp> = {
-  chloramphenicol: /\bchloramphenicol\b|\bcap\b/i,
-  nitrofurans: /\bnitrofurans?\b|\bnf[-\s]*metabolites?\b|\bfurazolidone\b|\baoz\b[^.\n]{0,20}\bamoz\b/i,
-  aoz: /\baoz\b/i,
-  amoz: /\bamoz\b/i,
-  ahd: /\bahd\b/i,
-  sem: /\bsem\b/i,
-  malachite_green: /malachite\s*green|\blmg\b/i,
-  oxytetracycline: /\boxytetracycline\b|\botc\b/i,
-  enrofloxacin: /\benrofloxacin\b/i,
-  ciprofloxacin: /\bciprofloxacin\b/i,
-  sulfonamides: /\bsulfonamides?\b|\bsulfa/i,
-};
+interface DigitalAnalyteSpec {
+  key: CanonicalAnalyteKey;
+  testRx: RegExp;
+  globalRx: RegExp;
+  isNitro: boolean;
+}
+
+const DIGITAL_DOC04_ANALYTE_SPECS: ReadonlyArray<DigitalAnalyteSpec> = [
+  { key: "chloramphenicol", testRx: /\bchloramphenicol\b|\bcap\b/i, globalRx: /\bchloramphenicol\b|\bcap\b/gi, isNitro: false },
+  {
+    key: "nitrofurans",
+    testRx: /\bnitrofurans?\b|\bnf[-\s]?metabolites?\b|\bfurazolidone\b|\baoz\b[^.\n]{0,20}\bamoz\b/i,
+    globalRx: /\bnitrofurans?\b|\bnf[-\s]?metabolites?\b|\bfurazolidone\b|\baoz\b[^.\n]{0,20}\bamoz\b/gi,
+    isNitro: true,
+  },
+  { key: "aoz", testRx: /\baoz\b/i, globalRx: /\baoz\b/gi, isNitro: true },
+  { key: "amoz", testRx: /\bamoz\b/i, globalRx: /\bamoz\b/gi, isNitro: true },
+  { key: "ahd", testRx: /\bahd\b/i, globalRx: /\bahd\b/gi, isNitro: true },
+  { key: "sem", testRx: /\bsem\b/i, globalRx: /\bsem\b/gi, isNitro: true },
+  { key: "malachite_green", testRx: /malachite\s*green|\blmg\b/i, globalRx: /malachite\s*green|\blmg\b/gi, isNitro: false },
+  { key: "oxytetracycline", testRx: /\boxytetracycline\b|\botc\b/i, globalRx: /\boxytetracycline\b|\botc\b/gi, isNitro: false },
+  { key: "enrofloxacin", testRx: /\benrofloxacin\b/i, globalRx: /\benrofloxacin\b/gi, isNitro: false },
+  { key: "ciprofloxacin", testRx: /\bciprofloxacin\b/i, globalRx: /\bciprofloxacin\b/gi, isNitro: false },
+  { key: "sulfonamides", testRx: /\bsulfonamides?\b|\bsulfa/i, globalRx: /\bsulfonamides?\b|\bsulfa/gi, isNitro: false },
+];
+
+function readAnalyteRecord(map: Record<CanonicalAnalyteKey, number>, key: CanonicalAnalyteKey): number {
+  switch (key) {
+    case "chloramphenicol":
+      return map.chloramphenicol;
+    case "nitrofurans":
+      return map.nitrofurans;
+    case "aoz":
+      return map.aoz;
+    case "amoz":
+      return map.amoz;
+    case "ahd":
+      return map.ahd;
+    case "sem":
+      return map.sem;
+    case "malachite_green":
+      return map.malachite_green;
+    case "oxytetracycline":
+      return map.oxytetracycline;
+    case "enrofloxacin":
+      return map.enrofloxacin;
+    case "ciprofloxacin":
+      return map.ciprofloxacin;
+    case "sulfonamides":
+      return map.sulfonamides;
+  }
+}
+
+function updateMaxAnalyteRecord(
+  map: Record<CanonicalAnalyteKey, number>,
+  key: CanonicalAnalyteKey,
+  val: number
+): void {
+  switch (key) {
+    case "chloramphenicol":
+      map.chloramphenicol = Math.max(map.chloramphenicol, val);
+      break;
+    case "nitrofurans":
+      map.nitrofurans = Math.max(map.nitrofurans, val);
+      break;
+    case "aoz":
+      map.aoz = Math.max(map.aoz, val);
+      break;
+    case "amoz":
+      map.amoz = Math.max(map.amoz, val);
+      break;
+    case "ahd":
+      map.ahd = Math.max(map.ahd, val);
+      break;
+    case "sem":
+      map.sem = Math.max(map.sem, val);
+      break;
+    case "malachite_green":
+      map.malachite_green = Math.max(map.malachite_green, val);
+      break;
+    case "oxytetracycline":
+      map.oxytetracycline = Math.max(map.oxytetracycline, val);
+      break;
+    case "enrofloxacin":
+      map.enrofloxacin = Math.max(map.enrofloxacin, val);
+      break;
+    case "ciprofloxacin":
+      map.ciprofloxacin = Math.max(map.ciprofloxacin, val);
+      break;
+    case "sulfonamides":
+      map.sulfonamides = Math.max(map.sulfonamides, val);
+      break;
+  }
+}
 
 /** Verifies that a model-reported reading on a digital Doc 04 genuinely traces to Doc 04's own extracted text. */
-function hasDoc04DigitalContentTrace(
+export function hasDoc04DigitalContentTrace(
   doc04Flat: string,
   canon: CanonicalAnalyteKey,
   status: string | undefined,
@@ -329,35 +410,41 @@ function hasDoc04DigitalContentTrace(
   detGlobalNdOk: boolean
 ): boolean {
   if (!doc04Flat) return false;
-  const rx = DIGITAL_DOC04_ANALYTE_RX[canon];
-  if (!rx) return false;
-  const hasAnalyteMention = rx.test(doc04Flat);
+  const spec = DIGITAL_DOC04_ANALYTE_SPECS.find((s) => s.key === canon);
+  if (!spec) return false;
+  const hasAnalyteMention = spec.testRx.test(doc04Flat);
   if (!hasAnalyteMention && !detGlobalNdOk) return false;
 
   const isNitroKey = (key: string) =>
     key === "nitrofurans" || key === "aoz" || key === "amoz" || key === "ahd" || key === "sem";
-  const otherAnalyteSources = Object.entries(DIGITAL_DOC04_ANALYTE_RX)
-    .filter(([k]) => k !== canon && !(isNitroKey(canon) && isNitroKey(k)))
-    .map(([, r]) => r.source);
-  const nextOtherAnalyteRx =
-    otherAnalyteSources.length > 0 ? new RegExp(`(?:${otherAnalyteSources.join("|")})`, "i") : null;
-  const analyteMatches = Array.from(doc04Flat.matchAll(new RegExp(rx.source, "gi")));
+  const otherAnalyteSpecs = DIGITAL_DOC04_ANALYTE_SPECS.filter(
+    (s) => s.key !== canon && !(isNitroKey(canon) && s.isNitro)
+  );
+  const findNextOtherIndex = (slice: string): number => {
+    let earliest = -1;
+    for (const other of otherAnalyteSpecs) {
+      const hit = other.testRx.exec(slice);
+      if (hit && typeof hit.index === "number" && hit.index > 3) {
+        if (earliest < 0 || hit.index < earliest) earliest = hit.index;
+      }
+    }
+    return earliest;
+  };
+  const analyteMatches = Array.from(doc04Flat.matchAll(spec.globalRx));
 
   if (status === "nd" || (val === 0 && status !== "numeric")) {
-    if (detAnalytesMap[canon] > 0) return false;
+    if (readAnalyteRecord(detAnalytesMap, canon) > 0) return false;
     if (!hasAnalyteMention) return detGlobalNdOk;
     const ndTokenRx =
-      /\b(?:nd|n\.?\s*d\.?|not\s*detected|absent|nil|negative|below\s*loq|bql|blq)\b|<\s*[0-9]+(?:\.[0-9]+)?|(?<![.\d])0(?:\.0+)?\s*(?:µg|ug|mg|ppb|ppm)?\s*\/\s*kg\b/i;
+      /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|below\s+loq|nd|absent|nil|negative|bql|blq)\b|<\s*(?:\d+\.\d+|\d+)|(?<![.\d])(?:0\.0+|0)\s*(?:µg|ug|mg|ppb|ppm)?\s*\/\s*kg\b/i;
     const measuredConcRx =
-      /(?<![<=\d.])(?:[1-9]\d*(?:\.\d+)?|0\.[1-9]\d*)\s*(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b/gi;
+      /(?<![<=\d.])(?:[1-9]\d*\.\d+|[1-9]\d*|0\.[1-9]\d*)\s*(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b/gi;
     for (const m of analyteMatches) {
       const start = m.index ?? 0;
       let after = doc04Flat.slice(start + m[0].length, start + m[0].length + 75);
-      if (nextOtherAnalyteRx) {
-        const nextOther = after.match(nextOtherAnalyteRx);
-        if (nextOther && typeof nextOther.index === "number" && nextOther.index > 3) {
-          after = after.slice(0, nextOther.index);
-        }
+      const nextOtherIdx = findNextOtherIndex(after);
+      if (nextOtherIdx > 3) {
+        after = after.slice(0, nextOtherIdx);
       }
       const ndAfter = after.match(ndTokenRx);
       if (ndAfter && typeof ndAfter.index === "number") {
@@ -383,22 +470,19 @@ function hasDoc04DigitalContentTrace(
           ? beforeRaw.slice(lastBound.index + lastBound[0].length)
           : beforeRaw;
       const ndBeforeToken = sameRowBefore.match(
-        /\b(?:nd|n\.?\s*d\.?|not\s*detected|absent|nil|negative)\b/i
+        /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i
       );
       if (ndBeforeToken && typeof ndBeforeToken.index === "number") {
-        const allAnalyteRx = new RegExp(
-          `(?:${Object.values(DIGITAL_DOC04_ANALYTE_RX).map((r) => r.source).join("|")})`,
-          "i"
-        );
         const prefixBeforeNd = sameRowBefore.slice(0, ndBeforeToken.index);
         const betweenNdAndAnalyte = sameRowBefore.slice(
           ndBeforeToken.index + ndBeforeToken[0].length
         );
-        const validConnector =
-          /^[:\s(\/,&-]*$/.test(betweenNdAndAnalyte) ||
-          (isNitroKey(canon) &&
-            /^(?:[:\s(\/,&-]|nitrofurans?|aoz|amoz|ahd|sem)+$/i.test(betweenNdAndAnalyte));
-        if (!allAnalyteRx.test(prefixBeforeNd) && validConnector) {
+        const strippedNitro = isNitroKey(canon)
+          ? betweenNdAndAnalyte.replace(/\b(?:nitrofurans?|aoz|amoz|ahd|sem)\b/gi, "")
+          : betweenNdAndAnalyte;
+        const validConnector = /^[:\s(\/,&-]*$/.test(strippedNitro);
+        const anyAnalyteBefore = DIGITAL_DOC04_ANALYTE_SPECS.some((s) => s.testRx.test(prefixBeforeNd));
+        if (!anyAnalyteBefore && validConnector) {
           return true;
         }
       }
@@ -409,7 +493,7 @@ function hasDoc04DigitalContentTrace(
   if (!hasAnalyteMention) return false;
   // Parse each printed concentration with unit normalization (no rounding, excluding MRL/RPA/LOD/LOQ limits)
   const measuredUnitRx =
-    /(?<![<≤.\d])([0-9]+(?:\.[0-9]+)?)\s*(?:(µg|ug|mcg)\s*\/\s*kg\b|(ppb)\b|(mg)\s*\/\s*kg\b|(ppm)\b)/gi;
+    /(?<![<≤.\d])(\d+\.\d+|\d+)\s*(?:(µg|ug|mcg)\s*\/\s*kg\b|(ppb)\b|(mg)\s*\/\s*kg\b|(ppm)\b)/gi;
 
   const isLimitOrNdMatch = (rowText: string, idx: number, matchLen: number): boolean => {
     const leftCtx = rowText.slice(Math.max(0, idx - 32), idx);
@@ -422,7 +506,7 @@ function hasDoc04DigitalContentTrace(
     ) {
       return true;
     }
-    if (/\b(?:nd|n\.?\s*d\.?|not\s*detected|absent|nil|negative)\b/i.test(leftCtx)) {
+    if (/\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(leftCtx)) {
       return true;
     }
     if (
@@ -436,21 +520,15 @@ function hasDoc04DigitalContentTrace(
   };
 
   const tolerance = Math.max(1e-6, val * 1e-4);
-  const allAnalyteSourceList = Object.entries(DIGITAL_DOC04_ANALYTE_RX).map(([k, r]) => ({
-    k,
-    rx: new RegExp(r.source, "gi"),
-  }));
   const rowBoundaryRx = /(?:[;|)\r\n]|\b(?:non-compliant|compliant|pass|fail)\b)/gi;
 
   for (const m of analyteMatches) {
     const start = m.index ?? 0;
     const winStart = Math.max(0, start - 20);
     let after = doc04Flat.slice(start + m[0].length, start + m[0].length + 75);
-    if (nextOtherAnalyteRx) {
-      const nextOther = after.match(nextOtherAnalyteRx);
-      if (nextOther && typeof nextOther.index === "number" && nextOther.index > 3) {
-        after = after.slice(0, nextOther.index);
-      }
+    const nextOtherIdx = findNextOtherIndex(after);
+    if (nextOtherIdx > 3) {
+      after = after.slice(0, nextOtherIdx);
     }
     const before = doc04Flat.slice(winStart, start);
     const localRow = `${before} ${after}`;
@@ -466,9 +544,7 @@ function hasDoc04DigitalContentTrace(
           bounds.length > 0 && typeof bounds.at(-1)?.index === "number"
             ? precedeCtx.slice((bounds.at(-1)!.index as number) + bounds.at(-1)![0].length)
             : precedeCtx;
-        const ownedByOtherBefore = allAnalyteSourceList.some(
-          ({ k, rx: arx }) => k !== canon && !(isNitroKey(canon) && isNitroKey(k)) && arx.test(afterBound)
-        );
+        const ownedByOtherBefore = otherAnalyteSpecs.some((s) => s.testRx.test(afterBound));
         if (ownedByOtherBefore) continue;
       }
       const numVal = Number(hit[1]);
@@ -484,9 +560,9 @@ function hasDoc04DigitalContentTrace(
 }
 
 const ISSUE_DATE_LABEL_RX =
-  /\b(?:certificate\s*issue\s*date|issue\s*date|date\s*of\s*issue|issued\s*(?:on|date)?|report\s*date|e-?pht\s*date|certified\s*(?:on|date))\b/gi;
+  /\b(?:certificate\s+issue\s+date|issue\s+date|date\s+of\s+issue|issued\s+on|issued\s+date|issued|report\s+date|e-?pht\s+date|certified\s+on|certified\s+date)\b/gi;
 const SAMPLE_DATE_LABEL_RX =
-  /\b(?:sample\s*(?:collection\s*date|collected\s*(?:date|on)|date)|sampled?\s*(?:date|on)|sampling\s*date|collection\s*date|date\s*of\s*sampling)\b/gi;
+  /\b(?:sample\s+collection\s+date|sample\s+collected\s+date|sample\s+collected\s+on|sample\s+date|sampled\s+date|sampled\s+on|sampling\s+date|collection\s+date|date\s+of\s+sampling)\b/gi;
 const PLANNED_HARVEST_DATE_LABEL_RX =
   /\b(?:planned|scheduled|target|expected)\s*(?:harvest|pond\s*harvest)\s*date\b|(?<!\b(?:actual|prior|last|previous|historical)\s+)harvest\s*date\b/gi;
 
@@ -508,12 +584,8 @@ function hasDigitalFieldDateTrace(
 ): boolean {
   if (!flatText || !isoDate) return false;
   const stopBoundaryRx =
-    /\b(?:sample(?:\s*collection|\s*collected|\s*date|d)?|sampling|collection|certificate\s*(?:no|id|issue)|issue(?:d)?(?:\s*date|\s*on)?|date\s*of\s*(?:issue|sampling)|report\s*(?:date|no)|harvest|planned|actual|lot|pond|farm|species|quantity|biomass|weight|net|gross|testing\s*lab|laboratory|analyte|parameter|method|limit|mrl|status)\b|[|;\r\n]/i;
-  const allLabels = new RegExp(
-    labelRx.source,
-    labelRx.flags.includes("g") ? labelRx.flags : `${labelRx.flags}g`
-  );
-  for (const lbl of flatText.matchAll(allLabels)) {
+    /\b(?:sample collection|sample collected|sample date|sampled|sampling|collection|certificate no|certificate id|certificate issue|issued date|issued on|issue date|issued|certified date|certified on|certified|date of issue|date of sampling|report date|report no|harvest|planned|actual|lot|pond|farm|species|quantity|biomass|weight|net|gross|testing lab|laboratory|analyte|parameter|method|limit|mrl|status)\b|[|;\r\n]/i;
+  for (const lbl of flatText.matchAll(labelRx)) {
     const start = (lbl.index ?? 0) + lbl[0].length;
     let slice = flatText.slice(start, start + 55);
     const stopHit = slice.match(stopBoundaryRx);
@@ -765,7 +837,7 @@ export async function extractStructuredDossier3Tier(
       }
 
       if (hasFiniteVal) {
-        mergedAnalytesMap[canon] = Math.max(mergedAnalytesMap[canon], val);
+        updateMaxAnalyteRecord(mergedAnalytesMap, canon, val);
       }
 
       if (item.explicitlyPrinted === true && (hasFiniteVal || rawStatus === "nd")) {
@@ -991,7 +1063,7 @@ export async function extractStructuredDossier3Tier(
   }
 
   // Reconcile documentClaims strictly within uploaded document types/slots (no synthetic phantom docs)
-  const claimsList: DocumentClaimRecord[] = det.extracted.documentClaims.map((c) => ({ ...c }));
+  let claimsList: DocumentClaimRecord[] = det.extracted.documentClaims.map((c) => ({ ...c }));
   const uploadedDocTypes = new Set<MandatoryDocKey>(tier1Docs.map((d) => d.docType));
   if (gemini && Array.isArray(gemini.documentClaims)) {
     const mergedClaimIndices = new Set<number>();
@@ -1011,7 +1083,7 @@ export async function extractStructuredDossier3Tier(
       const docIdMatch = docIdRaw.match(/^doc-(\d+)$/);
       if (docIdMatch) {
         const idx = Number(docIdMatch[1]) - 1;
-        if (idx >= 0 && idx < claimsList.length && claimsList[idx].docType === gc.docType) {
+        if (idx >= 0 && idx < claimsList.length && claimsList.at(idx)?.docType === gc.docType) {
           targetIdx = idx;
         }
       }
@@ -1050,24 +1122,29 @@ export async function extractStructuredDossier3Tier(
           : undefined;
       if (targetIdx >= 0) {
         mergedClaimIndices.add(targetIdx);
-        const existing = claimsList[targetIdx];
+        const existing = claimsList.at(targetIdx);
+        if (!existing) continue;
         const useDetFarm = existing.farmIdFromText === true && Boolean(existing.farmId?.trim());
         const useDetPond = existing.pondFromText === true && Boolean(existing.pondNumber?.trim());
         const useDetLot = existing.lotFromText === true && Boolean(existing.lotId?.trim());
         const useDetSpecies = existing.speciesFromText === true && Boolean(existing.species?.trim());
-        claimsList[targetIdx] = {
-          docType: existing.docType,
-          fileName: existing.fileName || rawName || `${gc.docType}.pdf`,
-          farmId: useDetFarm ? existing.farmId : gFarm || existing.farmId,
-          farmIdFromText: useDetFarm ? true : Boolean(gFarm),
-          pondNumber: useDetPond ? existing.pondNumber : gPond || existing.pondNumber,
-          pondFromText: useDetPond ? true : Boolean(gPond),
-          lotId: useDetLot ? existing.lotId : gLot || existing.lotId,
-          lotFromText: useDetLot ? true : Boolean(gLot),
-          species: useDetSpecies ? existing.species : gSpecies || existing.species,
-          speciesFromText: useDetSpecies ? true : Boolean(gSpecies),
-          documentDate: existing.documentDate || normalizeDateToIso(gc.documentDate),
-        };
+        claimsList = claimsList.map((c, cIdx) =>
+          cIdx === targetIdx
+            ? {
+                docType: existing.docType,
+                fileName: existing.fileName || rawName || `${gc.docType}.pdf`,
+                farmId: useDetFarm ? existing.farmId : gFarm || existing.farmId,
+                farmIdFromText: useDetFarm ? true : Boolean(gFarm),
+                pondNumber: useDetPond ? existing.pondNumber : gPond || existing.pondNumber,
+                pondFromText: useDetPond ? true : Boolean(gPond),
+                lotId: useDetLot ? existing.lotId : gLot || existing.lotId,
+                lotFromText: useDetLot ? true : Boolean(gLot),
+                species: useDetSpecies ? existing.species : gSpecies || existing.species,
+                speciesFromText: useDetSpecies ? true : Boolean(gSpecies),
+                documentDate: existing.documentDate || normalizeDateToIso(gc.documentDate),
+              }
+            : c
+        );
       }
     }
   }

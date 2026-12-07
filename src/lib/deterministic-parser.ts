@@ -179,61 +179,75 @@ const ANALYTE_SPECS: Array<{
   {
     key: "chloramphenicol",
     label: "Chloramphenicol",
-    pattern: /\bchloramphenicol\b(?:\s*\(cap\))?/i,
+    pattern: /\bchloramphenicol\b/gi,
   },
   {
     key: "aoz",
     label: "Nitrofuran Metabolite (AOZ)",
-    pattern: /\b(?:nitrofuran\s*metabolite\s*[—–\-:]?\s*aoz|aoz|3-amino-2-oxazolidinone)\b/i,
+    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*aoz|aoz|3-amino-2-oxazolidinone)\b/gi,
   },
   {
     key: "amoz",
     label: "Nitrofuran Metabolite (AMOZ)",
-    pattern: /\b(?:nitrofuran\s*metabolite\s*[—–\-:]?\s*amoz|amoz)\b/i,
+    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*amoz|amoz)\b/gi,
   },
   {
     key: "ahd",
     label: "Nitrofuran Metabolite (AHD)",
-    pattern: /\b(?:nitrofuran\s*metabolite\s*[—–\-:]?\s*ahd|ahd)\b/i,
+    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*ahd|ahd)\b/gi,
   },
   {
     key: "sem",
     label: "Nitrofuran Metabolite (SEM)",
-    pattern: /\b(?:nitrofuran\s*metabolite\s*[—–\-:]?\s*sem|sem)\b/i,
+    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*sem|sem)\b/gi,
   },
   {
     key: "nitrofurans",
     label: "Nitrofurans",
     pattern:
-      /(?:\bnitrofurans?(?:\s*metabolites?)?\b(?:\s*\([^)\n]{1,36}\))?|\b(?:furazolidone|furaltadone|nitrofurantoin|nitrofurazone)\b)/i,
+      /\b(?:nitrofurans?\s+metabolites?|nitrofurans?|furazolidone|furaltadone|nitrofurantoin|nitrofurazone)\b/gi,
   },
   {
     key: "malachite_green",
     label: "Malachite Green / LMG",
-    pattern: /\b(?:leuco\s*malachite\s*green|malachite\s*green(?:\s*\/\s*lmg)?|lmg)\b/i,
+    pattern: /\b(?:leuco\s*malachite\s*green|malachite\s*green\s*\/\s*lmg|malachite\s*green|lmg)\b/gi,
   },
   {
     key: "oxytetracycline",
     label: "Oxytetracycline",
-    pattern: /\boxytetracycline\b(?:\s*\(otc\))?/i,
+    pattern: /\boxytetracycline\b/gi,
   },
-  { key: "enrofloxacin", label: "Enrofloxacin", pattern: /\benrofloxacin\b/i },
-  { key: "ciprofloxacin", label: "Ciprofloxacin", pattern: /\bciprofloxacin\b/i },
+  { key: "enrofloxacin", label: "Enrofloxacin", pattern: /\benrofloxacin\b/gi },
+  { key: "ciprofloxacin", label: "Ciprofloxacin", pattern: /\bciprofloxacin\b/gi },
   {
     key: "sulfonamides",
     label: "Sulfonamides",
-    pattern: /\bsulf(?:adimethoxine|amethoxazole|adiazine|onamides?)\b/i,
+    pattern: /\bsulf(?:adimethoxine|amethoxazole|adiazine|onamides?)\b/gi,
   },
 ];
 
 const UNIT_REGEX_SRC = "(?:(?:µ|μ|u)?g\\s*\\/\\s*kg|ppb|mg\\s*\\/\\s*kg|ppm|ng\\s*\\/\\s*kg|ppt)";
 
+const LEADING_DELIMITER_RX = /^[\s:—–\-|\/.,]{1,16}/;
+const METHOD_WORD_TOKEN_RX =
+  /^(?:\((?:CAP|OTC|LMG|NF|ELISA|HPLC\s*-\s*FLD|HPLC|LC[\s\-]*MS\/MS|LC[\s\-]*MS|GC[\s\-]*MS\/MS|GC[\s\-]*MS|UPLC[\s\-]*MS\/MS|AOZ\s*[\/,&]\s*AMOZ\s*[\/,&]\s*AHD\s*[\/,&]\s*SEM|AOZ|AMOZ|AHD|SEM|3-amino-2-oxazolidinone|Leuco\s+Malachite\s+Green)\)|LC[\s\-]*MS\/MS|LC[\s\-]*MS|GC[\s\-]*MS\/MS|GC[\s\-]*MS|ELISA|HPLC[\s\-]*FLD|HPLC|UPLC[\s\-]*MS\/MS|Detected|Positive|Measured|Result|Value|Concentration|Conc)/i;
+
 /**
  * Strips optional test-method column tokens (LC-MS/MS, ELISA, HPLC, punctuation)
- * within up to 40 chars after an analyte header before the measured result cell.
+ * within up to 4 bounded passes in linear O(n) time without nested regex quantifiers.
  */
-const CROSS_COLUMN_METHOD_PREFIX_RX =
-  /^[\s:—–\-|\/().,]{0,16}(?:(?:\([A-Z0-9/+\-\s]{1,16}\)|LC[\s\-]*MS(?:\/MS)?|GC[\s\-]*MS(?:\/MS)?|ELISA|HPLC(?:[\s\-]*FLD)?|UPLC[\s\-]*MS\/MS|Detected|Positive|Measured|Result|Value|Conc(?:entration)?)[\s:—–\-|\/().,]{0,12}){0,4}/i;
+function stripCrossColumnMethodPrefix(raw: string): string {
+  let out = raw;
+  for (let pass = 0; pass < 4; pass++) {
+    const before = out;
+    out = out.replace(LEADING_DELIMITER_RX, "");
+    const afterMethod = out.replace(METHOD_WORD_TOKEN_RX, "");
+    out = afterMethod !== out ? afterMethod : out.replace(/^[()]{1,4}/, "");
+    out = out.replace(LEADING_DELIMITER_RX, "");
+    if (out === before) break;
+  }
+  return out.trim();
+}
 
 const ND_RESULT_RX = new RegExp(
   `^(?:Not\\s+Detected\\b|ND\\b|Absent\\b|Nil\\b|Negative\\b|BQL\\b|BLQ\\b|<\\s*(?:LOD|LOQ|\\d+(?:\\.\\d+)?(?:\\s*${UNIT_REGEX_SRC})?))`,
@@ -248,45 +262,76 @@ const NUMERIC_RESULT_RX = new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*(${UNIT_REGEX_SRC})
  * Never fabricates `0.00` when no explicit reading exists.
  */
 export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
-  const analytes: Record<CanonicalAnalyteKey, number> = {
-    chloramphenicol: 0,
-    nitrofurans: 0,
-    aoz: 0,
-    amoz: 0,
-    ahd: 0,
-    sem: 0,
-    malachite_green: 0,
-    oxytetracycline: 0,
-    enrofloxacin: 0,
-    ciprofloxacin: 0,
-    sulfonamides: 0,
-  };
-  const details: Record<CanonicalAnalyteKey, AnalyteParseDetail> = {
-    chloramphenicol: { value: 0, detected: false, raw: "MISSING" },
-    nitrofurans: { value: 0, detected: false, raw: "MISSING" },
-    aoz: { value: 0, detected: false, raw: "MISSING" },
-    amoz: { value: 0, detected: false, raw: "MISSING" },
-    ahd: { value: 0, detected: false, raw: "MISSING" },
-    sem: { value: 0, detected: false, raw: "MISSING" },
-    malachite_green: { value: 0, detected: false, raw: "MISSING" },
-    oxytetracycline: { value: 0, detected: false, raw: "MISSING" },
-    enrofloxacin: { value: 0, detected: false, raw: "MISSING" },
-    ciprofloxacin: { value: 0, detected: false, raw: "MISSING" },
-    sulfonamides: { value: 0, detected: false, raw: "MISSING" },
-  };
+  const analyteValMap = new Map<CanonicalAnalyteKey, number>([
+    ["chloramphenicol", 0],
+    ["nitrofurans", 0],
+    ["aoz", 0],
+    ["amoz", 0],
+    ["ahd", 0],
+    ["sem", 0],
+    ["malachite_green", 0],
+    ["oxytetracycline", 0],
+    ["enrofloxacin", 0],
+    ["ciprofloxacin", 0],
+    ["sulfonamides", 0],
+  ]);
+  const analyteDetailMap = new Map<CanonicalAnalyteKey, AnalyteParseDetail>([
+    ["chloramphenicol", { value: 0, detected: false, raw: "MISSING" }],
+    ["nitrofurans", { value: 0, detected: false, raw: "MISSING" }],
+    ["aoz", { value: 0, detected: false, raw: "MISSING" }],
+    ["amoz", { value: 0, detected: false, raw: "MISSING" }],
+    ["ahd", { value: 0, detected: false, raw: "MISSING" }],
+    ["sem", { value: 0, detected: false, raw: "MISSING" }],
+    ["malachite_green", { value: 0, detected: false, raw: "MISSING" }],
+    ["oxytetracycline", { value: 0, detected: false, raw: "MISSING" }],
+    ["enrofloxacin", { value: 0, detected: false, raw: "MISSING" }],
+    ["ciprofloxacin", { value: 0, detected: false, raw: "MISSING" }],
+    ["sulfonamides", { value: 0, detected: false, raw: "MISSING" }],
+  ]);
+  const toRecordBundle = () => ({
+    analytes: {
+      chloramphenicol: analyteValMap.get("chloramphenicol") ?? 0,
+      nitrofurans: analyteValMap.get("nitrofurans") ?? 0,
+      aoz: analyteValMap.get("aoz") ?? 0,
+      amoz: analyteValMap.get("amoz") ?? 0,
+      ahd: analyteValMap.get("ahd") ?? 0,
+      sem: analyteValMap.get("sem") ?? 0,
+      malachite_green: analyteValMap.get("malachite_green") ?? 0,
+      oxytetracycline: analyteValMap.get("oxytetracycline") ?? 0,
+      enrofloxacin: analyteValMap.get("enrofloxacin") ?? 0,
+      ciprofloxacin: analyteValMap.get("ciprofloxacin") ?? 0,
+      sulfonamides: analyteValMap.get("sulfonamides") ?? 0,
+    },
+    details: {
+      chloramphenicol: analyteDetailMap.get("chloramphenicol")!,
+      nitrofurans: analyteDetailMap.get("nitrofurans")!,
+      aoz: analyteDetailMap.get("aoz")!,
+      amoz: analyteDetailMap.get("amoz")!,
+      ahd: analyteDetailMap.get("ahd")!,
+      sem: analyteDetailMap.get("sem")!,
+      malachite_green: analyteDetailMap.get("malachite_green")!,
+      oxytetracycline: analyteDetailMap.get("oxytetracycline")!,
+      enrofloxacin: analyteDetailMap.get("enrofloxacin")!,
+      ciprofloxacin: analyteDetailMap.get("ciprofloxacin")!,
+      sulfonamides: analyteDetailMap.get("sulfonamides")!,
+    },
+  });
   const explicitlyPrintedKeys = new Set<CanonicalAnalyteKey>();
   const normalizationNotes: string[] = [];
 
   if (!rawText || rawText.trim().length === 0) {
-    return { analytes, details, explicitlyPrintedKeys, foundAnyExplicitReading: false, normalizationNotes };
+    return {
+      ...toRecordBundle(),
+      explicitlyPrintedKeys,
+      foundAnyExplicitReading: false,
+      normalizationNotes,
+    };
   }
 
   const { flatText } = normalizeExtractedText(rawText);
 
   for (const spec of ANALYTE_SPECS) {
-    const globalPat = new RegExp(spec.pattern.source, "gi");
-
-    for (const match of flatText.matchAll(globalPat)) {
+    for (const match of flatText.matchAll(spec.pattern)) {
       if (match.index === undefined) continue;
       const tailStart = match.index + match[0].length;
       const tailSlice = flatText.slice(tailStart, tailStart + 110);
@@ -298,7 +343,7 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
           ? tailSlice.slice(0, limitCut.index)
           : tailSlice;
 
-      const methodTrimmed = resultWindow.replace(CROSS_COLUMN_METHOD_PREFIX_RX, "").trim();
+      const methodTrimmed = stripCrossColumnMethodPrefix(resultWindow);
       const consumedPrefixLen = resultWindow.length - methodTrimmed.length;
       if (consumedPrefixLen > 52) continue;
 
@@ -306,16 +351,18 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
       const ndMatch = methodTrimmed.match(ND_RESULT_RX);
       if (ndMatch) {
         explicitlyPrintedKeys.add(spec.key);
-        if (!details[spec.key].detected && details[spec.key].raw === "MISSING") {
-          details[spec.key] = { value: 0, detected: false, raw: ndMatch[0].trim() };
+        const curDetail = analyteDetailMap.get(spec.key);
+        if (curDetail && !curDetail.detected && curDetail.raw === "MISSING") {
+          analyteDetailMap.set(spec.key, { value: 0, detected: false, raw: ndMatch[0].trim() });
         }
         // If combined row like "Nitrofuran Metabolites (AOZ / AMOZ / AHD / SEM)" reports ND, populate listed metabolites
         if (spec.key === "nitrofurans") {
-          const matchedHeader = match[0].toLowerCase();
+          const immediateParen = /^\s*\(([^)\n]{1,36})\)/.exec(resultWindow);
+          const matchedHeader = `${match[0]} ${immediateParen?.[1] ?? ""}`.toLowerCase();
           for (const subKey of ["aoz", "amoz", "ahd", "sem"] as const) {
-            if (matchedHeader.includes(subKey) && !details[subKey].detected) {
+            if (matchedHeader.includes(subKey) && !analyteDetailMap.get(subKey)?.detected) {
               explicitlyPrintedKeys.add(subKey);
-              details[subKey] = { value: 0, detected: false, raw: ndMatch[0].trim() };
+              analyteDetailMap.set(subKey, { value: 0, detected: false, raw: ndMatch[0].trim() });
             }
           }
         }
@@ -328,13 +375,13 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
         const rawVal = Number(numMatch[1]);
         if (Number.isFinite(rawVal)) {
           const { valueUgKg, convertedNote } = convertToUgKg(rawVal, numMatch[2]);
-          if (valueUgKg >= analytes[spec.key]) {
-            analytes[spec.key] = valueUgKg;
-            details[spec.key] = {
+          if (valueUgKg >= (analyteValMap.get(spec.key) ?? 0)) {
+            analyteValMap.set(spec.key, valueUgKg);
+            analyteDetailMap.set(spec.key, {
               value: valueUgKg,
               detected: valueUgKg > 0,
               raw: numMatch[0].trim(),
-            };
+            });
           }
           explicitlyPrintedKeys.add(spec.key);
           if (convertedNote) {
@@ -377,9 +424,9 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
                         : null;
     if (canonKey) {
       const { valueUgKg } = convertToUgKg(rawNum, rm[3]);
-      if (valueUgKg >= analytes[canonKey]) {
-        analytes[canonKey] = valueUgKg;
-        details[canonKey] = { value: valueUgKg, detected: valueUgKg > 0, raw: rm[0] };
+      if (valueUgKg >= (analyteValMap.get(canonKey) ?? 0)) {
+        analyteValMap.set(canonKey, valueUgKg);
+        analyteDetailMap.set(canonKey, { value: valueUgKg, detected: valueUgKg > 0, raw: rm[0] });
       }
       explicitlyPrintedKeys.add(canonKey);
     }
@@ -387,23 +434,27 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
 
   // Propagate individual Nitrofuran metabolites onto aggregate nitrofurans key
   const maxNitroMetabolite = Math.max(
-    analytes.nitrofurans,
-    analytes.aoz,
-    analytes.amoz,
-    analytes.ahd,
-    analytes.sem
+    analyteValMap.get("nitrofurans") ?? 0,
+    analyteValMap.get("aoz") ?? 0,
+    analyteValMap.get("amoz") ?? 0,
+    analyteValMap.get("ahd") ?? 0,
+    analyteValMap.get("sem") ?? 0
   );
-  if (maxNitroMetabolite > analytes.nitrofurans) {
-    analytes.nitrofurans = maxNitroMetabolite;
-    details.nitrofurans = {
+  if (maxNitroMetabolite > (analyteValMap.get("nitrofurans") ?? 0)) {
+    analyteValMap.set("nitrofurans", maxNitroMetabolite);
+    analyteDetailMap.set("nitrofurans", {
       value: maxNitroMetabolite,
       detected: maxNitroMetabolite > 0,
       raw: `${maxNitroMetabolite} µg/kg`,
-    };
+    });
   }
   if (explicitlyPrintedKeys.has("nitrofurans")) {
-    if (details.nitrofurans.raw === "MISSING") {
-      details.nitrofurans = { value: maxNitroMetabolite, detected: maxNitroMetabolite > 0, raw: "ND" };
+    if (analyteDetailMap.get("nitrofurans")?.raw === "MISSING") {
+      analyteDetailMap.set("nitrofurans", {
+        value: maxNitroMetabolite,
+        detected: maxNitroMetabolite > 0,
+        raw: "ND",
+      });
     }
   }
 
@@ -416,14 +467,13 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
     if (globalNdSummary) {
       for (const k of ["chloramphenicol", "nitrofurans", "aoz", "amoz", "ahd", "sem", "malachite_green"] as const) {
         explicitlyPrintedKeys.add(k);
-        details[k] = { value: 0, detected: false, raw: "ND" };
+        analyteDetailMap.set(k, { value: 0, detected: false, raw: "ND" });
       }
     }
   }
 
   return {
-    analytes,
-    details,
+    ...toRecordBundle(),
     explicitlyPrintedKeys,
     foundAnyExplicitReading: explicitlyPrintedKeys.size > 0,
     normalizationNotes,
@@ -494,29 +544,30 @@ export function parseInputLogEntries(
   const claimedContinuationLines = new Set<number>();
   const dateRegex =
     /(?<!\d)(\d{1,2}[\s,-]+[A-Za-z]{3,9}[\s,-]+20\d{2}|20\d{2}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]20\d{2})(?!\d)/i;
-  const daysAgoRegex = /(\d{1,3})\s*days?\s*(?:ago|prior(?:\s*to\s*harvest)?|before\s*harvest)/i;
+  const daysAgoRegex = /(\d{1,3})\s+days?\s+(?:ago|prior to harvest|prior|before harvest)|(\d{1,3})days?\s+(?:ago|before harvest)/i;
   const wdRegex =
-    /(?:with\s*drawal(?:\s*period)?[:=\s-]*(\d{1,3})\s*days?|(\d{1,3})[\s-]*day\s*withdrawal|\b(\d{1,3})\s*d\s*WD\b)/i;
-  const dosageRegex = /\b([0-9]+(?:\.[0-9]+)?\s*(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g))\b/i;
+    /(?:with ?drawal period|with ?drawal)[:=\s-]{0,8}(\d{1,3})\s*days?\b|(\d{1,3})[\s-]+day\s+withdrawal\b|\b(\d{1,3})\s*d[\s-]+WD\b/i;
+  const dosageRegex = /\b((?:\d+\.\d+|\d+)\s+(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g)|(?:\d+\.\d+|\d+)(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g))\b/i;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+    const line = (lines.at(i) ?? "").trim();
     if (!line) continue;
 
-    // Ignore explicit negative attestations ("Prohibited antibiotics: Nil", "No Chloramphenicol used")
+    const lineHasTrackedDrug = (candidate: string) =>
+      TRACKED_INPUT_SUBSTANCES.some((d) => d.pattern.test(candidate));
+
+    // Ignore explicit negative attestations or standalone feed-only rows ("Prohibited antibiotics: Nil", "Standard feed only")
     if (
       /^\s*(?:no|zero|nil|free\s+of|without|not\s+used|prohibited\s+antibiotics[:\s]*(?:nil|none|not))\b/i.test(
         line
       ) ||
-      /\b(?:not\s+used|none\s+used|0\s+antimicrobials|probiotics?\s*&?\s*(?:standard\s*)?feed\s*only)\b/i.test(
-        line
-      )
+      (!lineHasTrackedDrug(line) &&
+        /\b(?:not used|none used|0 antimicrobials|probiotics & standard feed only|probiotics & feed only|probiotic feed only|standard feed only)\b/i.test(
+          line
+        ))
     ) {
       continue;
     }
-
-    const lineHasTrackedDrug = (candidate: string) =>
-      TRACKED_INPUT_SUBSTANCES.some((d) => d.pattern.test(candidate));
     const isSectionBreak = (candidate: string) =>
       /^(?:[-=_*]{3,}|SECTION\b|PART\b|NOTE:|SUMMARY\b|SIGNATURE|AUTHORIZED|CERTIFIED)/i.test(
         candidate.trim()
@@ -526,17 +577,18 @@ export function parseInputLogEntries(
     const lineWantsDate = !hasLineDateEvidence(line);
     const lineWantsWd = !wdRegex.test(line);
     const canClaimAdj = (adjIdx: number, dir: -1 | 1): string => {
-      if (adjIdx < 0 || adjIdx >= lines.length) return "";
-      if (claimedContinuationLines.has(adjIdx) || lineHasTrackedDrug(lines[adjIdx])) return "";
-      const adjHasDate = hasLineDateEvidence(lines[adjIdx]);
-      const adjHasWd = wdRegex.test(lines[adjIdx]);
-      const adjHasDosage = dosageRegex.test(lines[adjIdx]);
+      const adjLine = lines.at(adjIdx);
+      if (adjIdx < 0 || !adjLine) return "";
+      if (claimedContinuationLines.has(adjIdx) || lineHasTrackedDrug(adjLine)) return "";
+      const adjHasDate = hasLineDateEvidence(adjLine);
+      const adjHasWd = wdRegex.test(adjLine);
+      const adjHasDosage = dosageRegex.test(adjLine);
       const ownerNeedsAdj = (adjHasDate && lineWantsDate) || (adjHasWd && lineWantsWd) || adjHasDosage;
       if (!ownerNeedsAdj) return "";
       for (let oppOffset = 1; oppOffset <= 3; oppOffset++) {
         const oppositeNeighbor = adjIdx + dir * oppOffset;
-        if (oppositeNeighbor < 0 || oppositeNeighbor >= lines.length) break;
-        const oppLine = lines[oppositeNeighbor];
+        const oppLine = oppositeNeighbor >= 0 ? lines.at(oppositeNeighbor) : undefined;
+        if (oppLine === undefined) break;
         if (!oppLine.trim()) continue;
         if (lineHasTrackedDrug(oppLine)) {
           const oppNeedsDate = adjHasDate && !hasLineDateEvidence(oppLine);
@@ -553,15 +605,15 @@ export function parseInputLogEntries(
         if (!oppIsMetaLine) break;
       }
       claimedContinuationLines.add(adjIdx);
-      return lines[adjIdx];
+      return adjLine;
     };
 
     const claimDirAdj = (dir: -1 | 1, maxClaims: number): string[] => {
       const claimed: string[] = [];
       for (let offset = 1; offset <= 3; offset++) {
         const idx = i + dir * offset;
-        if (idx < 0 || idx >= lines.length) break;
-        const raw = lines[idx];
+        const raw = idx >= 0 ? lines.at(idx) : undefined;
+        if (raw === undefined) break;
         if (!raw.trim()) continue;
         if (lineHasTrackedDrug(raw) || isSectionBreak(raw)) break;
         const claimedText = canClaimAdj(idx, dir);
@@ -582,12 +634,10 @@ export function parseInputLogEntries(
       .trim();
 
     for (const drug of TRACKED_INPUT_SUBSTANCES) {
-      if (!drug.pattern.test(line)) continue;
-      if (
-        new RegExp(`(?:${drug.pattern.source})[^\\n]{0,28}\\b(?:nil|none|not\\s+used|zero|no)\\b`, "i").test(
-          line
-        )
-      ) {
+      const drugHit = drug.pattern.exec(line);
+      if (!drugHit) continue;
+      const tail28 = line.slice(drugHit.index + drugHit[0].length, drugHit.index + drugHit[0].length + 40);
+      if (/^[^\n]{0,28}\b(?:nil|none|not\s+used|zero|no)\b/i.test(tail28)) {
         continue;
       }
 
@@ -597,23 +647,24 @@ export function parseInputLogEntries(
       const rowHasOwnDate = Boolean(rowExplicitDate || rowDaysAgo);
       const explicitDate = rowExplicitDate ?? (!rowHasOwnDate ? adjText.match(dateRegex) : null) ?? null;
       const daysAgoMatch = rowDaysAgo ?? (!rowHasOwnDate ? adjText.match(daysAgoRegex) : null);
+      const daysAgoNumStr = daysAgoMatch?.[1] ?? daysAgoMatch?.[2];
       const wdMatch = line.match(wdRegex) ?? adjText.match(wdRegex);
       const dosageMatch = line.match(dosageRegex) ?? adjText.match(dosageRegex);
 
       const refDate = harvestDateIso ?? new Date().toISOString().slice(0, 10);
       const parsedExplicitIso = normalizeDateToIso(explicitDate?.[1]);
-      const hasRelativeDays = Boolean(daysAgoMatch && harvestDateIso && harvestDateVerified);
+      const hasRelativeDays = Boolean(daysAgoNumStr && harvestDateIso && harvestDateVerified);
       const applicationDateVerified = Boolean(parsedExplicitIso || hasRelativeDays);
       const isoDate =
         parsedExplicitIso ??
-        (hasRelativeDays ? addDaysIso(harvestDateIso!, -Number(daysAgoMatch![1])) : refDate);
+        (hasRelativeDays ? addDaysIso(harvestDateIso!, -Number(daysAgoNumStr)) : refDate);
 
       const parsedWd = Number(wdMatch?.[1] ?? wdMatch?.[2] ?? wdMatch?.[3]);
       const withdrawalDaysVerified = parsedWd > 0;
       const wdDays = withdrawalDaysVerified ? parsedWd : drug.defaultWithdrawalDays;
 
       const dosagePart = (dosageMatch?.[1] ?? "").trim().toLowerCase();
-      const relPart = !applicationDateVerified && daysAgoMatch ? `:rel-${daysAgoMatch[1]}` : "";
+      const relPart = !applicationDateVerified && daysAgoNumStr ? `:rel-${daysAgoNumStr}` : "";
       const dedupeKey = `${drug.name}::${applicationDateVerified ? isoDate : `UNVERIFIED${relPart}`}${dosagePart ? `::${dosagePart}` : ""}`;
       const prev = found.get(dedupeKey);
       const pickWdDays =
@@ -628,7 +679,7 @@ export function parseInputLogEntries(
         name: drug.name,
         applicationDate: isoDate,
         applicationDateVerified,
-        relativeDaysBeforeHarvest: daysAgoMatch ? Number(daysAgoMatch[1]) : prev?.relativeDaysBeforeHarvest,
+        relativeDaysBeforeHarvest: daysAgoNumStr ? Number(daysAgoNumStr) : prev?.relativeDaysBeforeHarvest,
         dosage: dosageMatch?.[1] ?? prev?.dosage,
         withdrawalDays: pickWdDays,
         withdrawalDaysVerified: withdrawalDaysVerified || Boolean(prev?.withdrawalDaysVerified),
@@ -651,10 +702,10 @@ export function parseSingleDocumentMetadata(
   const combined = `${flatText} ${fileName}`;
 
   const matchFarm = (src: string) =>
-    src.match(/(?:MPEDA\s*Farm\s*(?:ID|No\.?))\s*[:#\-–]*\s*(MPEDA[-_][A-Z0-9-]{4,24})/i) ||
+    src.match(/(?:MPEDA Farm ID|MPEDA Farm No\.?)[:#\s\-–]{0,12}(MPEDA[-_][A-Z0-9-]{4,24})/i) ||
     src.match(/\bMPEDA[-_][A-Z0-9-]{4,24}\b/i) ||
     src.match(
-      /(?:(?:CAA|MPEDA)\s*Farm\s*(?:ID|Reg(?:istration)?(?:\s*No\.?)?))\s*[:#\-–]*\s*(CAA[-_][A-Z0-9-]+|[A-Z]{2,5}[-_][0-9A-Z-]{3,20})/i
+      /(?:CAA Farm Registration No\.?|CAA Farm Registration|CAA Farm Reg\.? No\.?|CAA Farm Reg\.?|CAA Farm ID|MPEDA Farm Registration No\.?|MPEDA Farm ID)[:#\s\-–]{0,12}(CAA[-_][A-Z0-9-]+|[A-Z]{2,5}[-_][0-9A-Z-]{3,20})/i
     ) ||
     src.match(/\bCAA[-_][A-Z0-9-]{4,24}\b/i);
 
@@ -662,14 +713,17 @@ export function parseSingleDocumentMetadata(
   const farmMatchAny = farmMatchText ?? matchFarm(fileName);
 
   const matchPond = (src: string) =>
-    src.match(/Pond\s*(?:ID|No\.?|Unit)?\s*[:#\-–]*\s*(?:Pond\s*)?(P-?[A-Z0-9]{1,5}|[A-Z]?\d{1,4}[A-Z]?)\b/i) ||
-    src.match(/\bPond\s+(P-?[A-Z0-9]{1,5}|[A-Z]?\d{1,4}[A-Z]?)\b/i);
+    src.match(/(?:Pond ID|Pond No\.?|Pond Unit)[:#\s\-–]{1,12}Pond\s+(P-?[A-Z0-9]{1,5}|\d{1,4}[A-Z]?)\b/i) ||
+    src.match(
+      /(?:Pond ID|Pond No\.?|Pond Unit|Pond)[:#\s\-–]{1,12}(P-\d{1,5}|P[A-Z0-9]{1,4}|[A-Z]\d{1,4}[A-Z]?|\d{1,4}[A-Z]?)\b/i
+    );
   const pondMatchText = matchPond(flatText);
   const pondMatchAny = pondMatchText ?? matchPond(fileName);
 
   const matchLot = (src: string) =>
-    src.match(/(?:Export\s*Lot\s*(?:Reference|Ref\.?)?\s*(?:ID|No\.?|Code)?|Lot\s*(?:ID|No\.?|Code)?)\s*[:#\-–]*\s*(LOT[-_A-Z0-9]{3,26})/i) ||
-    src.match(/\bLOT[-_][A-Z0-9-]{3,26}\b/i);
+    src.match(
+      /(?:Export Lot Reference No\.?|Export Lot Reference ID|Export Lot Ref\.? No\.?|Export Lot Ref\.? ID|Export Lot ID|Export Lot No\.?|Export Lot Code|Export Lot|Lot Reference|Lot ID|Lot No\.?|Lot Code|Lot)[:#\s\-–]{1,12}(LOT[-_A-Z0-9]{3,26})/i
+    ) || src.match(/\bLOT[-_][A-Z0-9-]{3,26}\b/i);
   const lotMatchText = matchLot(flatText);
   const lotMatchAny = lotMatchText ?? matchLot(fileName);
 
@@ -687,7 +741,7 @@ export function parseSingleDocumentMetadata(
     fileName,
     farmId: farmMatchAny ? (farmMatchAny[1] ?? farmMatchAny[0]).toUpperCase() : undefined,
     farmIdFromText: Boolean(farmMatchText),
-    pondNumber: pondMatchAny ? `P-${pondMatchAny[1].replace(/^P-/i, "").toUpperCase()}` : undefined,
+    pondNumber: pondMatchAny ? `P-${pondMatchAny[1].replace(/^P-?/i, "").toUpperCase()}` : undefined,
     pondFromText: Boolean(pondMatchText),
     lotId: lotMatchAny ? (lotMatchAny[1] ?? lotMatchAny[0]).toUpperCase() : undefined,
     lotFromText: Boolean(lotMatchText),
@@ -769,7 +823,7 @@ export function parseLotDossierDeterministic(
     new RegExp(`(?:Certificate\\s*Issue\\s*Date|Issue\\s*Date|Date\\s*of\\s*Issue|Report\\s*Date|Issued\\s*On|e-?PHT\\s*Date)\\s*[:#\\-–]*\\s*${dateCapturePattern}`, "i")
   );
   const ephtRelMatch = ephtFlat.match(
-    /(?:(?:certificate\s*)?issued|(?:certificate|issue)\s*age(?:\s*[:#\-–]*))\s*(\d{1,3})\s*days?\s*(?:before|prior(?:\s*to)?)\s*harvest/i
+    /(?:certificate issued|issued|certificate age|issue age)[:#\s\-–]{0,8}(\d{1,3})\s+days?\s+(?:before harvest|prior to harvest|before|prior)/i
   );
 
   const explicitIssueIso = normalizeDateToIso(ephtIssueMatch?.[1]) ?? "";
@@ -795,39 +849,79 @@ export function parseLotDossierDeterministic(
     /(?:Testing\s*Lab(?:oratory)?|Laboratory\s*Name|NABL\s*Lab)\s*[:#\-–]*\s*([^\n]{4,64})/i
   );
 
-  const gpsMatch = caaFlat.match(/([0-9]{1,2}\.[0-9]{2,6}\s*[NS]?,?\s*[0-9]{2,3}\.[0-9]{2,6}\s*[EW]?)/i);
-  const hatcheryMatch = (hatchDoc?.text ?? "").match(/(?:Hatchery(?:\s*Name)?)\s*[:#\-–]*\s*([^\n]{4,56})/i);
+  const gpsMatch = caaFlat.match(/(\d{1,2}\.\d{2,6}[\sNS,]{0,6}\d{2,3}\.\d{2,6}[\sEW]?)/i);
+  const hatcheryMatch = (hatchDoc?.text ?? "").match(/(?:Hatchery Name|Hatchery)[:#\s\-–]{0,8}([^\n]{4,56})/i);
   const stockingMatch = hatchFlat.match(
     /(?:Stock(?:ing|ed)?\s*Date)\s*[:#\-–]*\s*([0-9A-Za-z\/,\-\s]{6,22})/i
   );
 
-  const harvestRawForTonnage = harvestDoc?.text ?? allFlat;
-  const harvestWithoutNonLotOrIceInclusive = harvestRawForTonnage
+  const harvestRawForTonnage = (harvestDoc?.text ?? allFlat)
+    .replace(/(\d),(\d{3})(?!\d)/g, "$1$2")
+    .replace(/(\d),(\d{3})(?!\d)/g, "$1$2");
+
+  // Preserve field separation across multi-metric lines and drop inline ice/glaze-inclusive mass values cleanly
+  const harvestClauses = harvestRawForTonnage
     .replace(
-      /(?:\b(?:Dispatch|Gross|Total|Ice|Chilled|Shipped)\s*(?:Weight|Mass|Biomass|Quantity|Volume|Tonnage|Yield)?\s*[:#\-–]*\s*)?\b[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:kg|MT|metric\s*tons?|tonnes?)\s*(?:\([^)]*(?:ice|chill|water|glaze)[^)]*\)|[^0-9.;|\r\n]{0,20}\b(?:includ(?:ing|es?)|incl\.?|with)\s+(?:ice|glaze|water|chill)\b)/gi,
+      /\b(\d+\.\d+|\d+) +(?:kg|MT|metric tons?|tonnes?) *(?:\((?! {0,4}(?:excluding|excl\.?|without|minus|less)\b)[^)]{0,40}\b(?:ice|chill|water|glaze)\b[^)]{0,40}\)|(?:including|includes?|incl\.?|with) +(?:ice|glaze|water|chill)\b)/gi,
       " "
     )
     .replace(
-      /\b(?:total\s*)?(?:gross|tare)\b(?:(?![.;|\r\n]|\b(?:net|harvest)\b).){0,28}?\b(?:weight|mass|biomass|quantity|volume|tonnage|yield)\b\s*[:#\-–]*\s*[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:kg|MT|metric\s*tons?|tonnes?)\b/gi,
-      " "
-    )
-    .replace(
-      /\b(?:ice|chill(?:ed)?|water|tank|pond\s*(?:area|volume)|salinity|capacity|feed|lime|salt|mineral)\b(?:(?!\b(?:net\s*(?:shrimp\s*)?(?:weight|biomass)|(?:estimated\s*)?harvest\s*(?:biomass|weight|quantity)|(?:lot|export|dispatch)\s*(?:weight|biomass|quantity)|biomass|yield)\b)(?:[^.;|\r\n]|\r?\n(?=[ \t]*(?:[0-9]|quantity\b|weight\b|mass\b|amount\b|volume\b|[:\-–])))){0,45}?\b[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:kg|MT|metric\s*tons?|tonnes?)\b/gi,
-      " "
-    )
-    // Preserve field separation when Gross/Tare line is followed by a separate Net/Harvest weight row
-    .replace(
-      /\r?\n(?=[ \t]*(?:(?:Estimated\s*)?(?:Net|Harvest|Lot|Export|Dispatch)\s*(?:Shrimp\s*)?(?:Weight|Biomass|Quantity)\b))/gi,
+      /(?=\b(?:Estimated\s+Net|Estimated\s+Harvest|Estimated\s+Lot|Estimated\s+Export|Estimated\s+Dispatch|Net|Harvest|Lot|Export|Dispatch|Gross|Tare|Total|Ice|Chilled)\s+(?:Shrimp\s+Weight|Shrimp\s+Biomass|Weight|Mass|Biomass|Quantity|Volume|Tonnage|Yield|Capacity)\b)/gi,
       " | "
-    );
-  const harvestFlatLotOnly = normalizeExtractedText(harvestWithoutNonLotOrIceInclusive).flatText;
+    )
+    .split(/[;|\r\n]+|(?<!\d)\.(?!\d)\s+/);
+
+  const keptTonnageClauses: string[] = [];
+  for (let ci = 0; ci < harvestClauses.length; ci++) {
+    const seg = (harvestClauses.at(ci) ?? "").trim();
+    if (!seg) continue;
+    let mergedSeg = seg;
+    while (ci + 1 < harvestClauses.length) {
+      const nextSeg = (harvestClauses.at(ci + 1) ?? "").trim();
+      if (!nextSeg) {
+        ci++;
+        continue;
+      }
+      const looksLikeUnitWrap =
+        /^(?:[0-9]|kg\b|mt\b|metric\s+tons?\b|tonnes?\b|quantity\b|weight\b|mass\b|amount\b|volume\b|[:\-–])/i.test(
+          nextSeg
+        );
+      if (!looksLikeUnitWrap) break;
+      mergedSeg = `${mergedSeg} ${nextSeg}`;
+      ci++;
+      if (/\b(?:kg|mt|metric\s+tons?|tonnes?)\b/i.test(nextSeg)) {
+        break;
+      }
+    }
+
+    const hasIceQual =
+      /\((?! {0,4}(?:excluding|excl\.?|without|minus|less)\b)[^)]{0,40}\b(?:ice|chill|water|glaze)\b[^)]{0,40}\)|\b(?:including|includes?|incl\.?|with) +(?:ice|glaze|water|chill)\b/i.test(
+        mergedSeg
+      );
+    const hasNetHarvestLabel =
+      /\b(?:net (?:shrimp )?(?:weight|biomass)|(?:estimated )?harvest (?:biomass|weight|quantity)|(?:lot|export|dispatch) (?:weight|biomass|quantity))\b/i.test(
+        mergedSeg
+      );
+    const hasGrossTare = /\b(?:gross|tare)\b/i.test(mergedSeg) && !hasNetHarvestLabel;
+    const hasNonBiomassMetric =
+      /\b(?:ice|chilled|chill|water|tank|pond area|pond volume|salinity|capacity|feed|lime|salt|mineral)\b/i.test(
+        mergedSeg
+      ) && !hasNetHarvestLabel;
+
+    if (hasIceQual || hasGrossTare || hasNonBiomassMetric) {
+      continue;
+    }
+    keptTonnageClauses.push(mergedSeg);
+  }
+
+  const harvestFlatLotOnly = normalizeExtractedText(keptTonnageClauses.join(" | ")).flatText;
   const netWeightLabelMatch = harvestFlatLotOnly.match(
-    /(?:Estimated\s*)?Net\s*(?:Shrimp\s*)?(?:Weight|Biomass)\s*[:#\-–]*\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(kg|MT|metric\s*tons?|tonnes?)\b/i
+    /(?:Estimated )?Net (?:Shrimp )?(?:Weight|Biomass)[:#\s\-–]{1,12}(\d+\.\d+|\d+) *(kg|MT|metric tons?|tonnes?)\b/i
   );
   const rawBiomassCandidate =
     netWeightLabelMatch ??
     harvestFlatLotOnly.match(
-      /(?:(?:Estimated\s*)?(?:Harvest|Lot|Export|Dispatch)\s*(?:Biomass|Weight|Quantity|Volume)|Biomass|Yield|Quantity)\s*[:#\-–]*\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(kg|MT|metric\s*tons?|tonnes?)\b/i
+      /(?:Estimated Harvest Biomass|Estimated Harvest Weight|Estimated Harvest Quantity|Harvest Biomass|Harvest Weight|Harvest Quantity|Lot Biomass|Lot Weight|Lot Quantity|Export Biomass|Export Weight|Export Quantity|Dispatch Biomass|Dispatch Weight|Dispatch Quantity|Biomass|Yield|Quantity)[:#\s\-–]{1,12}(\d+\.\d+|\d+) *(kg|MT|metric tons?|tonnes?)\b/i
     );
   const biomassPrecedingRaw =
     rawBiomassCandidate && typeof rawBiomassCandidate.index === "number"
@@ -837,7 +931,7 @@ export function parseLotDossierDeterministic(
   const biomassLabelMatch =
     rawBiomassCandidate && !/\b(?:gross|tare)\b/i.test(biomassPreceding) ? rawBiomassCandidate : null;
   const mtFallbackMatch = harvestFlatLotOnly.match(
-    /(?:harvest|biomass|lot|dispatch|export|net\s*weight|yield|vannamei|monodon)(?:(?!\b(?:gross|tare)\b)[^.;|\n]){0,40}?\b([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:MT|metric\s*tons?|tonnes?)\b/i
+    /\b(?:harvest|biomass|lot|dispatch|export|net weight|yield|vannamei|monodon)[^|;.\n]{0,40}\b(\d+\.\d+|\d+) *(?:MT|metric tons?|tonnes?)\b/i
   );
   const tonnageVerified = Boolean(biomassLabelMatch || mtFallbackMatch);
   const parseMassNum = (raw: string) => Number(raw.replace(/,/g, ""));

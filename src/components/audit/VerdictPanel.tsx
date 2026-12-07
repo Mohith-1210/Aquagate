@@ -21,6 +21,17 @@ const PILL_TONE = {
   ochre: "bg-ochre-soft text-on-ochre-soft",
 } as const;
 
+function getPillToneClass(tone: "crimson" | "sage" | "ochre"): string {
+  switch (tone) {
+    case "crimson":
+      return PILL_TONE.crimson;
+    case "sage":
+      return PILL_TONE.sage;
+    case "ochre":
+      return PILL_TONE.ochre;
+  }
+}
+
 /** Executive compliance verdict panel with market MRL cards, QM decision brief, FDA drawer, and PDF certificate download. */
 export function VerdictPanel({
   activeAudit,
@@ -107,7 +118,7 @@ export function VerdictPanel({
             <div key={m.code} className="bg-surface border border-outline rounded p-gutter-sm flex flex-col justify-between gap-gutter-xs h-full">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-lg text-on-surface">{m.name}</span>
-                <span className={`px-2 py-0.5 rounded-full font-label text-label-sm shrink-0 ${PILL_TONE[displayTone]}`}>
+                <span className={`px-2 py-0.5 rounded-full font-label text-label-sm shrink-0 ${getPillToneClass(displayTone)}`}>
                   {displayStatus}
                 </span>
               </div>

@@ -8,16 +8,27 @@ import type { UploadedDocumentItem } from "@/lib/directory-upload";
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Moves initial focus into a modal dialog, traps Tab navigation inside it, supports Escape, and restores prior focus on close. */
-function useModalFocusTrap(dialogRef: RefObject<HTMLDivElement | null>, onClose: () => void) {
+/** Moves initial focus into a modal dialog, traps Tab navigation inside it, supports Escape & backdrop clicks, and restores prior focus on close. */
+function useModalFocusTrap(
+  dialogRef: RefObject<HTMLDivElement | null>,
+  overlayRef: RefObject<HTMLDivElement | null>,
+  onClose: () => void,
+) {
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
     const dialogEl = dialogRef.current;
+    const overlayEl = overlayRef.current;
 
     if (dialogEl) {
       const focusables = Array.from(dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
       (focusables[0] ?? dialogEl).focus();
     }
+
+    const onOverlayClick = (e: MouseEvent) => {
+      if (e.target === overlayEl) {
+        onClose();
+      }
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -47,14 +58,16 @@ function useModalFocusTrap(dialogRef: RefObject<HTMLDivElement | null>, onClose:
       }
     };
 
+    overlayEl?.addEventListener("click", onOverlayClick);
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      overlayEl?.removeEventListener("click", onOverlayClick);
       window.removeEventListener("keydown", onKeyDown);
       if (previousFocus && typeof previousFocus.focus === "function") {
         previousFocus.focus();
       }
     };
-  }, [dialogRef, onClose]);
+  }, [dialogRef, overlayRef, onClose]);
 }
 
 /** Accessible document preview modal supporting focus entry, Tab containment, Escape dismissal, and focus restore. */
@@ -67,22 +80,22 @@ export function DocumentPreviewModal({
   previewObjectUrl: string | null;
   onClose: () => void;
 }) {
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useModalFocusTrap(dialogRef, onClose);
+  useModalFocusTrap(dialogRef, overlayRef, onClose);
 
   return (
     <div
+      ref={overlayRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="doc-preview-title"
       className="fixed inset-0 z-50 bg-espresso/45 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
         className="w-full max-w-lg bg-surface-elevated border border-outline rounded-xl shadow-lg overflow-hidden focus:outline-none"
-        onClick={(e) => e.stopPropagation()}
       >
         <header className="px-6 py-4 border-b border-outline flex items-start justify-between gap-4">
           <div>
@@ -176,22 +189,22 @@ export function RequiredDocsGuideModal({
   onClose: () => void;
   onDismissForever: () => void;
 }) {
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useModalFocusTrap(dialogRef, onClose);
+  useModalFocusTrap(dialogRef, overlayRef, onClose);
 
   return (
     <div
+      ref={overlayRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="docs-guide-title"
       className="fixed inset-0 z-50 bg-espresso/45 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={onClose}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
         className="w-full max-w-xl bg-surface-elevated border border-outline rounded-xl shadow-lg overflow-hidden focus:outline-none"
-        onClick={(e) => e.stopPropagation()}
       >
         <header className="px-6 py-5 border-b border-outline flex items-start justify-between gap-4">
           <div>

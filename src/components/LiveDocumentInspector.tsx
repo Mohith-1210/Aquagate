@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { InspectionFeedPanel } from "@/components/audit/InspectionFeedPanel";
+import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
 import { usePdfDocumentPreview } from "@/hooks/usePdfDocumentPreview";
 import {
   buildCandidateQueriesForDoc,
@@ -32,9 +33,15 @@ const PILL_BADGE_STYLES: Record<LocatedHighlightBox["tone"], string> = {
   crimson: "bg-crimson-soft border-crimson text-on-crimson-soft",
 };
 
+interface PhaseState {
+  activeDocIndex: number;
+  subPhase: "reading" | "locating" | "highlighting";
+  isFinished: boolean;
+}
+
 /**
- * Split-screen PDF inspection theater coordinating its own isolated animation clock
- * so parent audit workspaces never re-render on timer ticks.
+ * Split-screen PDF inspection theater firing only discrete phase checkpoints
+ * while delegating continuous clock ticks to {@link LiveElapsedClock} to avoid re-render churn.
  */
 export function LiveDocumentInspector({
   docs,
@@ -56,41 +63,58 @@ export function LiveDocumentInspector({
   const lastScrolledKeyRef = useRef<string | null>(null);
   const lastResetDocIdxRef = useRef<number>(-1);
 
-  const [elapsedMs, setElapsedMs] = useState(isRunning ? 0 : LIVE_INSPECTION_TOTAL_MS);
+  const docCount = Math.max(1, docs.length);
+  const [phase, setPhase] = useState<PhaseState>({
+    activeDocIndex: isRunning ? 0 : docCount - 1,
+    subPhase: isRunning ? "reading" : "highlighting",
+    isFinished: !isRunning,
+  });
 
   useEffect(() => {
+    const timers: number[] = [];
     if (!isRunning) {
-      const doneTimer = window.setTimeout(() => setElapsedMs(LIVE_INSPECTION_TOTAL_MS), 0);
-      return () => window.clearTimeout(doneTimer);
+      timers.push(
+        window.setTimeout(
+          () => setPhase({ activeDocIndex: docCount - 1, subPhase: "highlighting", isFinished: true }),
+          0
+        )
+      );
+      return () => timers.forEach((t) => window.clearTimeout(t));
     }
 
-    const startedAt = performance.now();
-    const resetTimer = window.setTimeout(() => setElapsedMs(0), 0);
-    const id = window.setInterval(() => {
-      setElapsedMs(Math.min(performance.now() - startedAt, LIVE_INSPECTION_TOTAL_MS));
-    }, 60);
+    timers.push(
+      window.setTimeout(() => setPhase({ activeDocIndex: 0, subPhase: "reading", isFinished: false }), 0)
+    );
 
-    return () => {
-      window.clearTimeout(resetTimer);
-      window.clearInterval(id);
-    };
-  }, [sessionKey, isRunning]);
+    for (let idx = 0; idx < docCount; idx++) {
+      const baseMs = idx * MS_PER_DOCUMENT;
+      if (idx > 0) {
+        timers.push(
+          window.setTimeout(
+            () => setPhase({ activeDocIndex: idx, subPhase: "reading", isFinished: false }),
+            Math.round(baseMs)
+          )
+        );
+      }
+      timers.push(
+        window.setTimeout(
+          () => setPhase({ activeDocIndex: idx, subPhase: "locating", isFinished: false }),
+          Math.round(baseMs + MS_PER_DOCUMENT * 0.30)
+        )
+      );
+      timers.push(
+        window.setTimeout(
+          () => setPhase({ activeDocIndex: idx, subPhase: "highlighting", isFinished: false }),
+          Math.round(baseMs + MS_PER_DOCUMENT * 0.62)
+        )
+      );
+    }
 
-  const activeDocIndex = useMemo(() => {
-    if (docs.length === 0) return 0;
-    if (!isRunning && elapsedMs >= LIVE_INSPECTION_TOTAL_MS) return docs.length - 1;
-    return Math.min(docs.length - 1, Math.max(0, Math.floor(elapsedMs / MS_PER_DOCUMENT)));
-  }, [docs.length, elapsedMs, isRunning]);
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [sessionKey, isRunning, docCount]);
 
-  const docProgress = useMemo(() => {
-    if (!isRunning && elapsedMs >= LIVE_INSPECTION_TOTAL_MS) return 1;
-    return Math.min(1, Math.max(0, (elapsedMs - activeDocIndex * MS_PER_DOCUMENT) / MS_PER_DOCUMENT));
-  }, [activeDocIndex, elapsedMs, isRunning]);
-
-  const subPhase: "reading" | "locating" | "highlighting" =
-    docProgress < 0.30 ? "reading" : docProgress < 0.62 ? "locating" : "highlighting";
-
-  const activeDoc = docs[activeDocIndex] ?? docs[0];
+  const { activeDocIndex, subPhase, isFinished } = phase;
+  const activeDoc = docs.at(activeDocIndex) ?? docs[0];
   const activeFile = activeDoc?.file ?? null;
   const isImageFile = Boolean(
     activeFile && (activeFile.type.startsWith("image/") || /\.(png|jpe?g)$/i.test(activeFile.name))
@@ -135,13 +159,9 @@ export function LiveDocumentInspector({
 
   const laserTopPct = useMemo(() => {
     const targetTop = locatedHighlight?.topPct ?? 46;
-    if (subPhase === "reading") return Math.round(8 + (docProgress / 0.30) * Math.min(48, Math.max(24, targetTop * 0.65)));
-    if (subPhase === "locating") {
-      const startY = Math.min(56, Math.max(32, targetTop * 0.65));
-      return Math.round(startY + (targetTop - startY) * ((docProgress - 0.30) / 0.32));
-    }
+    if (subPhase === "reading") return Math.round(Math.min(48, Math.max(24, targetTop * 0.65)));
     return Math.round(targetTop);
-  }, [subPhase, docProgress, locatedHighlight?.topPct]);
+  }, [subPhase, locatedHighlight?.topPct]);
 
   const fallbackTag = useMemo(() => {
     if (!activeDoc || !auditResult || locatedHighlight) return null;
@@ -151,7 +171,6 @@ export function LiveDocumentInspector({
 
   const reasoningSteps = useMemo(() => buildDocReasoningRows(docs, auditResult), [docs, auditResult]);
   const placePillAbove = locatedHighlight ? locatedHighlight.topPct > 62 : false;
-  const isFinished = !isRunning && elapsedMs >= LIVE_INSPECTION_TOTAL_MS;
 
   return (
     <section
@@ -168,9 +187,12 @@ export function LiveDocumentInspector({
           </span>
         </div>
         <div className="flex items-center gap-3 shrink-0">
-          <span aria-live="off" className="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-espresso-hover text-on-espresso tabular-nums">
-            {(elapsedMs / 1000).toFixed(1)}s
-          </span>
+          <LiveElapsedClock
+            sessionKey={sessionKey}
+            isRunning={isRunning}
+            totalMs={LIVE_INSPECTION_TOTAL_MS}
+            className="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-espresso-hover text-on-espresso tabular-nums"
+          />
           {onCloseReplay && !isRunning && (
             <button
               type="button"
@@ -203,11 +225,11 @@ export function LiveDocumentInspector({
           </div>
 
           <div ref={viewportRef} className="relative flex-1 min-h-0 rounded-lg border border-outline bg-surface-elevated overflow-y-auto overflow-x-auto p-4 flex justify-center items-start">
-                {isImageFile && imagePreviewUrl ? (
+            {isImageFile && imagePreviewUrl ? (
               <div className="relative inline-block max-w-full">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={imagePreviewUrl} alt={activeDoc?.file.name ?? "Scanned document"} className="max-w-full h-auto rounded border border-outline/60 object-contain" />
-                {isRunning && <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_14px_3px_rgba(217,93,57,0.48)] z-20 transition-all duration-100" style={{ top: `${laserTopPct}%` }} />}
+                {isRunning && <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_14px_3px_rgba(217,93,57,0.48)] z-20 transition-[top] duration-700 ease-in-out" style={{ top: `${laserTopPct}%` }} />}
                 {fallbackTag && (subPhase === "locating" || subPhase === "highlighting") && (
                   <div ref={fallbackFocusRef} style={{ top: "36%" }} className={`absolute left-3 right-3 rounded-md border px-3 py-2 shadow-md z-30 flex items-center gap-2 ${PILL_BADGE_STYLES[fallbackTag.tone]}`}>
                     <AppIcon name="document_scanner" className="w-4 h-4 shrink-0" />
@@ -227,7 +249,7 @@ export function LiveDocumentInspector({
                 {!isCurrentPdfReady && pdfRenderError && (
                   <div className="w-[460px] max-w-full p-6 rounded border border-outline bg-surface/60 text-center font-mono text-[11px] text-on-surface-variant">{pdfRenderError}</div>
                 )}
-                {isCurrentPdfReady && isRunning && <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_16px_3px_rgba(217,93,57,0.52)] z-20 transition-all duration-100" style={{ top: `${laserTopPct}%` }} />}
+                {isCurrentPdfReady && isRunning && <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_16px_3px_rgba(217,93,57,0.52)] z-20 transition-[top] duration-700 ease-in-out" style={{ top: `${laserTopPct}%` }} />}
                 {isCurrentPdfReady && locatedHighlight && (subPhase === "locating" || subPhase === "highlighting") && (
                   <div
                     ref={highlightBoxRef}
@@ -282,7 +304,8 @@ export function LiveDocumentInspector({
           auditResult={auditResult}
           activeDocIndex={activeDocIndex}
           subPhase={subPhase}
-          elapsedMs={elapsedMs}
+          sessionKey={sessionKey}
+          totalMs={LIVE_INSPECTION_TOTAL_MS}
           isRunning={isRunning}
           isFinished={isFinished}
         />

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { type RefObject } from "react";
+import React, { useEffect, useRef, type RefObject } from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { MANDATORY_DOCS } from "@/lib/doc_taxonomy";
 import {
@@ -54,6 +54,48 @@ export function DropzoneVault({
   onRemoveDoc: (id: string) => void;
   onRunAuditClick: () => void;
 }) {
+  const dropZoneRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = dropZoneRef.current;
+    if (!el) return;
+
+    const handleDragEnter = (e: DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onSetDragging(true);
+    };
+    const handleDragOver = (e: DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onSetDragging(true);
+    };
+    const handleDragLeave = (e: DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onSetDragging(false);
+    };
+    const handleDrop = (e: DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onSetDragging(false);
+      if (e.dataTransfer) {
+        onUploadFiles(extractFilesFromDataTransfer(e.dataTransfer));
+      }
+    };
+
+    el.addEventListener("dragenter", handleDragEnter);
+    el.addEventListener("dragover", handleDragOver);
+    el.addEventListener("dragleave", handleDragLeave);
+    el.addEventListener("drop", handleDrop);
+    return () => {
+      el.removeEventListener("dragenter", handleDragEnter);
+      el.removeEventListener("dragover", handleDragOver);
+      el.removeEventListener("dragleave", handleDragLeave);
+      el.removeEventListener("drop", handleDrop);
+    };
+  }, [onSetDragging, onUploadFiles]);
+
   return (
     <>
       <section
@@ -61,27 +103,7 @@ export function DropzoneVault({
         className="w-full bg-surface-elevated border border-outline rounded-xl p-gutter-lg flex flex-col gap-gutter-md shadow-sm"
       >
         <div
-          onDragEnter={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onSetDragging(true);
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onSetDragging(true);
-          }}
-          onDragLeave={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onSetDragging(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onSetDragging(false);
-            onUploadFiles(extractFilesFromDataTransfer(e.dataTransfer));
-          }}
+          ref={dropZoneRef}
           className={`rounded-xl border-2 border-dashed px-5 py-7 flex flex-col items-center justify-center text-center gap-gutter-md transition-colors duration-state-change ease-out ${
             isDragging
               ? "border-terracotta bg-terracotta-soft/35"

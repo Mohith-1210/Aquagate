@@ -126,13 +126,18 @@ export async function POST(request: Request) {
       }
     }
 
-    let clientManifest: Record<string, string> = {};
+    const clientManifest = new Map<string, string>();
     const rawManifest = formData.get("slotManifest")?.toString();
     if (rawManifest) {
       try {
-        clientManifest = JSON.parse(rawManifest) as Record<string, string>;
+        const parsedManifest = JSON.parse(rawManifest) as unknown;
+        if (parsedManifest && typeof parsedManifest === "object" && !Array.isArray(parsedManifest)) {
+          for (const [k, v] of Object.entries(parsedManifest)) {
+            if (typeof v === "string") clientManifest.set(k, v);
+          }
+        }
       } catch {
-        clientManifest = {};
+        clientManifest.clear();
       }
     }
 
@@ -165,13 +170,13 @@ export async function POST(request: Request) {
       const safeName = sanitizeFilename(file.name);
       const mimeType = check.detectedMime;
 
-      const hintedByIndex = clientSlotOrder[idx];
+      const hintedByIndex = clientSlotOrder.at(idx);
       const hinted =
         (isValidMandatoryDocKey(hintedByIndex) && hintedByIndex !== "unrecognized"
           ? hintedByIndex
           : undefined) ??
-        clientManifest[file.name] ??
-        clientManifest[safeName];
+        clientManifest.get(file.name) ??
+        clientManifest.get(safeName);
       let docType =
         isValidMandatoryDocKey(hinted) && hinted !== "unrecognized" ? hinted : undefined;
 
@@ -348,14 +353,21 @@ export async function POST(request: Request) {
           ephtValid: compliance.ephtValid,
           fdaImportAlertSource: fdaStatus.source,
           markets: Object.fromEntries(
-            (["USA", "EU", "Japan", "China"] as const).map((code) => [
+            (
+              [
+                ["USA", compliance.markets.USA],
+                ["EU", compliance.markets.EU],
+                ["Japan", compliance.markets.Japan],
+                ["China", compliance.markets.China],
+              ] as const
+            ).map(([code, m]) => [
               code,
               {
-                status: compliance.markets[code].status,
-                failingRule: compliance.markets[code].failingRule,
-                measured: compliance.markets[code].measuredDisplay,
-                limit: compliance.markets[code].limitDisplay,
-                legalCitation: compliance.markets[code].legalCitation,
+                status: m.status,
+                failingRule: m.failingRule,
+                measured: m.measuredDisplay,
+                limit: m.limitDisplay,
+                legalCitation: m.legalCitation,
               },
             ])
           ),

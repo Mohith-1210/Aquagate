@@ -118,12 +118,14 @@ npm install
 cp .env.example .env.local
 # Add GEMINI_API_KEY=<your-google-ai-studio-key> in .env.local
 
-# 3. Run the 10-case deterministic & security verification suite
+# 3. Run the 11-case deterministic & security verification suite
 npm test
 
-# 4. Verify TypeScript, ESLint (0 warnings), and Production Build
+# 4. Run static typecheck, security/a11y ESLint (0 warnings), dead-code check, and audit
 npx tsc --noEmit
 npm run lint
+npx knip
+npm audit --audit-level=high
 npm run build
 
 # 5. Start locally
@@ -134,9 +136,9 @@ npm run dev
 
 ## 5. Architecture & Engineering Highlights
 
-- **Security Hardening:** Server-side magic-byte signature verification (rejects spoofed PDFs/executables), `10 MB` per-file & `5`-file limits (`413`/`400`), `sanitizeFilename` path-traversal sanitization, strict `Content-Security-Policy` + HSTS + `X-Frame-Options: DENY` headers in `next.config.ts`, `<UNTRUSTED_DOCUMENT_TEXT>` delimiters with breakout escaping against prompt injection, sliding-window IP rate limiting + `DAILY_GEMINI_CAP` (`500`/day default), and automated DPDP Act PII/GPS log redaction.
-- **Performance & Efficiency:** Shared US FDA API client (`src/lib/fda-client.ts`) with a **15-minute in-memory TTL cache** and `4000ms` abort timeout; concurrent buffer reading and document classification (`Promise.all`); isolated 60ms visual inspection clock preventing parent React workspace re-renders; clean `URL.revokeObjectURL` cleanup.
-- **Accessibility (WCAG 2.1 AA):** Keyboard `"Skip to main content"` link targeting `<main id="main-content">`, valid landmark hierarchy across all routes, global `:focus-visible` indicator rings, ARIA `tablist`/`tabpanel`, `aria-live="polite"` agent reasoning feed, `role="alert"` inline dossier refusals, Escape-key modal dismissal, contrast-verified terracotta ink tokens (`#96391D`), and `prefers-reduced-motion` compliance.
+- **Security Hardening:** Server-side magic-byte signature verification (rejects spoofed PDFs/executables), `10 MB` per-file & `5`-file limits (`413`/`400`), `sanitizeFilename` path-traversal sanitization, strict `Content-Security-Policy` + HSTS + `X-Frame-Options: DENY` headers in `next.config.ts`, `<UNTRUSTED_DOCUMENT_TEXT>` delimiters with breakout escaping against prompt injection, sliding-window IP rate limiting + `DAILY_GEMINI_CAP` (`500`/day default), automated DPDP Act PII/GPS log redaction, `eslint-plugin-security` (0 ReDoS/object-injection warnings), `npm audit --audit-level=high` (`0` vulnerabilities), and CI enforcement via `.github/workflows/ci.yml`.
+- **Performance & Efficiency:** Shared US FDA API client (`src/lib/fda-client.ts`) with a **15-minute in-memory TTL cache** and `4000ms` abort timeout; concurrent buffer reading and document classification (`Promise.all`); dead-code & unused dependency hygiene via `npx knip`; isolated `LiveElapsedClock` (`100ms`) and discrete document-phase transitions preventing full-workspace re-renders; clean `URL.revokeObjectURL` cleanup.
+- **Accessibility (WCAG 2.1 AA):** Audited with `npx @axe-core/cli` (WCAG 2.1 Level A & AA — `0` violations across `/`, `/audit`, `/guidelines`, and `/history`) and strict `eslint-plugin-jsx-a11y`: keyboard `"Skip to main content"` link targeting `<main id="main-content">`, valid landmark hierarchy across all routes, global `:focus-visible` indicator rings, ARIA `tablist`/`tabpanel`, `aria-live="polite"` agent reasoning feed, `role="alert"` inline dossier refusals, Escape/backdrop modal dismissal, contrast-verified terracotta ink tokens (`#96391D`), and `prefers-reduced-motion` compliance.
 
 ---
 

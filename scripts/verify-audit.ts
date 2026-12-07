@@ -3,6 +3,7 @@ import { jsPDF } from "jspdf";
 import { evaluateCompliance, isCoreResiduePanelComplete } from "../src/lib/compliance-engine";
 import {
   extractCanonicalInputSubstanceNames,
+  parseAnalyteReadings,
   parseLotDossierDeterministic,
 } from "../src/lib/deterministic-parser";
 import {
@@ -17,9 +18,16 @@ import {
 } from "../src/lib/document_parser";
 import { evaluateIntegrityAndVerdict } from "../src/lib/integrity-engine";
 import { redactSensitiveData, redactSensitiveString } from "../src/lib/logger";
-import { extractUnicodeTextFromPdf } from "../src/lib/pdf-extractor";
+import {
+  extractUnicodeTextFromPdf,
+  hasDoc04DigitalContentTrace,
+} from "../src/lib/pdf-extractor";
 import { locateBestTextBoxAcrossPages } from "../src/lib/pdf-text-locator";
-import { buildQualityManagerBrief, formatTonnageMt } from "../src/lib/qm-guidance";
+import {
+  buildQualityManagerBrief,
+  formatDateHuman,
+  formatTonnageMt,
+} from "../src/lib/qm-guidance";
 import { checkDailyGeminiQuota, checkRateLimit } from "../src/lib/rate_limit";
 import { buildAuditPdfDocument } from "../src/lib/report-pdf";
 import {
@@ -2196,7 +2204,137 @@ async function main() {
     );
   }
 
-  console.log("\n10/10 PASS");
+  // TEST CASE 11 — Standalone Banned CAA Antimicrobial in Doc 03 Input Log Despite Clean Fresh e-PHT
+  {
+    const { parsed, compliance, integrity } = await runAuditPipelineOnCompressedPdfs([
+      {
+        docType: "caa_farm_id",
+        fileName: "01_CAA_Farm_ID.pdf",
+        lines: ["CAA Registration No.: CAA-AP-55110 | Pond ID: P-03 | Species: Litopenaeus vannamei"],
+      },
+      {
+        docType: "hatchery_cert",
+        fileName: "02_Hatchery_Seed_Cert.pdf",
+        lines: ["CAA Farm ID: CAA-AP-55110 | Pond ID: P-03 | Stocking Date: 2026-09-01"],
+      },
+      {
+        docType: "input_log",
+        fileName: "03_Farm_Input_Medicine_Log.pdf",
+        lines: [
+          "CAA Farm ID: CAA-AP-55110 | Pond ID: P-03",
+          "2026-11-18 | Furazolidone Feed Premix | 150 mg/kg",
+        ],
+      },
+      {
+        docType: "mpeda_epht",
+        fileName: "04_MPEDA_ePHT_Lab_Report.pdf",
+        lines: [
+          "CAA Farm ID: CAA-AP-55110 | Pond ID: P-03",
+          "Sample Collection Date: 2026-11-22 | Certificate Issue Date: 2026-11-24",
+          "Chloramphenicol: ND | Nitrofurans (AOZ/AMOZ/AHD/SEM): ND | Malachite Green / LMG: ND | Oxytetracycline: ND",
+        ],
+      },
+      {
+        docType: "harvest_slip",
+        fileName: "05_Harvest_Batch_Slip.pdf",
+        lines: [
+          "Lot ID: LOT-BAN-DOC03 | CAA Farm ID: CAA-AP-55110 | Pond ID: P-03",
+          "Species: Litopenaeus vannamei | Planned Harvest Date: 2026-11-30 | Net Weight: 3.75 MT",
+        ],
+      },
+    ]);
+    assert.equal(parsed.extracted.ePhtAgeDays, 6);
+    assert.equal(compliance.ephtValid, true);
+    assert.equal(compliance.caaBannedDetected, true);
+    assert.equal(integrity.verdict, "EXPORT BLOCKED");
+    assert.equal(integrity.verdictStatus, "Blocked");
+    assert.equal(integrity.failingMarkets.length, 4);
+    assert.equal(integrity.passingMarkets.length, 0);
+
+    // CodeRabbit Pass-1 Regression Checks: multi-line unit wrap, spaced Nitrofurans ND list, dotted N.D. guard, month-00 humanizer
+    const wrappedUnitParsed = parseLotDossierDeterministic([
+      { docType: "caa_farm_id", fileName: "01.pdf", text: "CAA-AP-55110 Pond P-03" },
+      { docType: "hatchery_cert", fileName: "02.pdf", text: "Litopenaeus vannamei" },
+      { docType: "input_log", fileName: "03.pdf", text: "Probiotics only" },
+      {
+        docType: "mpeda_epht",
+        fileName: "04.pdf",
+        text: "Issue Date: 2026-11-24 | Chloramphenicol: N.D. (0.10 ug/kg) | Nitrofurans (AOZ / AMOZ / AHD / SEM): ND | Malachite Green: ND | Oxytetracycline: ND",
+      },
+      {
+        docType: "harvest_slip",
+        fileName: "05.pdf",
+        text: "Lot ID: LOT-WRAP-KG\nPlanned Harvest Date: 2026-11-30\nNet Weight:\n4,857\nkg",
+      },
+    ]);
+    assert.equal(wrappedUnitParsed.extracted.tonnageVerified, true);
+    assert.equal(wrappedUnitParsed.extracted.tonnageMt, 4.857);
+
+    const spacedNitroParsed = parseAnalyteReadings(
+      "Nitrofurans (AOZ / AMOZ / AHD / SEM): ND\nChloramphenicol N.D. (0.10 ug/kg)"
+    );
+    assert.equal(spacedNitroParsed.explicitlyPrintedKeys.has("nitrofurans"), true);
+    assert.equal(spacedNitroParsed.explicitlyPrintedKeys.has("aoz"), true);
+    assert.equal(spacedNitroParsed.explicitlyPrintedKeys.has("amoz"), true);
+    assert.equal(spacedNitroParsed.explicitlyPrintedKeys.has("ahd"), true);
+    assert.equal(spacedNitroParsed.explicitlyPrintedKeys.has("sem"), true);
+    assert.equal(
+      hasDoc04DigitalContentTrace(
+        "Chloramphenicol N.D. (0.10 ug/kg)",
+        "chloramphenicol",
+        "numeric",
+        0.1,
+        spacedNitroParsed.analytes,
+        false
+      ),
+      false
+    );
+    assert.equal(
+      hasDoc04DigitalContentTrace(
+        "Chloramphenicol N.D. (0.10 ug/kg)",
+        "chloramphenicol",
+        "nd",
+        0,
+        spacedNitroParsed.analytes,
+        false
+      ),
+      true
+    );
+    assert.equal(formatDateHuman("2026-00-04"), "2026-00-04");
+
+    // CodeRabbit Pass-2 Regression Checks: parenthesized (ND), feed-only suffix after drug row, Pond ID P04, excluding-ice net weight
+    const parenNdParsed = parseAnalyteReadings("Chloramphenicol (ND) | Malachite Green (ND)");
+    assert.equal(parenNdParsed.explicitlyPrintedKeys.has("chloramphenicol"), true);
+    assert.equal(parenNdParsed.details.chloramphenicol.raw, "ND");
+    assert.equal(parenNdParsed.explicitlyPrintedKeys.has("malachite_green"), true);
+
+    const excludingIceAndFeedSuffix = parseLotDossierDeterministic([
+      { docType: "caa_farm_id", fileName: "01.pdf", text: "CAA-AP-55110 Pond ID: P04" },
+      { docType: "hatchery_cert", fileName: "02.pdf", text: "Litopenaeus vannamei" },
+      {
+        docType: "input_log",
+        fileName: "03.pdf",
+        text: "Oxytetracycline applied 2026-11-15; standard feed only thereafter\nStandard feed only",
+      },
+      { docType: "mpeda_epht", fileName: "04.pdf", text: "Issue Date: 2026-11-24 | Chloramphenicol (ND)" },
+      {
+        docType: "harvest_slip",
+        fileName: "05.pdf",
+        text: "Lot ID: LOT-EXCL-ICE | Planned Harvest Date: 2026-11-30 | Net Weight: 4,857 kg (excluding ice)",
+      },
+    ]);
+    assert.equal(excludingIceAndFeedSuffix.extracted.pondNumber, "P-04");
+    assert.equal(excludingIceAndFeedSuffix.extracted.inputsUsed.length, 1);
+    assert.equal(excludingIceAndFeedSuffix.extracted.inputsUsed[0]?.name, "Oxytetracycline");
+    assert.equal(excludingIceAndFeedSuffix.extracted.tonnageVerified, true);
+    assert.equal(excludingIceAndFeedSuffix.extracted.tonnageMt, 4.857);
+
+    console.log(
+      "[PASS] Test Case 11 — Standalone Banned Doc 03 Input (Furazolidone) Blocked Despite Clean 6d e-PHT"
+    );
+  }
+
+  console.log("\n11/11 PASS");
 }
 
 main().catch((err) => {

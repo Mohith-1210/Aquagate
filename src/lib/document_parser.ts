@@ -138,20 +138,20 @@ export function scoreDocumentAcrossCategories(
   const headerSegment = `${normalizedName}\n${trimmedText.slice(0, 600)}`;
   const bodySegment = trimmedText.slice(600);
 
-  const scores: Record<MandatoryDocKey, number> = {
-    caa_farm_id: 0,
-    hatchery_cert: 0,
-    input_log: 0,
-    mpeda_epht: 0,
-    harvest_slip: 0,
-  };
-  const matchedTags: Record<MandatoryDocKey, string[]> = {
-    caa_farm_id: [],
-    hatchery_cert: [],
-    input_log: [],
-    mpeda_epht: [],
-    harvest_slip: [],
-  };
+  const scores = new Map<MandatoryDocKey, number>([
+    ["caa_farm_id", 0],
+    ["hatchery_cert", 0],
+    ["input_log", 0],
+    ["mpeda_epht", 0],
+    ["harvest_slip", 0],
+  ]);
+  const matchedTags = new Map<MandatoryDocKey, string[]>([
+    ["caa_farm_id", []],
+    ["hatchery_cert", []],
+    ["input_log", []],
+    ["mpeda_epht", []],
+    ["harvest_slip", []],
+  ]);
 
   for (const rule of WEIGHTED_CLASSIFICATION_RULES) {
     let score = 0;
@@ -175,20 +175,38 @@ export function scoreDocumentAcrossCategories(
         hasQualifyingSignal = true;
       }
     }
-    scores[rule.key] = hasQualifyingSignal ? score : 0;
-    matchedTags[rule.key] = hasQualifyingSignal ? tags : [];
+    scores.set(rule.key, hasQualifyingSignal ? score : 0);
+    matchedTags.set(rule.key, hasQualifyingSignal ? tags : []);
   }
 
   let topKey: MandatoryDocKey = "caa_farm_id";
   let topScore = -1;
   for (const key of MANDATORY_DOC_KEYS) {
-    if (scores[key] > topScore) {
-      topScore = scores[key];
+    const scoreVal = scores.get(key) ?? 0;
+    if (scoreVal > topScore) {
+      topScore = scoreVal;
       topKey = key;
     }
   }
 
-  return { scores, matchedTags, topKey, topScore };
+  return {
+    scores: {
+      caa_farm_id: scores.get("caa_farm_id") ?? 0,
+      hatchery_cert: scores.get("hatchery_cert") ?? 0,
+      input_log: scores.get("input_log") ?? 0,
+      mpeda_epht: scores.get("mpeda_epht") ?? 0,
+      harvest_slip: scores.get("harvest_slip") ?? 0,
+    },
+    matchedTags: {
+      caa_farm_id: matchedTags.get("caa_farm_id") ?? [],
+      hatchery_cert: matchedTags.get("hatchery_cert") ?? [],
+      input_log: matchedTags.get("input_log") ?? [],
+      mpeda_epht: matchedTags.get("mpeda_epht") ?? [],
+      harvest_slip: matchedTags.get("harvest_slip") ?? [],
+    },
+    topKey,
+    topScore,
+  };
 }
 
 export function classifyDocumentByContentAndName(

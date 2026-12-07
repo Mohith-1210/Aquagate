@@ -93,8 +93,10 @@ function readAnalyteValue(
   analytesMap: Partial<Record<CanonicalAnalyteKey, number>> | undefined,
   key: CanonicalAnalyteKey
 ): number {
-  if (analytesMap && typeof analytesMap[key] === "number") {
-    return analytesMap[key] ?? 0;
+  if (analytesMap) {
+    for (const [k, v] of Object.entries(analytesMap)) {
+      if (k === key && typeof v === "number") return v;
+    }
   }
   const direct = extracted.labAnalytesUgKg.find((a) => a.key === key)?.measuredUgKg;
   if (typeof direct === "number") return direct;

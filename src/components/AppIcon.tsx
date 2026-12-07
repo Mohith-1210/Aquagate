@@ -85,49 +85,6 @@ export type AppIconName =
   | "verified"
   | "warning";
 
-const ICON_COMPONENTS: Record<AppIconName, React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
-  add: Plus,
-  archive: Archive,
-  assignment: ClipboardList,
-  check_box: CheckSquare,
-  check_box_outline_blank: Square,
-  check_circle: CheckCircle2,
-  checklist: ListChecks,
-  chevron_right: ChevronRight,
-  close: X,
-  delete_forever: Trash2,
-  description: FileText,
-  document_scanner: ScanLine,
-  download: Download,
-  drive_folder_upload: FolderUp,
-  engineering: Wrench,
-  error: AlertCircle,
-  event_upcoming: CalendarClock,
-  expand_less: ChevronUp,
-  expand_more: ChevronDown,
-  fact_check: FileCheck2,
-  folder_open: FolderOpen,
-  gpp_bad: ShieldAlert,
-  help_outline: HelpCircle,
-  history: History,
-  image: ImageIcon,
-  inventory_2: Package,
-  menu: Menu,
-  photo_camera: Camera,
-  picture_as_pdf: FileDown,
-  play_circle: PlayCircle,
-  progress_activity: Loader2,
-  public: Globe,
-  radio_button_unchecked: Circle,
-  schedule: Clock,
-  search: Search,
-  shield_locked: ShieldCheck,
-  table_view: Table,
-  upload_file: FileUp,
-  verified: BadgeCheck,
-  warning: AlertTriangle,
-};
-
 /**
  * Renders a crisp, zero-network SVG icon from `lucide-react` as an inline element.
  * Always sets `aria-hidden="true"` since assistive labels reside on parent controls.
@@ -139,6 +96,86 @@ export function AppIcon({
   name: AppIconName;
   className?: string;
 }) {
-  const Icon = ICON_COMPONENTS[name];
-  return <Icon className={className} aria-hidden={true} />;
+  switch (name) {
+    case "add":
+      return <Plus className={className} aria-hidden={true} />;
+    case "archive":
+      return <Archive className={className} aria-hidden={true} />;
+    case "assignment":
+      return <ClipboardList className={className} aria-hidden={true} />;
+    case "check_box":
+      return <CheckSquare className={className} aria-hidden={true} />;
+    case "check_box_outline_blank":
+      return <Square className={className} aria-hidden={true} />;
+    case "check_circle":
+      return <CheckCircle2 className={className} aria-hidden={true} />;
+    case "checklist":
+      return <ListChecks className={className} aria-hidden={true} />;
+    case "chevron_right":
+      return <ChevronRight className={className} aria-hidden={true} />;
+    case "close":
+      return <X className={className} aria-hidden={true} />;
+    case "delete_forever":
+      return <Trash2 className={className} aria-hidden={true} />;
+    case "description":
+      return <FileText className={className} aria-hidden={true} />;
+    case "document_scanner":
+      return <ScanLine className={className} aria-hidden={true} />;
+    case "download":
+      return <Download className={className} aria-hidden={true} />;
+    case "drive_folder_upload":
+      return <FolderUp className={className} aria-hidden={true} />;
+    case "engineering":
+      return <Wrench className={className} aria-hidden={true} />;
+    case "error":
+      return <AlertCircle className={className} aria-hidden={true} />;
+    case "event_upcoming":
+      return <CalendarClock className={className} aria-hidden={true} />;
+    case "expand_less":
+      return <ChevronUp className={className} aria-hidden={true} />;
+    case "expand_more":
+      return <ChevronDown className={className} aria-hidden={true} />;
+    case "fact_check":
+      return <FileCheck2 className={className} aria-hidden={true} />;
+    case "folder_open":
+      return <FolderOpen className={className} aria-hidden={true} />;
+    case "gpp_bad":
+      return <ShieldAlert className={className} aria-hidden={true} />;
+    case "help_outline":
+      return <HelpCircle className={className} aria-hidden={true} />;
+    case "history":
+      return <History className={className} aria-hidden={true} />;
+    case "image":
+      return <ImageIcon className={className} aria-hidden={true} />;
+    case "inventory_2":
+      return <Package className={className} aria-hidden={true} />;
+    case "menu":
+      return <Menu className={className} aria-hidden={true} />;
+    case "photo_camera":
+      return <Camera className={className} aria-hidden={true} />;
+    case "picture_as_pdf":
+      return <FileDown className={className} aria-hidden={true} />;
+    case "play_circle":
+      return <PlayCircle className={className} aria-hidden={true} />;
+    case "progress_activity":
+      return <Loader2 className={className} aria-hidden={true} />;
+    case "public":
+      return <Globe className={className} aria-hidden={true} />;
+    case "radio_button_unchecked":
+      return <Circle className={className} aria-hidden={true} />;
+    case "schedule":
+      return <Clock className={className} aria-hidden={true} />;
+    case "search":
+      return <Search className={className} aria-hidden={true} />;
+    case "shield_locked":
+      return <ShieldCheck className={className} aria-hidden={true} />;
+    case "table_view":
+      return <Table className={className} aria-hidden={true} />;
+    case "upload_file":
+      return <FileUp className={className} aria-hidden={true} />;
+    case "verified":
+      return <BadgeCheck className={className} aria-hidden={true} />;
+    case "warning":
+      return <AlertTriangle className={className} aria-hidden={true} />;
+  }
 }

@@ -198,9 +198,18 @@ export function evaluateIntegrityAndVerdict(
   };
 
   // Evaluate market pass/fail buckets
-  const marketCodes: MarketCode[] = ["USA", "EU", "Japan", "China"];
-  const passingMarkets = marketCodes.filter((c) => compliance.markets[c].status === "PASS");
-  const failingMarkets = marketCodes.filter((c) => compliance.markets[c].status === "FAIL");
+  const marketStatusPairs: Array<[MarketCode, "PASS" | "FAIL"]> = [
+    ["USA", compliance.markets.USA.status],
+    ["EU", compliance.markets.EU.status],
+    ["Japan", compliance.markets.Japan.status],
+    ["China", compliance.markets.China.status],
+  ];
+  const passingMarkets = marketStatusPairs
+    .filter(([, status]) => status === "PASS")
+    .map(([code]) => code);
+  const failingMarkets = marketStatusPairs
+    .filter(([, status]) => status === "FAIL")
+    .map(([code]) => code);
 
   // Compute Safe Harvest Delay from permitted Doc 03 withdrawal period or OTC MRL exceedances
   let safeHarvestDelayDays = 0;
@@ -556,7 +565,9 @@ export function evaluateIntegrityAndVerdict(
     const safeDate = addDaysIso(extracted.harvestDate, safeHarvestDelayDays);
     const activeWithdrawalIncomplete = activeTreatmentWithdrawalHold;
     const effectivePassingMarkets = activeWithdrawalIncomplete ? [] : passingMarkets;
-    const effectiveFailingMarkets = activeWithdrawalIncomplete ? marketCodes : failingMarkets;
+    const effectiveFailingMarkets: MarketCode[] = activeWithdrawalIncomplete
+      ? ["USA", "EU", "Japan", "China"]
+      : failingMarkets;
     const passStr = effectivePassingMarkets.length > 0 ? effectivePassingMarkets.join(" & ") : "None yet";
     const failStr = effectiveFailingMarkets.length > 0 ? effectiveFailingMarkets.join(" & ") : "Target Markets";
     return {

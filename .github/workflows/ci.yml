@@ -1,0 +1,46 @@
+name: AquaGate CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Dead Code, Test, Build & Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: ESLint (React, a11y & security rules)
+        run: npm run lint
+
+      - name: Dead-code & unused dependency check (knip)
+        run: npx knip
+
+      - name: Deterministic & security unit verification (11 cases)
+        run: npm test
+
+      - name: Next.js production build
+        run: npm run build
+
+      - name: NPM high/critical vulnerability audit
+        run: npm audit --audit-level=high

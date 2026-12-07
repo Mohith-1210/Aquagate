@@ -43,7 +43,8 @@ export function formatDateHuman(isoDate: string | undefined | null): string {
   const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return isoDate.trim();
   const monIdx = Number(m[2]) - 1;
-  const mon = SHORT_MONTHS[monIdx];
+  if (monIdx < 0 || monIdx >= SHORT_MONTHS.length) return isoDate.trim();
+  const mon = SHORT_MONTHS.at(monIdx);
   if (!mon) return isoDate.trim();
   return `${m[3]} ${mon} ${m[1]}`;
 }

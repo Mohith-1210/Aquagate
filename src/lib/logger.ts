@@ -21,7 +21,7 @@ export function redactSensitiveString(input: string): string {
     // 12-digit Aadhaar numbers (with optional spaces or hyphens)
     .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[REDACTED]")
     // 10-digit Indian mobile numbers (with optional +91 prefix)
-    .replace(/(?:\+91[\s-]?)?\b[6-9]\d{9}\b/g, "[REDACTED]")
+    .replace(/\+91[ -]?[6-9]\d{9}\b|\b[6-9]\d{9}\b/g, "[REDACTED]")
     // Decimal GPS coordinate pairs (e.g. 16.9891° N, 82.2475° E or 16.9891, 82.2475)
     .replace(
       /\b\d{1,2}\.\d{3,6}\s*°?\s*[NS]?\s*[,;/]\s*\d{1,3}\.\d{3,6}\s*°?\s*[EW]?\b/gi,
@@ -43,15 +43,15 @@ export function redactSensitiveData(value: unknown, depth = 0): unknown {
     return value.map((item) => redactSensitiveData(item, depth + 1));
   }
   if (typeof value === "object") {
-    const out: Record<string, unknown> = {};
+    const entries: Array<[string, unknown]> = [];
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (SENSITIVE_KEY_RX.test(k)) {
-        out[k] = "[REDACTED]";
+        entries.push([k, "[REDACTED]"]);
       } else {
-        out[k] = redactSensitiveData(v, depth + 1);
+        entries.push([k, redactSensitiveData(v, depth + 1)]);
       }
     }
-    return out;
+    return Object.fromEntries(entries);
   }
   return String(value);
 }

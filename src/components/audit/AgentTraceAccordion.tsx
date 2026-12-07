@@ -59,7 +59,7 @@ export function AgentTraceAccordion({
             >
               {steps.map((st, idx) => {
                 const isExpanded = expandedAgentId === st.id;
-                const stageMeta = LIVE_AGENT_STAGES[idx];
+                const stageMeta = LIVE_AGENT_STAGES.at(idx);
                 return (
                   <div key={st.id} className="flex flex-col gap-1.5">
                     <button

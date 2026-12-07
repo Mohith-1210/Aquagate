@@ -3,16 +3,18 @@
 import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { InspectionRuleComparator } from "@/components/audit/InspectionRuleComparator";
+import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
 import type { DocReasoningRow } from "@/lib/doc-highlight-queries";
 import type { AuditRunResult } from "@/types/audit";
 
-/** Accessible right-panel live agent reasoning feed + 4-rule comparator (keeps 60ms timer out of polite ARIA live announcements). */
+/** Accessible right-panel live agent reasoning feed + 4-rule comparator with isolated timer display. */
 export function InspectionFeedPanel({
   reasoningSteps,
   auditResult,
   activeDocIndex,
   subPhase,
-  elapsedMs,
+  sessionKey,
+  totalMs,
   isRunning,
   isFinished,
 }: {
@@ -20,11 +22,12 @@ export function InspectionFeedPanel({
   auditResult: AuditRunResult | null;
   activeDocIndex: number;
   subPhase: "reading" | "locating" | "highlighting";
-  elapsedMs: number;
+  sessionKey: number;
+  totalMs: number;
   isRunning: boolean;
   isFinished: boolean;
 }) {
-  const activeStep = reasoningSteps[activeDocIndex];
+  const activeStep = reasoningSteps.at(activeDocIndex);
   const liveStatusAnnouncement = isFinished && auditResult
     ? `Inspection complete: ${auditResult.verdictStatus}.`
     : activeStep
@@ -42,11 +45,19 @@ export function InspectionFeedPanel({
           <span className="font-label text-label-sm uppercase tracking-wider text-on-surface-variant">
             Live Agent Reasoning Feed
           </span>
-          <span aria-live="off" className="font-mono text-[10px] text-on-terracotta-soft tabular-nums">
-            {auditResult
-              ? `${auditResult.extracted.extractionSource} · Live`
-              : `Running ${(elapsedMs / 1000).toFixed(1)}s…`}
-          </span>
+          {auditResult ? (
+            <span aria-live="off" className="font-mono text-[10px] text-on-terracotta-soft tabular-nums">
+              {auditResult.extracted.extractionSource} · Live
+            </span>
+          ) : (
+            <LiveElapsedClock
+              sessionKey={sessionKey}
+              isRunning={isRunning}
+              totalMs={totalMs}
+              prefix="Running "
+              className="font-mono text-[10px] text-on-terracotta-soft tabular-nums"
+            />
+          )}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -88,17 +99,24 @@ export function InspectionFeedPanel({
                     <span className="font-mono text-[10.5px] font-semibold text-on-surface truncate">
                       {row.header}
                     </span>
-                    <span aria-live="off" className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0">
-                      {isActive
-                        ? `${(elapsedMs / 1000).toFixed(1)}s`
-                        : isDone
+                    {isActive ? (
+                      <LiveElapsedClock
+                        sessionKey={sessionKey}
+                        isRunning={isRunning}
+                        totalMs={totalMs}
+                        className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0"
+                      />
+                    ) : (
+                      <span className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0">
+                        {isDone
                           ? row.statusTone === "crimson"
                             ? "FLAG"
                             : row.statusTone === "ochre"
                               ? "DELAY"
                               : "VERIFIED"
                           : "Queued"}
-                    </span>
+                      </span>
+                    )}
                   </div>
 
                   {!isQueued ? (

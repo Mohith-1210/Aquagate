@@ -144,9 +144,9 @@ function findTokenAwareMatchIndex(haystack: string, needle: string): number {
     const idx = haystack.indexOf(needle, fromIndex);
     if (idx === -1) return -1;
 
-    const prevCh = idx > 0 ? haystack[idx - 1] : "";
+    const prevCh = idx > 0 ? haystack.charAt(idx - 1) : "";
     const nextIdx = idx + needle.length;
-    const nextCh = nextIdx < haystack.length ? haystack[nextIdx] : "";
+    const nextCh = nextIdx < haystack.length ? haystack.charAt(nextIdx) : "";
 
     const badPrefix = isLeadingDigit && /[\d.]/.test(prevCh);
     const badSuffix = isTrailingDigit && /[\d.]/.test(nextCh);
@@ -177,7 +177,8 @@ export function locateBestTextBoxAcrossPages(
 
     for (const pageData of pages) {
       for (let lineIdx = 0; lineIdx < pageData.lines.length; lineIdx++) {
-        const line = pageData.lines[lineIdx];
+        const line = pageData.lines.at(lineIdx);
+        if (!line) continue;
         const lowerLine = line.text.toLowerCase();
         const matchIdx = findTokenAwareMatchIndex(lowerLine, cleanNeedle);
         if (matchIdx === -1) continue;

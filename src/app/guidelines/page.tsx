@@ -21,6 +21,21 @@ const REGION_TABS: { key: RegionKey; label: string }[] = [
   { key: "china", label: "China (GACC)" },
 ];
 
+function getRegionGuidelines(region: RegionKey) {
+  switch (region) {
+    case "caa":
+      return rules.guidelinesDirectory.caa;
+    case "usa":
+      return rules.guidelinesDirectory.usa;
+    case "eu":
+      return rules.guidelinesDirectory.eu;
+    case "japan":
+      return rules.guidelinesDirectory.japan;
+    case "china":
+      return rules.guidelinesDirectory.china;
+  }
+}
+
 /** Searchable 5-jurisdiction regulatory threshold and live US FDA border alerts reference page. */
 export default function CountryGuidelinesPage() {
   const [activeRegion, setActiveRegion] = useState<RegionKey>("caa");
@@ -54,7 +69,7 @@ export default function CountryGuidelinesPage() {
   }, []);
 
   const q = query.trim().toLowerCase();
-  const data = rules.guidelinesDirectory[activeRegion];
+  const data = getRegionGuidelines(activeRegion);
 
   const bannedRows: GuidelineRow[] = useMemo(
     () =>
@@ -110,15 +125,18 @@ export default function CountryGuidelinesPage() {
 
   const matchCountsByRegion = useMemo(() => {
     if (!q) return null;
-    const out: Record<RegionKey, number> = { caa: 0, usa: 0, eu: 0, japan: 0, china: 0 };
-    (Object.keys(out) as RegionKey[]).forEach((k) => {
-      const reg = rules.guidelinesDirectory[k];
-      out[k] =
+    const out = new Map<RegionKey, number>();
+    const regions: RegionKey[] = ["caa", "usa", "eu", "japan", "china"];
+    for (const k of regions) {
+      const reg = getRegionGuidelines(k);
+      out.set(
+        k,
         reg.banned.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
-        reg.mrls.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
-        reg.validity.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
-        reg.enforcement.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length;
-    });
+          reg.mrls.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
+          reg.validity.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
+          reg.enforcement.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length
+      );
+    }
     return out;
   }, [q]);
 
@@ -158,7 +176,7 @@ export default function CountryGuidelinesPage() {
           >
             {REGION_TABS.map((tab) => {
               const active = activeRegion === tab.key;
-              const matchCount = matchCountsByRegion?.[tab.key];
+              const matchCount = matchCountsByRegion?.get(tab.key);
               return (
                 <button
                   key={tab.key}

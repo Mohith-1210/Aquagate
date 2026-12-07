@@ -212,8 +212,8 @@ export function useAuditWorkspace() {
         );
         const assignedBatch = assignOptimalOneToOneSlots(batchResults, occupied);
         const additions: UploadedDocumentItem[] = files.map((file, idx) => {
-          const preSlotDocType = batchResults[idx]?.docType ?? "unrecognized";
-          const cls = assignedBatch[idx] ?? {
+          const preSlotDocType = batchResults.at(idx)?.docType ?? "unrecognized";
+          const cls = assignedBatch.at(idx) ?? {
             fileName: file.name,
             docType: "unrecognized",
             confidence: "low",
@@ -428,7 +428,7 @@ export function useAuditWorkspace() {
 
   return {
     mode,
-    greeting: GREETINGS[greetingIdx],
+    greeting: GREETINGS.at(greetingIdx) ?? GREETINGS[0],
     uploadedDocs,
     submittedFiles,
     isClassifying,

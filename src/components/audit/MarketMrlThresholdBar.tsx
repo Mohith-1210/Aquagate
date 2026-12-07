@@ -9,8 +9,8 @@ export const LIVE_AGENT_TOTAL_MS = 11000;
 function deriveFallbackThresholdBar(m: MarketVerdictCard): MarketThresholdBarData {
   if (m.thresholdBar) return m.thresholdBar;
   const numFrom = (s: string) => {
-    const match = s.match(/([0-9]+(?:\.[0-9]+)?)/);
-    return match ? Number(match[1]) : 0;
+    const match = /\d+\.\d+|\d+/.exec(s);
+    return match ? Number(match[0]) : 0;
   };
   const measuredValue = numFrom(m.measured);
   const limitValue =

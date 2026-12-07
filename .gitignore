@@ -10,31 +10,28 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
+# testing & coverage
 /coverage
+coverage/
 
-# next.js
+# next.js & build artifacts
 /.next/
+.next/
 /out/
-
-# production
 /build
 
-# misc
-.DS_Store
-*.pem
-
-# debug
+# logs & local state
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+.DS_Store
+*.pem
 
 # env files (strictly exclude secrets, allow template)
 .env
-.env.local
-.env*.local
-.env.*
+.env*
 !.env.example
 
 # vercel
@@ -44,15 +41,14 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Presentation generator workspace
-ppt-master/
-
-# Antigravity Awesome Skills & Local Agent Tooling
+# Antigravity, IDE agents & cloned skill tooling (never commit to repo)
 .agent/
 .agents/
-.gsd/
+.claude/
+.cursor/
 .gemini/
+.gsd/
+ppt-master/
 PRD.md
 progress.txt
-
 .coderabbit-lessons.md
