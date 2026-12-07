@@ -3,7 +3,7 @@ import { CAA_BANNED_NAME_RX } from "@/lib/caa-ban-registry";
 import { addDaysIso, diffCalendarDays } from "@/lib/deterministic-parser";
 import type { ExtractedInputUsage, ExtractedLotData, SafeHarvestTimeline } from "@/types/audit";
 
-export interface CompletedTreatmentRecord {
+interface CompletedTreatmentRecord {
   inp: ExtractedInputUsage;
   wdDays: number;
   appliedDate: string;

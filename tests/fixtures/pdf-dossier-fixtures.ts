@@ -1,5 +1,4 @@
 import { jsPDF } from "jspdf";
-import { zipSync, strToU8 } from "fflate";
 import { NextRequest } from "next/server";
 
 /** Renders readable text lines into a valid compressed `%PDF-1.4` binary buffer using `jsPDF`. */
@@ -112,9 +111,6 @@ export function buildSpoofedMzPdfFile(name = "spoofed_malware.pdf"): File {
 
 /** Wraps a FormData payload into a `Request` suitable for calling App Router `POST` handlers directly. */
 export function buildFormDataRequest(urlPath: string, formData: FormData, ip = "198.51.100.10"): Request {
-  // Keep unused import fflate cleanly out unless needed elsewhere; build clean NextRequest
-  void zipSync;
-  void strToU8;
   return new NextRequest(`http://localhost:3000${urlPath}`, {
     method: "POST",
     body: formData,
