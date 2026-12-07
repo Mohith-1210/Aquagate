@@ -41,15 +41,17 @@ export default function RootLayout({
     >
       <head>
         <meta name="darkreader-lock" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
-          rel="stylesheet"
-        />
       </head>
       <body
         suppressHydrationWarning
         className="min-h-full bg-surface text-on-surface font-body antialiased overflow-x-hidden selection:bg-terracotta/20 selection:text-espresso"
       >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-full focus:bg-[#261A14] focus:text-[#FAF6F0] focus:font-label focus:text-label-sm focus:outline-2 focus:outline-[#D95D39] focus:outline-offset-2"
+        >
+          Skip to main content
+        </a>
         <MaintenanceGate initialMaintenance={process.env.NEXT_PUBLIC_MAINTENANCE_MODE === "true"}>
           {children}
         </MaintenanceGate>

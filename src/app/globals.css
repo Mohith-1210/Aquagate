@@ -134,23 +134,10 @@
   --transition-duration-surface-enter: 240ms;
 }
 
-.material-symbols-outlined,
-.material-symbols-rounded,
-.material-symbols-sharp,
-.material-icons {
-  font-family: "Material Symbols Outlined";
-  font-weight: normal;
-  font-style: normal;
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  line-height: 1 !important;
-  box-sizing: content-box;
-  overflow: hidden;
-  white-space: nowrap;
-  direction: ltr;
-  vertical-align: middle;
-  -webkit-font-smoothing: antialiased;
+/* Crisp accessible keyboard focus rings */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #D95D39;
+  outline-offset: 2px;
 }
 
 @keyframes coastal-drift {

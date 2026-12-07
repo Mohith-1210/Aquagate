@@ -16,14 +16,27 @@ export function createRequestId(): string {
   return randomUUID();
 }
 
+/**
+ * Resolves the caller IP address only from trusted reverse-proxy headers
+ * (`x-vercel-forwarded-for` on Vercel deployments or `x-real-ip` / rightmost hop when `TRUST_PROXY=true`).
+ * Ignores raw caller-spoofed `x-forwarded-for` values when proxy trust is disabled.
+ */
 export function getClientIp(request: Request): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) {
-    const first = fwd.split(",")[0]?.trim();
-    if (first) return first;
+  if (process.env.VERCEL === "1" || process.env.VERCEL === "true") {
+    const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+    if (vercelIp) return vercelIp;
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
   }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+  if (process.env.TRUST_PROXY === "true") {
+    const fwd = request.headers.get("x-forwarded-for");
+    if (fwd) {
+      const rightMostHop = fwd.split(",").at(-1)?.trim();
+      if (rightMostHop) return rightMostHop;
+    }
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
+  }
   return "127.0.0.1";
 }
 
@@ -310,4 +323,17 @@ export async function withTimeoutAndSingleRetry<T>(
   }
 
   throw lastErr instanceof Error ? lastErr : new Error("Bounded upstream request failed");
+}
+
+/**
+ * Escapes delimiter breakout attempts and wraps extracted text inside passive-data
+ * `<UNTRUSTED_DOCUMENT_TEXT>` boundaries before inclusion in LLM prompts.
+ *
+ * @param text - Raw extracted text from an uploaded PDF or image.
+ * @param maxLen - Optional maximum character cap passed through {@link sanitizeText}.
+ * @returns Prompt-safe delimited string treating document content as untrusted data.
+ */
+export function wrapUntrustedDocumentText(text: string, maxLen = 14000): string {
+  const cleaned = sanitizeText(text, maxLen).replace(/<\/?UNTRUSTED_DOCUMENT_TEXT>/gi, "[redacted-tag]");
+  return `<UNTRUSTED_DOCUMENT_TEXT>\n${cleaned}\n</UNTRUSTED_DOCUMENT_TEXT>`;
 }

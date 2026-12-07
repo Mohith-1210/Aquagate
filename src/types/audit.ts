@@ -1,3 +1,4 @@
+/** Mandatory pre-harvest document slot identifiers required for a complete dossier. */
 export type MandatoryDocKey =
   | "caa_farm_id"
   | "hatchery_cert"
@@ -5,6 +6,10 @@ export type MandatoryDocKey =
   | "mpeda_epht"
   | "harvest_slip";
 
+/** Canonical semantic alias for {@link MandatoryDocKey}. */
+export type DocumentSlot = MandatoryDocKey;
+
+/** Possible slot assignment outcomes including unrecognized uploads. */
 export type ClassifiedDocType = MandatoryDocKey | "unrecognized";
 
 export interface ClassifyFileResult {
@@ -36,6 +41,7 @@ export interface ExtractedInputUsage {
   pageCitation: string;
 }
 
+/** Quantitative or ND laboratory analyte measurement parsed from Doc 04. */
 export interface ExtractedAnalyte {
   key: string;
   name: string;
@@ -44,6 +50,9 @@ export interface ExtractedAnalyte {
   sourceFile?: string;
   pageCitation: string;
 }
+
+/** Semantic alias for {@link ExtractedAnalyte}. */
+export type ResidueFinding = ExtractedAnalyte;
 
 export interface DocumentClaimRecord {
   docType: MandatoryDocKey;
@@ -59,6 +68,7 @@ export interface DocumentClaimRecord {
   documentDate?: string;
 }
 
+/** Normalized lot-level dossier metadata and measurements extracted across all 5 files. */
 export interface ExtractedLotData {
   lotId: string;
   farmId: string;
@@ -90,6 +100,9 @@ export interface ExtractedLotData {
     | "gemini-2.5-flash-ocr"
     | "deterministic-parser";
 }
+
+/** Semantic alias for {@link ExtractedLotData}. */
+export type ExtractedDossier = ExtractedLotData;
 
 export interface IntegrityConflict {
   field: string;
@@ -138,6 +151,7 @@ export interface MarketThresholdBarData {
   unavailable?: boolean;
 }
 
+/** Per-market residue threshold comparison result rendered in verdict cards and PDFs. */
 export interface MarketVerdictCard {
   name: string;
   code: "USA" | "EU" | "Japan" | "China";
@@ -152,6 +166,9 @@ export interface MarketVerdictCard {
   thresholdValueUgKg?: number;
   thresholdBar?: MarketThresholdBarData;
 }
+
+/** Semantic alias for {@link MarketVerdictCard}. */
+export type MarketDecision = MarketVerdictCard;
 
 export interface FdaRefusalEntry {
   importAlert: string;
@@ -170,6 +187,10 @@ export interface FdaRefusalsContext {
   recentRefusals: FdaRefusalEntry[];
 }
 
+/** Semantic alias for {@link AuditVerdictStatus}. */
+export type ComplianceVerdict = AuditVerdictStatus;
+
+/** Full persisted pre-harvest audit verdict payload including 4-agent traces and market routing. */
 export interface AuditRunResult {
   id: string;
   created_at: string;
@@ -196,6 +217,9 @@ export interface AuditRunResult {
   sha256Seal?: string;
   fdaContext?: FdaRefusalsContext;
 }
+
+/** Semantic alias for {@link AuditRunResult}. */
+export type AuditResult = AuditRunResult;
 
 export interface IncompleteDossierResponse {
   incompleteDossier: true;

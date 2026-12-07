@@ -7,7 +7,7 @@ export default function TermsOfServicePage() {
     <AppShell activeNav="audit">
       <article className="max-w-3xl w-full mx-auto px-6 sm:px-gutter-xl py-8 flex flex-col gap-6">
         <header className="border-b border-outline pb-4 flex flex-col gap-1.5">
-          <p className="font-mono text-mono-sm text-terracotta uppercase tracking-wider">
+          <p className="font-mono text-mono-sm text-on-terracotta-soft uppercase tracking-wider">
             Regulatory Decision-Support Terms
           </p>
           <h1 className="font-headline text-[30px] leading-[36px] sm:text-headline-lg text-on-surface">
@@ -55,7 +55,7 @@ export default function TermsOfServicePage() {
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
             Importing-country MRLs, RPAs, and border inspection orders change periodically. Reference our{" "}
-            <Link href="/guidelines" className="text-terracotta underline underline-offset-2">
+            <Link href="/guidelines" className="text-on-terracotta-soft underline underline-offset-2 font-medium">
               Country Guidelines
             </Link>{" "}
             and official gazette notifications before shipping. AquaGate is provided &ldquo;as is&rdquo; without warranty of uninterrupted availability or border admission.

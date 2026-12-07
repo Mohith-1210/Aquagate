@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AppIcon } from "@/components/AppIcon";
 import { AppShell } from "@/components/AppShell";
+import { HistoryLedgerTable } from "@/components/history/HistoryLedgerTable";
 import {
   downloadBackupCsv,
   downloadBackupJson,
@@ -24,6 +26,7 @@ const STATUS_FILTERS: { key: FilterStatus; label: string }[] = [
   { key: "Blocked", label: "Blocked" },
 ];
 
+/** Local browser compliance audit history ledger supporting soft-delete archival, search, and backup exports. */
 export default function HistoryPage() {
   const [allReports, setAllReports] = useState<AuditRunResult[]>([]);
   const [showArchived, setShowArchived] = useState(false);
@@ -48,33 +51,34 @@ export default function HistoryPage() {
   );
 
   const visibleReports = useMemo(
-    () =>
-      showArchived
-        ? allReports
-        : allReports.filter((r) => r.deleted_at === null),
+    () => (showArchived ? allReports : allReports.filter((r) => r.deleted_at === null)),
     [allReports, showArchived]
   );
 
-  const handleSoftDelete = (id: string) => {
+  const handleSoftDelete = useCallback((id: string) => {
     setAllReports(softDeleteAuditRun(id));
-  };
+  }, []);
 
-  const handleRestore = (id: string) => {
+  const handleRestore = useCallback((id: string) => {
     setAllReports(restoreAuditRun(id));
-  };
+  }, []);
 
-  const handleArchiveAll = () => {
+  const handleArchiveAll = useCallback(() => {
     setAllReports(softDeleteAllAuditHistory());
-  };
+  }, []);
 
-  const handleEraseAllLocalData = () => {
+  const handleEraseAllLocalData = useCallback(() => {
     eraseAllLocalData();
     setAllReports([]);
     setShowArchived(false);
     setActiveStatus("all");
     setSearchTerm("");
     setConfirmEraseOpen(false);
-  };
+  }, []);
+
+  const handleDownloadPdf = useCallback((report: AuditRunResult) => {
+    void downloadAuditPdfReport(report);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -88,12 +92,6 @@ export default function HistoryPage() {
       return matchesStatus && matchesQuery;
     });
   }, [visibleReports, activeStatus, searchTerm]);
-
-  const badgeTone = {
-    sage: "bg-sage-soft text-on-sage-soft",
-    ochre: "bg-ochre-soft text-on-ochre-soft",
-    crimson: "bg-crimson-soft text-on-crimson-soft",
-  };
 
   return (
     <AppShell activeNav="history">
@@ -116,9 +114,7 @@ export default function HistoryPage() {
                   onClick={() => downloadBackupJson(allReports)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-on-surface hover:border-outline-strong font-label text-label-sm transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    download
-                  </span>
+                  <AppIcon name="download" className="w-[15px] h-[15px]" />
                   <span>Export Backup (JSON)</span>
                 </button>
                 <button
@@ -126,9 +122,7 @@ export default function HistoryPage() {
                   onClick={() => downloadBackupCsv(allReports)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-on-surface hover:border-outline-strong font-label text-label-sm transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    table_view
-                  </span>
+                  <AppIcon name="table_view" className="w-[15px] h-[15px]" />
                   <span>Export Backup (CSV)</span>
                 </button>
                 {activeCount > 0 && (
@@ -137,9 +131,7 @@ export default function HistoryPage() {
                     onClick={handleArchiveAll}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-on-surface-variant hover:text-on-ochre-soft hover:border-ochre font-label text-label-sm transition-colors cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      archive
-                    </span>
+                    <AppIcon name="archive" className="w-[15px] h-[15px]" />
                     <span>Archive All</span>
                   </button>
                 )}
@@ -148,9 +140,7 @@ export default function HistoryPage() {
                   onClick={() => setConfirmEraseOpen((v) => !v)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-elevated border border-outline text-on-surface-variant hover:text-on-crimson-soft hover:border-crimson font-label text-label-sm transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    delete_forever
-                  </span>
+                  <AppIcon name="delete_forever" className="w-[15px] h-[15px]" />
                   <span>Erase All Local Data</span>
                 </button>
               </div>
@@ -186,20 +176,19 @@ export default function HistoryPage() {
 
           {allReports.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-              <label className="relative flex items-center w-full max-w-md">
-                <span
-                  className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3.5 pointer-events-none"
-                  aria-hidden="true"
-                >
-                  search
-                </span>
+              <label htmlFor="history-search" className="relative flex items-center w-full max-w-md">
+                <span className="sr-only">Search audit history by Lot ID or CAA Farm ID</span>
+                <AppIcon
+                  name="search"
+                  className="w-[18px] h-[18px] text-on-surface-variant absolute left-3.5 pointer-events-none"
+                />
                 <input
                   id="history-search"
                   type="search"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search by Lot ID or CAA Farm ID..."
-                  className="w-full pl-10 pr-4 py-2 rounded-full bg-surface-elevated border border-outline text-on-surface font-body text-body-md placeholder:text-on-surface-variant focus:border-terracotta focus:ring-1 focus:ring-terracotta focus:outline-none"
+                  className="w-full pl-10 pr-4 py-2 rounded-full bg-surface-elevated border border-outline text-on-surface font-body text-body-md placeholder:text-on-surface-variant focus:border-terracotta focus:ring-1 focus:ring-terracotta"
                 />
               </label>
 
@@ -211,6 +200,7 @@ export default function HistoryPage() {
                       <button
                         key={f.key}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setActiveStatus(f.key)}
                         className={
                           active
@@ -244,15 +234,12 @@ export default function HistoryPage() {
         </header>
 
         {visibleReports.length === 0 ? (
-          /* Refined Empty State when 0 visible audits exist */
           <section
             aria-label="Empty audit archive"
             className="bg-surface-elevated border border-outline rounded-xl p-10 sm:p-14 flex flex-col items-center justify-center text-center gap-gutter-md"
           >
-            <div className="w-12 h-12 rounded-full bg-surface border border-outline flex items-center justify-center text-terracotta">
-              <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-                inventory_2
-              </span>
+            <div className="w-12 h-12 rounded-full bg-surface border border-outline flex items-center justify-center text-on-terracotta-soft">
+              <AppIcon name="inventory_2" className="w-6 h-6" />
             </div>
             <div className="flex flex-col gap-1 max-w-md">
               <h2 className="font-headline text-headline-md text-on-surface">
@@ -283,119 +270,12 @@ export default function HistoryPage() {
             </div>
           </section>
         ) : (
-          /* Minimalist Hairline-Bordered History Table */
-          <section aria-label="Saved compliance reports">
-            <div className="bg-surface-elevated border border-outline rounded overflow-x-auto w-full">
-              <table className="w-full text-left border-collapse min-w-[780px]">
-                <thead>
-                  <tr className="border-b border-outline bg-surface-subtle">
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
-                      Lot ID
-                    </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
-                      CAA Farm ID
-                    </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
-                      Date / Time
-                    </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
-                      Eligible Countries
-                    </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
-                      Verdict
-                    </th>
-                    <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase text-right">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline">
-                  {filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-gutter-md py-8 text-center font-body text-body-sm text-on-surface-variant">
-                        No saved compliance audits match the current filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    filtered.map((r) => {
-                      const isArchived = r.deleted_at !== null;
-                      return (
-                        <tr
-                          key={r.id}
-                          className={`hover:bg-surface transition-colors duration-state-change ease-out ${
-                            isArchived ? "opacity-65" : ""
-                          }`}
-                        >
-                          <td className="px-gutter-md py-3.5 font-mono text-mono-md text-on-surface-elevated tabular-nums">
-                            <div>{r.lotId}</div>
-                            <span className="font-mono text-[10px] text-on-surface-variant">
-                              {r.id.slice(0, 8)}…{isArchived ? " · Archived" : ""}
-                            </span>
-                          </td>
-                          <td className="px-gutter-md py-3.5 font-mono text-mono-md text-on-surface-variant tabular-nums">
-                            {r.farmId}
-                          </td>
-                          <td className="px-gutter-md py-3.5 font-mono text-mono-sm text-on-surface-variant tabular-nums">
-                            {r.timestamp}
-                          </td>
-                          <td className="px-gutter-md py-3.5 font-body text-body-sm text-on-surface">
-                            {r.countriesSummary}
-                          </td>
-                          <td className="px-gutter-md py-3.5">
-                            <span
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                                badgeTone[r.tone]
-                              }`}
-                            >
-                              {r.verdictStatus}
-                            </span>
-                          </td>
-                          <td className="px-gutter-md py-3.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-gutter-sm">
-                              <Link
-                                href={`/audit?reportId=${encodeURIComponent(r.id)}`}
-                                className="font-label text-label-sm text-on-surface hover:underline"
-                              >
-                                View Report
-                              </Link>
-                              <span className="text-outline" aria-hidden="true">|</span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void downloadAuditPdfReport(r);
-                                }}
-                                className="font-label text-label-sm text-on-terracotta-soft hover:underline cursor-pointer"
-                              >
-                                PDF
-                              </button>
-                              <span className="text-outline" aria-hidden="true">|</span>
-                              {isArchived ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRestore(r.id)}
-                                  className="font-label text-label-sm text-on-sage-soft hover:underline cursor-pointer"
-                                >
-                                  Restore
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSoftDelete(r.id)}
-                                  className="font-label text-label-sm text-on-surface-variant hover:text-crimson hover:underline cursor-pointer"
-                                >
-                                  Archive
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <HistoryLedgerTable
+            reports={filtered}
+            onDownloadPdf={handleDownloadPdf}
+            onRestore={handleRestore}
+            onArchive={handleSoftDelete}
+          />
         )}
       </div>
     </AppShell>

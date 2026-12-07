@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "2.1.0",
+  "schemaVersion": "2.2.0",
   "lastUpdated": "2026-09-01",
   "economics": {
     "avgContainerLossInrCr": 1.14,
@@ -17,6 +17,37 @@
   },
   "indiaCaaBannedAntimicrobials": {
     "orderCitation": "CAA Orders S.O. 1158(E), S.O. 1981(E) & S.O. 4338(E) — 75 Prohibited Antimicrobials & Pharmacologically Active Substances",
+    "totalBannedCount": 75,
+    "caa75BanCategories": [
+      {
+        "group": "Amphenicols",
+        "substances": ["Chloramphenicol", "Thiamphenicol (unapproved hatcheries/farms)"]
+      },
+      {
+        "group": "Nitrofurans & Metabolites",
+        "substances": ["Furazolidone (AOZ)", "Furaltadone (AMOZ)", "Nitrofurantoin (AHD)", "Nitrofurazone (SEM)", "Nifursol (DNSH)"]
+      },
+      {
+        "group": "Nitroimidazoles",
+        "substances": ["Metronidazole", "Dimetridazole", "Ronidazole", "Ipronidazole"]
+      },
+      {
+        "group": "Triphenylmethane Dyes",
+        "substances": ["Malachite Green", "Leucomalachite Green", "Crystal Violet", "Leucocrystal Violet", "Brilliant Green"]
+      },
+      {
+        "group": "Fluoroquinolones & Quinolones",
+        "substances": ["Enrofloxacin", "Ciprofloxacin", "Sarafloxacin", "Norfloxacin", "Ofloxacin", "Oxolinic Acid", "Flumequine"]
+      },
+      {
+        "group": "Critically Important Antimicrobials",
+        "substances": ["Colistin (Polymyxin E)", "Vancomycin", "Teicoplanin", "Carbapenems", "Glycopeptides"]
+      },
+      {
+        "group": "Hormones, Stilbenes & Beta-Agonists",
+        "substances": ["Diethylstilbestrol (DES)", "17-alpha-Methyltestosterone", "Clenbuterol", "Salbutamol", "Ractopamine"]
+      }
+    ],
     "zeroToleranceKeys": [
       "chloramphenicol",
       "nitrofuran",
@@ -65,9 +96,9 @@
         { "key": "malachite_green", "name": "Malachite Green / LMG", "limitUgKg": 0, "limitDisplay": "Zero Tol.", "reason": "Unapproved aquaculture dye" }
       ],
       "mrlsUgKg": {
-        "oxytetracycline": { "name": "Oxytetracycline", "limit": 2000.0, "limitDisplay": "MRL 2000.0", "note": "FDA tolerance (2.0 ppm) in crustacean muscle" },
-        "florfenicol": { "name": "Florfenicol", "limit": 1000.0, "limitDisplay": "MRL 1000.0", "note": "Permitted with 12-day withdrawal" },
-        "sulfadimethoxine": { "name": "Sulfadimethoxine / Ormetoprim", "limit": 100.0, "limitDisplay": "MRL 100.0", "note": "Approved under VFD with 14-day withdrawal" }
+        "oxytetracycline": { "name": "Oxytetracycline", "limit": 2000.0, "limitDisplay": "TTL 2000.0", "note": "US FDA CP 7304.018 tetracycline screening target level (2.0 ppm); 21 CFR 556.500 codifies lobster/finfish — verify shrimp import tolerance" },
+        "florfenicol": { "name": "Florfenicol (Finfish Reference Only)", "limit": 1000.0, "limitDisplay": "Finfish MRL 1000.0", "note": "21 CFR 556.283 covers catfish/salmonids only — NO general FDA shrimp tolerance without approved INAD/import tolerance" },
+        "sulfadimethoxine": { "name": "Sulfadimethoxine (Finfish Reference Only)", "limit": 100.0, "limitDisplay": "Finfish MRL 100.0", "note": "21 CFR 556.640 applies to salmonids/catfish under VFD only — zero tolerance in shrimp unless explicitly authorized" }
       }
     },
     "EU": {
@@ -162,9 +193,9 @@
         { "name": "Malachite Green / Leucomalachite Green & Gentian Violet", "code": "IA 16-124 · Zero Tol.", "note": "Prohibited unapproved triphenylmethane aquaculture dyes." }
       ],
       "mrls": [
-        { "name": "Oxytetracycline (OTC)", "limit": "2000.0 µg/kg", "note": "US FDA tolerance in crustacean muscle (2.0 ppm); requires verified 14-day withdrawal." },
-        { "name": "Florfenicol", "limit": "1000.0 µg/kg", "note": "Permitted muscle tolerance when backed by veterinary treatment log and 12-day withdrawal." },
-        { "name": "Sulfadimethoxine / Ormetoprim", "limit": "100.0 µg/kg", "note": "Approved aquaculture drug tolerance under Veterinary Feed Directive (VFD); 14-day withdrawal." }
+        { "name": "Oxytetracycline (OTC)", "limit": "2000.0 µg/kg TTL", "note": "US FDA Compliance Program 7304.018 tetracycline screening TTL (2.0 ppm; 21 CFR 556.500 applies to lobster/finfish — verify shrimp import tolerance & 14-day withdrawal)." },
+        { "name": "Florfenicol (Finfish Tolerance Only)", "limit": "Unapproved in Shrimp", "note": "21 CFR 556.283 tolerance (1000 µg/kg) applies strictly to approved finfish (catfish/salmonids) — avoid extra-label shrimp use without INAD/import tolerance." },
+        { "name": "Sulfadimethoxine / Ormetoprim (Finfish VFD)", "limit": "Unapproved in Shrimp", "note": "21 CFR 556.640 (100 µg/kg) applies only to salmonids and catfish under Veterinary Feed Directive — not established for farmed shrimp." }
       ],
       "validity": [
         { "rule": "MPEDA e-PHT Residue Certificate", "window": "20 Calendar Days", "detail": "Mandatory pre-export testing documented per farm pond lot prior to processing plant intake." },

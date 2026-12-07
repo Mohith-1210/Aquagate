@@ -1,7 +1,13 @@
+/** Supported severity levels for AquaGate structured operational JSON logs. */
 export type LogLevel = "info" | "warn" | "error";
 
-const SENSITIVE_KEY_RX = /^(api[_-]?key|gemini[_-]?api[_-]?key|authorization|token|bearer|secret|password|aadhaar|phone|mobile|email)$/i;
+const SENSITIVE_KEY_RX =
+  /^(api[_-]?key|gemini[_-]?api[_-]?key|authorization|token|bearer|secret|password|aadhaar|phone|mobile|email|farmer[_-]?name|owner[_-]?name|proprietor[_-]?name|gps|gps[_-]?coordinates|latitude|longitude)$/i;
 
+/**
+ * Redacts PII (API keys, Bearer tokens, emails, Aadhaar numbers, Indian mobile
+ * numbers, and farm GPS coordinates) from log strings before serialization.
+ */
 export function redactSensitiveString(input: string): string {
   return input
     // Google / Gemini API keys (AIza...)
@@ -15,9 +21,15 @@ export function redactSensitiveString(input: string): string {
     // 12-digit Aadhaar numbers (with optional spaces or hyphens)
     .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[REDACTED]")
     // 10-digit Indian mobile numbers (with optional +91 prefix)
-    .replace(/(?:\+91[\s-]?)?\b[6-9]\d{9}\b/g, "[REDACTED]");
+    .replace(/(?:\+91[\s-]?)?\b[6-9]\d{9}\b/g, "[REDACTED]")
+    // Decimal GPS coordinate pairs (e.g. 16.9891° N, 82.2475° E or 16.9891, 82.2475)
+    .replace(
+      /\b\d{1,2}\.\d{3,6}\s*°?\s*[NS]?\s*[,;/]\s*\d{1,3}\.\d{3,6}\s*°?\s*[EW]?\b/gi,
+      "[REDACTED_GPS]"
+    );
 }
 
+/** Recursively masks sensitive keys and strings inside structured log payloads. */
 export function redactSensitiveData(value: unknown, depth = 0): unknown {
   if (depth > 6) return "[MAX_DEPTH]";
   if (value === null || value === undefined) return value;
@@ -44,6 +56,7 @@ export function redactSensitiveData(value: unknown, depth = 0): unknown {
   return String(value);
 }
 
+/** Writes a single-line JSON structured log entry after PII redaction. */
 export function writeStructuredLog(
   level: LogLevel,
   params: {
@@ -74,6 +87,7 @@ export function writeStructuredLog(
   }
 }
 
+/** Request-scoped logger facade emitting redacted structured JSON telemetry. */
 export const logger = {
   info: (route: string, event: string, requestId: string, meta?: Record<string, unknown>) =>
     writeStructuredLog("info", { route, event, requestId, meta }),

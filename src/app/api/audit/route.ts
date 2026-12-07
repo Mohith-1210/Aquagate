@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import fdaFallback from "@/rules/fda_refusals_fallback.json";
-import rules from "@/rules/market_mrl_rules.json";
+import rules from "@/data/regulatory-rules.json";
+import { getLiveFdaRefusals } from "@/lib/fda-client";
 import { evaluateCompliance } from "@/lib/compliance-engine";
 import {
   MANDATORY_DOC_KEYS,
@@ -27,13 +27,10 @@ import {
   sanitizeText,
   validateUploadedFile,
   withCorsHeaders,
-  withTimeoutAndSingleRetry,
 } from "@/lib/security";
 import type {
   AgentTraceStep,
   AuditRunResult,
-  FdaRefusalEntry,
-  FdaRefusalsContext,
   IncompleteDossierResponse,
   MandatoryDocKey,
 } from "@/types/audit";
@@ -49,54 +46,6 @@ function formatIstNow(): string {
   const hh = String(d.getUTCHours()).padStart(2, "0");
   const mm = String(d.getUTCMinutes()).padStart(2, "0");
   return `${day} ${mon} ${yr} · ${hh}:${mm} IST`;
-}
-
-async function fetchFdaRefusalStatus(): Promise<FdaRefusalsContext> {
-  try {
-    const res = await withTimeoutAndSingleRetry(
-      (signal) =>
-        fetch(`${rules.markets.USA.fdaApiUrl}?limit=3`, {
-          signal,
-          headers: { Accept: "application/json" },
-        }),
-      2500,
-      1
-    );
-    if (res.ok) {
-      let liveEntries: FdaRefusalEntry[] = [];
-      try {
-        const json = (await res.json()) as { result?: Array<Record<string, string>> };
-        if (Array.isArray(json.result) && json.result.length > 0) {
-          liveEntries = json.result.slice(0, 3).map((row) => ({
-            importAlert: sanitizeText(row.ImportAlert || "16-124", 24),
-            product: sanitizeText(row.ProductCodeDescription || "Aquacultured Shrimp & Prawns", 120),
-            substance: sanitizeText(row.RefusalCharges || "Unapproved Animal Drug Residue", 120),
-            origin: sanitizeText(row.CountryName || "India", 60),
-            refusalDate: sanitizeText(row.RefusalDate || new Date().toISOString().slice(0, 10), 20),
-            action: "Refused Entry · FDA Import Refusals API",
-          }));
-        }
-      } catch {
-        // Fallback structured list below if live schema differs
-      }
-      return {
-        source: "live-fda-api",
-        sourceLabel: "Live US FDA Data Dashboard API",
-        checkedAt: formatIstNow(),
-        activeAlerts: ["16-124", "16-127", "16-129"],
-        recentRefusals: liveEntries.length > 0 ? liveEntries : fdaFallback.recentRefusals,
-      };
-    }
-  } catch {
-    // Graceful fallback when live FDA endpoint is unreachable or rate-limited
-  }
-  return {
-    source: "local-fallback-cache",
-    sourceLabel: `FDA Refusals Cache (${fdaFallback.cachedAt})`,
-    checkedAt: formatIstNow(),
-    activeAlerts: fdaFallback.activeAlerts.map((a) => a.importAlert),
-    recentRefusals: fdaFallback.recentRefusals,
-  };
 }
 
 export function OPTIONS(request: Request) {
@@ -189,13 +138,18 @@ export async function POST(request: Request) {
 
     const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
 
-    // Validate uploads (<= 10MB, MIME, magic bytes) + resolve slot mapping
+    // Validate uploads concurrently (<= 10MB, MIME, magic bytes) + resolve slot mapping
     const classifiedEntries: ExtractedDocBufferEntry[] = [];
     const presentSet = new Set<MandatoryDocKey>();
+    const uploadedBuffers = await Promise.all(
+      uploadedFiles.map(async (file, idx) => ({
+        file,
+        idx,
+        buffer: Buffer.from(await file.arrayBuffer()),
+      }))
+    );
 
-    for (let idx = 0; idx < uploadedFiles.length; idx++) {
-      const file = uploadedFiles[idx];
-      const buffer = Buffer.from(await file.arrayBuffer());
+    for (const { file, idx, buffer } of uploadedBuffers) {
       const check = validateUploadedFile(file, buffer);
       if (!check.ok || !check.detectedMime) {
         logger.warn(route, "invalid_file_rejected", requestId, {
@@ -308,7 +262,10 @@ export async function POST(request: Request) {
 
     // AGENT 2: PURE DETERMINISTIC 4-MARKET COMPLIANCE ENGINE (ZERO AI MATH)
     const compliance = evaluateCompliance(extracted, analytesMap);
-    const fdaStatus = await fetchFdaRefusalStatus();
+    const fdaStatus = {
+      ...(await getLiveFdaRefusals(3)),
+      checkedAt: formatIstNow(),
+    };
 
     // AGENT 3: CROSS-DOCUMENT INTEGRITY & SAFE HARVEST CALCULATOR
     const integrity = evaluateIntegrityAndVerdict(extracted, compliance);

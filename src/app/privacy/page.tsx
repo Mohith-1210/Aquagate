@@ -7,7 +7,7 @@ export default function PrivacyPolicyPage() {
     <AppShell activeNav="audit">
       <article className="max-w-3xl w-full mx-auto px-6 sm:px-gutter-xl py-8 flex flex-col gap-6">
         <header className="border-b border-outline pb-4 flex flex-col gap-1.5">
-          <p className="font-mono text-mono-sm text-terracotta uppercase tracking-wider">
+          <p className="font-mono text-mono-sm text-on-terracotta-soft uppercase tracking-wider">
             India DPDP Act Compliance Notice
           </p>
           <h1 className="font-headline text-[30px] leading-[36px] sm:text-headline-lg text-on-surface">
@@ -63,7 +63,7 @@ export default function PrivacyPolicyPage() {
           </h2>
           <p className="font-body text-[15px] leading-relaxed text-on-surface-variant">
             You retain complete control over your local compliance archive. On the{" "}
-            <Link href="/history" className="text-terracotta underline underline-offset-2">
+            <Link href="/history" className="text-on-terracotta-soft underline underline-offset-2 font-medium">
               Audit History
             </Link>{" "}
             page, you can export your full ledger as JSON or CSV at any time, soft-delete and restore individual audits, or click{" "}

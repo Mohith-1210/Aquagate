@@ -2,6 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 
+import { AppIcon } from "@/components/AppIcon";
+
+/** Global maintenance interceptor wrapping pages cleanly during scheduled rulebook updates. */
 export function MaintenanceGate({
   initialMaintenance,
   children,
@@ -34,12 +37,14 @@ export function MaintenanceGate({
   }
 
   return (
-    <main className="min-h-screen w-full bg-surface text-on-surface flex items-center justify-center p-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="min-h-screen w-full bg-surface text-on-surface flex items-center justify-center p-6 focus:outline-none"
+    >
       <section className="max-w-lg w-full bg-surface-elevated border border-outline rounded-xl p-8 flex flex-col items-center text-center gap-4 shadow-sm">
         <div className="w-12 h-12 rounded-full bg-ochre-soft border border-ochre flex items-center justify-center text-ochre">
-          <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-            engineering
-          </span>
+          <AppIcon name="engineering" className="w-6 h-6" />
         </div>
         <p className="font-mono text-mono-sm text-terracotta uppercase tracking-wider">
           Scheduled Compliance Maintenance

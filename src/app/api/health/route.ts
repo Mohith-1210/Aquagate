@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import rules from "@/rules/market_mrl_rules.json";
+import rules from "@/data/regulatory-rules.json";
 import { checkCorsOrigin, corsOptionsResponse, withCorsHeaders } from "@/lib/security";
 
 export function OPTIONS(request: Request) {

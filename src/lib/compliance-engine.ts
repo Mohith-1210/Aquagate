@@ -1,4 +1,4 @@
-import rules from "@/rules/market_mrl_rules.json";
+import rules from "@/data/regulatory-rules.json";
 import type { CanonicalAnalyteKey } from "@/lib/deterministic-parser";
 import type { ExtractedLotData, MarketVerdictCard } from "@/types/audit";
 
@@ -188,8 +188,9 @@ export function evaluateCompliance(
       nitroCitation: "US FDA Import Alert 16-127 (0.00 µg/kg Zero Tolerance)",
       mgLimit: 0,
       mgCitation: "US FDA Import Alert 16-129 (0.00 µg/kg Unapproved Dye)",
-      otcLimit: 2000,
-      otcCitation: "21 CFR 556.500 (US FDA Crustacean OTC MRL 2000 µg/kg / 2.0 ppm)",
+      otcLimit: rules.markets.USA.mrlsUgKg.oxytetracycline.limit,
+      otcCitation:
+        "US FDA Compliance Program 7304.018 (2000 µg/kg tetracycline screening TTL; 21 CFR 556.500 applies to lobster/finfish — verify shrimp import tolerance)",
       requiresEpht20d: false,
     },
     {
@@ -201,7 +202,7 @@ export function evaluateCompliance(
       nitroCitation: "Commission Reg. (EU) 2019/1871 (Nitrofurans RPA 0.50 µg/kg)",
       mgLimit: 0.5,
       mgCitation: "Commission Reg. (EU) 2019/1871 (Malachite Green RPA 0.50 µg/kg)",
-      otcLimit: 100,
+      otcLimit: rules.markets.EU.mrlsUgKg.oxytetracycline.limit,
       otcCitation: "Commission Reg. (EU) 37/2010 (Oxytetracycline MRL 100 µg/kg)",
       requiresEpht20d: true,
     },
@@ -214,7 +215,7 @@ export function evaluateCompliance(
       nitroCitation: "Japan MHLW Article 26 100% Inspection Order (Nitrofurans ND)",
       mgLimit: 0,
       mgCitation: "Japan MHLW Food Sanitation Act (Malachite Green ND)",
-      otcLimit: 200,
+      otcLimit: rules.markets.Japan.mrlsUgKg.oxytetracycline.limit,
       otcCitation: "Japan MHLW Positive List Crustacean OTC MRL (200 µg/kg)",
       requiresEpht20d: false,
     },
@@ -227,7 +228,7 @@ export function evaluateCompliance(
       nitroCitation: "China GB 31650-2019 & GACC Zero Tolerance (Nitrofurans ND)",
       mgLimit: 0,
       mgCitation: "China GB 31650-2019 (Malachite Green ND)",
-      otcLimit: 100,
+      otcLimit: rules.markets.China.mrlsUgKg.oxytetracycline.limit,
       otcCitation: "China GB 31650-2019 & GACC Decree 248 (OTC MRL 100 µg/kg)",
       requiresEpht20d: false,
     },
@@ -439,11 +440,19 @@ export function evaluateCompliance(
     // Passing outcome
     const showOtc = otcVal > 0;
     const measuredDisplay = showOtc ? `${otcVal.toFixed(1)} µg/kg` : "0.00 µg/kg (ND)";
-    const limitDisplay = showOtc ? `MRL ${cfg.otcLimit.toFixed(0)}` : cfg.capLimit === 0 ? "0.00 (ND)" : `RPA ${cfg.capLimit.toFixed(2)}`;
+    const limitDisplay = showOtc
+      ? cfg.code === "USA"
+        ? `TTL ${cfg.otcLimit.toFixed(0)}`
+        : `MRL ${cfg.otcLimit.toFixed(0)}`
+      : cfg.capLimit === 0
+        ? "0.00 (ND)"
+        : `RPA ${cfg.capLimit.toFixed(2)}`;
     const citation = showOtc ? cfg.otcCitation : cfg.capCitation;
     const reason = showOtc
-      ? `Oxytetracycline ${otcVal.toFixed(1)} µg/kg within ${cfg.code} MRL (${cfg.otcLimit} µg/kg)`
-      : `All 75 CAA bans ND & ${cfg.code} limits met`;
+      ? cfg.code === "USA"
+        ? `Oxytetracycline ${otcVal.toFixed(1)} µg/kg within FDA CP 7304.018 screening TTL (${cfg.otcLimit} µg/kg) — verify shrimp import tolerance`
+        : `Oxytetracycline ${otcVal.toFixed(1)} µg/kg within ${cfg.code} MRL (${cfg.otcLimit} µg/kg)`
+      : `Core CAA banned classes ND & ${cfg.code} limits met`;
 
     return {
       code: cfg.code,

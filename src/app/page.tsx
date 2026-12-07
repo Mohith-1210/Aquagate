@@ -81,7 +81,11 @@ export default function OpeningSplashPage() {
   }, [videoFailed]);
 
   return (
-    <main className="min-h-screen w-screen overflow-hidden relative select-none bg-[#F1E9DE]">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="min-h-screen w-screen overflow-hidden relative select-none bg-[#F1E9DE] focus:outline-none"
+    >
       {/* Full-viewport hero shrimp video stage: zero box, zero black flash, watermark scaled off-screen */}
       <div className="fixed inset-0 w-screen h-screen flex items-center justify-center pointer-events-none overflow-hidden">
         {!videoFailed ? (
@@ -154,7 +158,7 @@ export default function OpeningSplashPage() {
           href="/audit"
           aria-hidden={!showCta}
           tabIndex={showCta ? 0 : -1}
-          className={`bg-[#261A14] text-[#FAF6F0] px-7 py-3 rounded-full text-sm font-medium hover:bg-[#D95D39] transition-all duration-700 mt-5 ${
+          className={`bg-[#261A14] text-[#FAF6F0] px-7 py-3 rounded-full text-sm font-medium hover:bg-[#D95D39] focus-visible:outline-2 focus-visible:outline-[#D95D39] focus-visible:outline-offset-2 transition-all duration-700 mt-5 ${
             showCta
               ? "opacity-100 translate-y-0 pointer-events-auto"
               : "opacity-0 translate-y-2 pointer-events-none"

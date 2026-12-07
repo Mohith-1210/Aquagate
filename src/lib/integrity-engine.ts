@@ -1,4 +1,4 @@
-import rules from "@/rules/market_mrl_rules.json";
+import rules from "@/data/regulatory-rules.json";
 import type { ComplianceEvaluationResult, MarketCode } from "@/lib/compliance-engine";
 import { addDaysIso, diffCalendarDays } from "@/lib/deterministic-parser";
 import type {

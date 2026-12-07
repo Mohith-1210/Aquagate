@@ -1,9 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AppIcon } from "@/components/AppIcon";
 import { AppShell } from "@/components/AppShell";
-import rules from "@/rules/market_mrl_rules.json";
-import fdaFallback from "@/rules/fda_refusals_fallback.json";
+import {
+  GuidelinesSectionTable,
+  type GuidelineRow,
+} from "@/components/guidelines/GuidelinesSectionTable";
+import fdaFallback from "@/data/fda-refusals-fallback.json";
+import rules from "@/data/regulatory-rules.json";
 import type { FdaRefusalsContext } from "@/types/audit";
 
 type RegionKey = "caa" | "usa" | "eu" | "japan" | "china";
@@ -16,93 +21,7 @@ const REGION_TABS: { key: RegionKey; label: string }[] = [
   { key: "china", label: "China (GACC)" },
 ];
 
-interface GuidelineRow {
-  substance: string;
-  limitStatus: string;
-  legalSource: string;
-}
-
-function GuidelinesSectionTable({
-  id,
-  title,
-  tag,
-  tagClass,
-  statusClass,
-  rows,
-  emptyLabel,
-}: {
-  id: string;
-  title: string;
-  tag: string;
-  tagClass: string;
-  statusClass: string;
-  rows: GuidelineRow[];
-  emptyLabel: string;
-}) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-4 border-b border-outline-strong pb-1.5">
-        <h2 id={id} className="font-headline text-headline-md text-on-surface">
-          {title}
-        </h2>
-        <span className={`font-mono text-[12px] uppercase tracking-wider shrink-0 ${tagClass}`}>
-          {tag}
-        </span>
-      </div>
-
-      {rows.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left min-w-[640px]">
-            <thead>
-              <tr className="border-b border-outline">
-                <th
-                  scope="col"
-                  className="w-[34%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                >
-                  Substance / Requirement
-                </th>
-                <th
-                  scope="col"
-                  className="w-[22%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                >
-                  Limit / Status
-                </th>
-                <th
-                  scope="col"
-                  className="w-[44%] py-2 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                >
-                  Legal Source &amp; Enforcement
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-outline/65">
-              {rows.map((row) => (
-                <tr key={row.substance} className="align-top">
-                  <td className="py-2.5 pr-4 font-body text-[15px] leading-snug font-semibold text-on-surface">
-                    {row.substance}
-                  </td>
-                  <td
-                    className={`py-2.5 pr-4 font-mono text-[14px] leading-snug font-medium tabular-nums ${statusClass}`}
-                  >
-                    {row.limitStatus}
-                  </td>
-                  <td className="py-2.5 font-body text-[15px] leading-snug text-on-surface-variant">
-                    {row.legalSource}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="py-3 font-body text-[15px] leading-snug text-on-surface-variant">
-          {emptyLabel}
-        </p>
-      )}
-    </section>
-  );
-}
-
+/** Searchable 5-jurisdiction regulatory threshold and live US FDA border alerts reference page. */
 export default function CountryGuidelinesPage() {
   const [activeRegion, setActiveRegion] = useState<RegionKey>("caa");
   const [query, setQuery] = useState("");
@@ -129,6 +48,10 @@ export default function CountryGuidelinesPage() {
       cancelled = true;
     };
   }, [activeRegion]);
+
+  const handleSelectRegion = useCallback((region: RegionKey) => {
+    setActiveRegion(region);
+  }, []);
 
   const q = query.trim().toLowerCase();
   const data = rules.guidelinesDirectory[activeRegion];
@@ -185,7 +108,6 @@ export default function CountryGuidelinesPage() {
     [data.enforcement, q]
   );
 
-  // Per-tab match counts when searching across all 5 jurisdictions
   const matchCountsByRegion = useMemo(() => {
     if (!q) return null;
     const out: Record<RegionKey, number> = { caa: 0, usa: 0, eu: 0, japan: 0, china: 0 };
@@ -203,7 +125,6 @@ export default function CountryGuidelinesPage() {
   return (
     <AppShell activeNav="guidelines">
       <div className="max-w-5xl w-full mx-auto px-6 sm:px-gutter-xl py-6 flex flex-col gap-6">
-        {/* Clean Editorial Header & Search */}
         <header className="border-b border-outline pb-4 flex flex-col gap-3.5">
           <div>
             <h1 className="font-headline text-[30px] leading-[36px] sm:text-headline-lg text-on-surface">
@@ -214,24 +135,22 @@ export default function CountryGuidelinesPage() {
             </p>
           </div>
 
-          <label className="relative flex items-center w-full">
-            <span
-              className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-4 pointer-events-none"
-              aria-hidden="true"
-            >
-              search
-            </span>
+          <label htmlFor="guideline-search" className="relative flex items-center w-full">
+            <span className="sr-only">Filter substances, alerts, or legal regulations</span>
+            <AppIcon
+              name="search"
+              className="w-[18px] h-[18px] text-on-surface-variant absolute left-4 pointer-events-none"
+            />
             <input
               id="guideline-search"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter chemicals, import alerts, or regulations — e.g. Chloramphenicol, 16-124, 2019/1871, CIFER, Oxytetracycline..."
-              className="w-full pl-11 pr-4 py-2.5 rounded-full bg-surface-elevated border border-outline text-on-surface font-body text-[15px] leading-snug placeholder:text-on-surface-variant focus:border-terracotta focus:ring-1 focus:ring-terracotta focus:outline-none"
+              className="w-full pl-11 pr-4 py-2.5 rounded-full bg-surface-elevated border border-outline text-on-surface font-body text-[15px] leading-snug placeholder:text-on-surface-variant focus:border-terracotta focus:ring-1 focus:ring-terracotta"
             />
           </label>
 
-          {/* Clean Jurisdiction Tabs */}
           <div
             className="flex flex-wrap items-center gap-gutter-sm pt-0.5"
             role="tablist"
@@ -243,10 +162,12 @@ export default function CountryGuidelinesPage() {
               return (
                 <button
                   key={tab.key}
+                  id={`tab-${tab.key}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setActiveRegion(tab.key)}
+                  aria-controls={`panel-${tab.key}`}
+                  onClick={() => handleSelectRegion(tab.key)}
                   className={
                     active
                       ? "px-4 py-1.5 rounded-full bg-espresso text-on-espresso font-label text-label-sm cursor-pointer inline-flex items-center gap-1.5"
@@ -269,62 +190,61 @@ export default function CountryGuidelinesPage() {
           </div>
         </header>
 
-        {/* Active Jurisdiction Overview Lead */}
-        <section className="flex flex-col gap-1 border-b border-outline pb-4">
-          <p className="font-mono text-[12px] text-terracotta uppercase tracking-wider">
-            {data.authorityHeader}
-          </p>
-          <p className="font-body text-[15px] leading-snug text-on-surface max-w-4xl">
-            {data.regulatorySummary}
-          </p>
-        </section>
+        <div
+          id={`panel-${activeRegion}`}
+          role="tabpanel"
+          aria-labelledby={`tab-${activeRegion}`}
+          className="flex flex-col gap-6 pb-4"
+        >
+          <section className="flex flex-col gap-1 border-b border-outline pb-4">
+            <p className="font-mono text-[12px] text-on-terracotta-soft uppercase tracking-wider">
+              {data.authorityHeader}
+            </p>
+            <p className="font-body text-[15px] leading-snug text-on-surface max-w-4xl">
+              {data.regulatorySummary}
+            </p>
+          </section>
 
-        {/* Section 1: Zero-Tolerance Prohibited Substances */}
-        <GuidelinesSectionTable
-          id="sec-prohibited"
-          title="1. Zero-Tolerance Prohibited Substances"
-          tag="Immediate Lot Rejection"
-          tagClass="text-on-crimson-soft"
-          statusClass="text-on-crimson-soft"
-          rows={bannedRows}
-          emptyLabel={`No prohibited substances match “${query}” in ${data.label}.`}
-        />
+          <GuidelinesSectionTable
+            id="sec-prohibited"
+            title="1. Zero-Tolerance Prohibited Substances"
+            tag="Immediate Lot Rejection"
+            tagClass="text-on-crimson-soft"
+            statusClass="text-on-crimson-soft"
+            rows={bannedRows}
+            emptyLabel={`No prohibited substances match “${query}” in ${data.label}.`}
+          />
 
-        {/* Section 2: Permitted Maximum Residue Limits */}
-        <GuidelinesSectionTable
-          id="sec-mrls"
-          title="2. Permitted Maximum Residue Limits (MRL / RPA in µg/kg)"
-          tag="Muscle Thresholds"
-          tagClass="text-on-ochre-soft"
-          statusClass="text-on-surface"
-          rows={mrlRows}
-          emptyLabel={`No MRL entries match “${query}” in ${data.label}.`}
-        />
+          <GuidelinesSectionTable
+            id="sec-mrls"
+            title="2. Permitted Maximum Residue Limits (MRL / RPA in µg/kg)"
+            tag="Muscle Thresholds"
+            tagClass="text-on-ochre-soft"
+            statusClass="text-on-surface"
+            rows={mrlRows}
+            emptyLabel={`No MRL entries match “${query}” in ${data.label}.`}
+          />
 
-        {/* Section 3: Mandatory Pre-Harvest & Export Certificates */}
-        <GuidelinesSectionTable
-          id="sec-certificates"
-          title="3. Mandatory Pre-Harvest & Export Certificates"
-          tag="Dossier Validity"
-          tagClass="text-on-sage-soft"
-          statusClass="text-on-sage-soft"
-          rows={validityRows}
-          emptyLabel={`No certificate rules match “${query}” in ${data.label}.`}
-        />
+          <GuidelinesSectionTable
+            id="sec-certificates"
+            title="3. Mandatory Pre-Harvest & Export Certificates"
+            tag="Dossier Validity"
+            tagClass="text-on-sage-soft"
+            statusClass="text-on-sage-soft"
+            rows={validityRows}
+            emptyLabel={`No certificate rules match “${query}” in ${data.label}.`}
+          />
 
-        {/* Section 4: Border Sampling & Enforcement Rules */}
-        <div className="pb-4 flex flex-col gap-6">
           <GuidelinesSectionTable
             id="sec-enforcement"
             title="4. Border Sampling & Enforcement Rules"
             tag="Port Controls"
             tagClass="text-on-surface-variant"
-            statusClass="text-terracotta"
+            statusClass="text-on-terracotta-soft"
             rows={enforcementRows}
             emptyLabel={`No enforcement rules match “${query}” in ${data.label}.`}
           />
 
-          {/* Live US FDA Border Refusals Radar under USA (FDA) Tab */}
           {activeRegion === "usa" && (
             <section aria-labelledby="sec-fda-radar" className="flex flex-col gap-2 pt-2">
               <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-outline-strong pb-1.5">
@@ -340,22 +260,13 @@ export default function CountryGuidelinesPage() {
                 <table className="w-full border-collapse text-left min-w-[640px]">
                   <thead>
                     <tr className="border-b border-outline">
-                      <th
-                        scope="col"
-                        className="w-[34%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                      >
+                      <th scope="col" className="w-[34%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant">
                         Substance / Product
                       </th>
-                      <th
-                        scope="col"
-                        className="w-[22%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                      >
+                      <th scope="col" className="w-[22%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant">
                         Import Alert / Date
                       </th>
-                      <th
-                        scope="col"
-                        className="w-[44%] py-2 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                      >
+                      <th scope="col" className="w-[44%] py-2 font-label text-[12px] uppercase tracking-wider text-on-surface-variant">
                         Origin &amp; Enforcement Action
                       </th>
                     </tr>
@@ -365,9 +276,7 @@ export default function CountryGuidelinesPage() {
                       <tr key={`${ref.importAlert}-${idx}`} className="align-top">
                         <td className="py-2.5 pr-4 font-body text-[15px] leading-snug font-semibold text-on-surface">
                           {ref.substance}
-                          <div className="font-normal text-[13px] text-on-surface-variant">
-                            {ref.product}
-                          </div>
+                          <div className="font-normal text-[13px] text-on-surface-variant">{ref.product}</div>
                         </td>
                         <td className="py-2.5 pr-4 font-mono text-[14px] leading-snug font-medium tabular-nums text-on-crimson-soft">
                           IA {ref.importAlert} · {ref.refusalDate}
