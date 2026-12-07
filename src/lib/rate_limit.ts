@@ -43,11 +43,7 @@ function pruneExpiredDailyBuckets(todayUtc: string): void {
  * Prunes expired buckets first and fails closed on uncached keys when active
  * tracker capacity is saturated, preserving all active IP rate counters.
  */
-export function checkRateLimit(
-  key: string,
-  maxRequests = 20,
-  windowMs = 10 * 60 * 1000
-): RateLimitResult {
+export function checkRateLimit(key: string, maxRequests = 20, windowMs = 10 * 60 * 1000): RateLimitResult {
   const now = Date.now();
   const windowStart = now - windowMs;
   const existing = rateBuckets.get(key);
@@ -102,14 +98,7 @@ export function checkDailyGeminiQuota(clientIp: string): RateLimitResult {
   const existing = dailyGeminiBuckets.get(clientIp);
 
   const now = new Date();
-  const nextMidnight = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
-    0,
-    0,
-    0
-  );
+  const nextMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
   const retryAfterSeconds = Math.max(60, Math.ceil((nextMidnight - now.getTime()) / 1000));
 
   if ((!existing || existing.dayKey !== todayUtc) && dailyGeminiBuckets.size >= MAX_TRACKED_KEYS) {

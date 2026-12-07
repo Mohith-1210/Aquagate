@@ -89,13 +89,7 @@ export type AppIconName =
  * Renders a crisp, zero-network SVG icon from `lucide-react` as an inline element.
  * Always sets `aria-hidden="true"` since assistive labels reside on parent controls.
  */
-export function AppIcon({
-  name,
-  className = "w-4 h-4",
-}: {
-  name: AppIconName;
-  className?: string;
-}) {
+export function AppIcon({ name, className = "w-4 h-4" }: { name: AppIconName; className?: string }) {
   switch (name) {
     case "add":
       return <Plus className={className} aria-hidden={true} />;

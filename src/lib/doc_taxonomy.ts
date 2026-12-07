@@ -28,21 +28,24 @@ export const MANDATORY_DOCS: MandatoryDocSpec[] = [
     key: "input_log",
     title: "3. Farm Input & Medicine Log",
     shortLabel: "Farm Input & Medicine Log",
-    detail: "Complete culture-cycle record of feeds, probiotics, and any veterinary drugs with cessation dates.",
+    detail:
+      "Complete culture-cycle record of feeds, probiotics, and any veterinary drugs with cessation dates.",
   },
   {
     num: "04",
     key: "mpeda_epht",
     title: "4. MPEDA e-PHT Lab Test Report",
     shortLabel: "MPEDA e-PHT Lab Test Report",
-    detail: "ELISA / LC-MS/MS residue measurements (µg/kg) verified within the mandatory 20-day validity window.",
+    detail:
+      "ELISA / LC-MS/MS residue measurements (µg/kg) verified within the mandatory 20-day validity window.",
   },
   {
     num: "05",
     key: "harvest_slip",
     title: "5. Harvest Batch Slip",
     shortLabel: "Harvest Batch Slip",
-    detail: "Planned harvest date, estimated biomass tonnage, lot number, and target export destination markets.",
+    detail:
+      "Planned harvest date, estimated biomass tonnage, lot number, and target export destination markets.",
   },
 ];
 
@@ -88,9 +91,11 @@ export function assignOptimalOneToOneSlots(
   items.forEach((item, idx) => {
     const scores = item.scores;
     const maxScore = scores ? Math.max(...Object.values(scores)) : 0;
-    const isExplicitGeminiRejection =
-      item.method === "gemini-2.5-flash" && item.docType === "unrecognized";
-    if (!isExplicitGeminiRejection && (item.docType !== "unrecognized" || maxScore >= MIN_SLOT_EVIDENCE_SCORE)) {
+    const isExplicitGeminiRejection = item.method === "gemini-2.5-flash" && item.docType === "unrecognized";
+    if (
+      !isExplicitGeminiRejection &&
+      (item.docType !== "unrecognized" || maxScore >= MIN_SLOT_EVIDENCE_SCORE)
+    ) {
       recognizedIndices.push(idx);
     }
   });
@@ -154,9 +159,7 @@ export function assignOptimalOneToOneSlots(
     chosenSlot: number;
   }
 
-  let prevStates = new Map<number, { score: number; count: number }>([
-    [0, { score: 0, count: 0 }],
-  ]);
+  let prevStates = new Map<number, { score: number; count: number }>([[0, { score: 0, count: 0 }]]);
   const transitionsTable: Array<Map<number, { parentMask: number; chosenSlot: number }>> = [];
 
   for (let i = 0; i < m; i++) {
@@ -255,9 +258,7 @@ export function assignOptimalOneToOneSlots(
       ...orig,
       docType: assignedSlot,
       reason:
-        orig.docType === assignedSlot
-          ? orig.reason
-          : `Assigned 1-to-1 to ${getDocKeyLabel(assignedSlot)}`,
+        orig.docType === assignedSlot ? orig.reason : `Assigned 1-to-1 to ${getDocKeyLabel(assignedSlot)}`,
     };
   });
 }

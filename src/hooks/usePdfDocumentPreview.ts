@@ -59,8 +59,8 @@ export function usePdfDocumentPreview({
     pdfRenderState.phase === "ready";
   const renderingPage = Boolean(
     activeFile &&
-      !isImageFile &&
-      (pdfRenderState?.file !== activeFile || pdfRenderState.pageNumber !== targetPageNumber)
+    !isImageFile &&
+    (pdfRenderState?.file !== activeFile || pdfRenderState.pageNumber !== targetPageNumber)
   );
   const pdfRenderError =
     pdfRenderState?.file === activeFile && pdfRenderState.phase === "error"

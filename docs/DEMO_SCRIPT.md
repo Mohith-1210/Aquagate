@@ -1,0 +1,43 @@
+# AquaGate — 2-Minute Jury & Quality Manager Live Walkthrough Script
+
+> **Zero-Dummy-Data Architecture:** AquaGate contains zero synthetic UI demo buttons, fake pre-filled records, or hardcoded sample rows in the web application itself. Use the three realistic 5-PDF pre-harvest sample folders under `samples/` for clean live drag-and-drop evaluation.
+
+---
+
+## Pre-Flight Check (15 Seconds)
+
+1. Open `/` in Chrome (or deploy URL `https://aquagate-drab.vercel.app/`).
+2. Confirm warm coastal `#F1E9DE` canvas with the full-bleed `1080p` watercolor shrimp intro (`shrimp-intro.mp4` / `.webm`, Pause/Play control top-right, `Enter AquaGate →` button appearing cleanly).
+3. Click **`Enter AquaGate →`** (or press `Enter`). Dismiss the one-time **Required Docs Guide** modal (`Escape` or button).
+
+---
+
+## Act 1 — Incomplete Dossier Gate (`< 5` Document Refusal · 25 Seconds)
+
+1. Navigate into `samples/lot-01-blocked-lot-in-2026-0842/`.
+2. Drag and drop **only the first 3 files** (`01_CAA_Farm_ID.pdf`, `02_Hatchery_Seed_Cert.pdf`, `03_Farm_Input_Medicine_Log.pdf`) into the **Upload Vault**.
+3. Show how `POST /api/classify` automatically maps each PDF into its exact 1-to-1 slot on the **5-Document Readiness Checklist**, leaving slots `04` and `05` visibly `"Missing"`.
+4. Click **`Run Audit ↑`**.
+5. Point out the immediate inline **`Incomplete Pre-Harvest Dossier`** (`role="alert"`) banner blocking export clearance cleanly instead of hallucinating a verdict.
+
+---
+
+## Act 2 — High-Risk Blocked Lot (`EXPORT BLOCKED` · 40 Seconds)
+
+1. Drop the remaining 2 files (`04_MPEDA_ePHT_Lab_Report.pdf` and `05_Harvest_Batch_Slip.pdf`) into the Upload Vault so all **5 of 5** mandatory slots show verified status.
+2. Click **`Run Audit ↑`** to launch the **Live Agent PDF Inspection Theater**:
+   - Point out Agent 1 sequentially rendering high-DPI `pdfjs-dist` canvases, auto-scrolling, and locking bounding-box highlights onto detected values (`Chloram-Vet Premix`, `0.22 µg/kg` Chloramphenicol, `2026-11-08` issue date -> `22d` expired age > `20d` MPEDA cap).
+3. Inspect the **`EXPORT BLOCKED`** Verdict Panel:
+   - Shows **0 / 4 Export Destinations Cleared** (USA, EU, Japan, China all blocked under CAA June 3, 2026 zero tolerance + EU `0.15 µg/kg` RPA + MPEDA 20-day validity expiration).
+   - Expand **`Live US FDA Border Refusals Context`** to show live/cached FDA Import Alerts (`16-124`, `16-127`, `16-129`).
+4. Enter a Quality Manager reviewer ID (e.g. `Dr. R. Nair (MPEDA-QM)`), check the **QA Attestation** box, and click **`Download Final PDF Report`** — inspect the multi-section Compliance Certificate stamped with QA Sign-Off Attestation and SHA-256 Integrity Seal.
+
+---
+
+## Act 3 — Reversible Split-Market / Safe Harvest Delay & Guidelines (`35 Seconds`)
+
+1. Click **`+ New Pond Audit`** and upload all 5 files from `samples/lot-03-split-market-withdrawal/`:
+   - Observe **Oxytetracycline `145.0 µg/kg`** (`<= 2000` USA, `<= 200` Japan, `> 100` EU/China) plus **21-day withdrawal logged `2026-11-18`** vs planned harvest `2026-11-30`.
+   - AquaGate deterministically surfaces **`DELAY HARVEST`** with exact **Safe Harvest Timeline** (`earliestSafeHarvestDate = 2026-12-09`) and clear destination split guidance.
+2. Optionally drop `samples/lot-02-cleared-export/` (`0.00` ND across all bans, valid `8d` e-PHT) to confirm **`CLEARED FOR EXPORT`** (`4/4` markets green).
+3. Switch to **`/guidelines`** to demonstrate the searchable 5-jurisdiction rulebooks and the live **MPEDA / SHAPHARI Cluster Pond Calculator (`ceil(√N) + 1`)**, then view persisted audits on **`/history`** (localStorage JSON/CSV export + soft-archive).

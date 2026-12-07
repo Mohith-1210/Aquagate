@@ -1,6 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import rules from "@/data/regulatory-rules.json";
+import { buildAuditRunResult, formatIstNow } from "@/lib/audit-trace-builder";
 import { getLiveFdaRefusals } from "@/lib/fda-client";
 import { evaluateCompliance } from "@/lib/compliance-engine";
 import {
@@ -11,11 +10,9 @@ import {
 } from "@/lib/document_parser";
 import { evaluateIntegrityAndVerdict } from "@/lib/integrity-engine";
 import { logger } from "@/lib/logger";
-import {
-  extractStructuredDossier3Tier,
-  type ExtractedDocBufferEntry,
-} from "@/lib/pdf-extractor";
+import { extractStructuredDossier3Tier, type ExtractedDocBufferEntry } from "@/lib/pdf-extractor";
 import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/rate_limit";
+import { SlotManifestSchema, SlotOrderSchema } from "@/lib/schemas";
 import {
   MAX_FILES_PER_REQUEST,
   checkCorsOrigin,
@@ -28,25 +25,7 @@ import {
   validateUploadedFile,
   withCorsHeaders,
 } from "@/lib/security";
-import type {
-  AgentTraceStep,
-  AuditRunResult,
-  IncompleteDossierResponse,
-  MandatoryDocKey,
-} from "@/types/audit";
-
-function formatIstNow(): string {
-  const now = new Date();
-  const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;
-  const d = new Date(istMs);
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  const mon = months[d.getUTCMonth()];
-  const yr = d.getUTCFullYear();
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mm = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${day} ${mon} ${yr} · ${hh}:${mm} IST`;
-}
+import type { IncompleteDossierResponse, MandatoryDocKey } from "@/types/audit";
 
 export function OPTIONS(request: Request) {
   return corsOptionsResponse(request);
@@ -86,9 +65,7 @@ export async function POST(request: Request) {
 
   try {
     const formData = await request.formData();
-    const uploadedFiles = formData
-      .getAll("files")
-      .filter((item): item is File => item instanceof File);
+    const uploadedFiles = formData.getAll("files").filter((item): item is File => item instanceof File);
 
     if (uploadedFiles.length === 0) {
       const incomplete: IncompleteDossierResponse = {
@@ -112,14 +89,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Parse positional slotOrder array + optional legacy name manifest
+    // Parse & Zod-validate positional slotOrder array + filename manifest
     let clientSlotOrder: string[] = [];
     const rawSlotOrder = formData.get("slotOrder")?.toString();
     if (rawSlotOrder) {
       try {
-        const parsed = JSON.parse(rawSlotOrder) as unknown;
-        if (Array.isArray(parsed)) {
-          clientSlotOrder = parsed.map((v) => (typeof v === "string" ? v : ""));
+        const orderCheck = SlotOrderSchema.safeParse(JSON.parse(rawSlotOrder));
+        if (orderCheck.success) {
+          clientSlotOrder = orderCheck.data;
         }
       } catch {
         clientSlotOrder = [];
@@ -130,10 +107,10 @@ export async function POST(request: Request) {
     const rawManifest = formData.get("slotManifest")?.toString();
     if (rawManifest) {
       try {
-        const parsedManifest = JSON.parse(rawManifest) as unknown;
-        if (parsedManifest && typeof parsedManifest === "object" && !Array.isArray(parsedManifest)) {
-          for (const [k, v] of Object.entries(parsedManifest)) {
-            if (typeof v === "string") clientManifest.set(k, v);
+        const manifestCheck = SlotManifestSchema.safeParse(JSON.parse(rawManifest));
+        if (manifestCheck.success) {
+          for (const [k, v] of Object.entries(manifestCheck.data)) {
+            clientManifest.set(k, v);
           }
         }
       } catch {
@@ -177,8 +154,7 @@ export async function POST(request: Request) {
           : undefined) ??
         clientManifest.get(file.name) ??
         clientManifest.get(safeName);
-      let docType =
-        isValidMandatoryDocKey(hinted) && hinted !== "unrecognized" ? hinted : undefined;
+      let docType = isValidMandatoryDocKey(hinted) && hinted !== "unrecognized" ? hinted : undefined;
 
       if (!docType) {
         const previewText = sanitizeText(await extractReadableTextFromBuffer(buffer, mimeType), 12000);
@@ -275,205 +251,16 @@ export async function POST(request: Request) {
     // AGENT 3: CROSS-DOCUMENT INTEGRITY & SAFE HARVEST CALCULATOR
     const integrity = evaluateIntegrityAndVerdict(extracted, compliance);
 
-    const otcReading = analytesMap.oxytetracycline ?? 0;
-    const capReading = analytesMap.chloramphenicol ?? 0;
-    const nitroReading = analytesMap.nitrofurans ?? 0;
-    const mgReading = analytesMap.malachite_green ?? 0;
-
     // AGENT 4: REPORT & AUDIT TRAIL BUILDER + SHA-256 INTEGRITY SEAL
-    const passCount = integrity.passingMarkets.length;
-    const auditId = randomUUID();
-    const nowIso = new Date().toISOString();
-
-    const sealInput = JSON.stringify({
-      id: auditId,
-      lotId: extracted.lotId,
-      farmId: extracted.farmId,
-      verdictLabel: integrity.verdict,
-      cap: capReading,
-      nitro: nitroReading,
-      mg: mgReading,
-      otc: otcReading,
-      ephtAgeDays: integrity.ephtAgeDays,
-      markets: {
-        USA: compliance.markets.USA.status,
-        EU: compliance.markets.EU.status,
-        Japan: compliance.markets.Japan.status,
-        China: compliance.markets.China.status,
-      },
-    });
-    const sha256Seal = createHash("sha256").update(sealInput).digest("hex");
-
-    const steps: AgentTraceStep[] = [
-      {
-        id: "agent-1",
-        agent: "Agent 1 — 3-Tier PDF Extractor (unpdf + Gemini + Regex)",
-        detail: `Extracted ${filesUsed.length} records (${extracted.extractionSource}) · Lot ${extracted.lotId} · Farm ${extracted.farmId} · CAP ${capReading.toFixed(2)} µg/kg · OTC ${otcReading.toFixed(1)} µg/kg · e-PHT ${integrity.ephtAgeDays}d`,
-        status: "completed",
-        toolName: "extract_pond_lot_dossier_3tier",
-        toolInput: {
-          files: classifiedEntries.map((e) => ({ file: e.file.name, docType: e.docType })),
-          extractionSource: extracted.extractionSource,
-        },
-        toolOutput: {
-          lotId: extracted.lotId,
-          farmId: extracted.farmId,
-          pondNumber: extracted.pondNumber,
-          species: extracted.species,
-          ephtIssueDate: extracted.ephtIssueDate,
-          harvestDate: extracted.harvestDate,
-          ephtAgeDays: integrity.ephtAgeDays,
-          inputsUsed: extracted.inputsUsed,
-          analytesUgKg: {
-            chloramphenicol: capReading,
-            nitrofurans: nitroReading,
-            malachite_green: mgReading,
-            oxytetracycline: otcReading,
-          },
-          pageCitations: extracted.pageCitations,
-        },
-      },
-      {
-        id: "agent-2",
-        agent: "Agent 2 — Deterministic 4-Market Compliance Engine",
-        detail: `USA: ${compliance.markets.USA.status} | EU: ${compliance.markets.EU.status} | Japan: ${compliance.markets.Japan.status} | China: ${compliance.markets.China.status} (FDA Refusals: ${fdaStatus.source})`,
-        status: compliance.caaBannedDetected || !compliance.ephtValid
-          ? "failed"
-          : integrity.failingMarkets.length > 0
-            ? "warning"
-            : "completed",
-        toolName: "evaluate_compliance",
-        toolInput: {
-          rulebookVersion: rules.schemaVersion,
-          ePhtAgeDays: integrity.ephtAgeDays,
-        },
-        toolOutput: {
-          caaBannedDetected: compliance.caaBannedDetected,
-          caaLegalCitation: compliance.caaLegalCitation,
-          ephtValid: compliance.ephtValid,
-          fdaImportAlertSource: fdaStatus.source,
-          markets: Object.fromEntries(
-            (
-              [
-                ["USA", compliance.markets.USA],
-                ["EU", compliance.markets.EU],
-                ["Japan", compliance.markets.Japan],
-                ["China", compliance.markets.China],
-              ] as const
-            ).map(([code, m]) => [
-              code,
-              {
-                status: m.status,
-                failingRule: m.failingRule,
-                measured: m.measuredDisplay,
-                limit: m.limitDisplay,
-                legalCitation: m.legalCitation,
-              },
-            ])
-          ),
-        },
-      },
-      {
-        id: "agent-3",
-        agent: "Agent 3 — Cross-Doc Integrity & Safe Harvest Calculator",
-        detail: integrity.crossDocMismatch
-          ? `Integrity mismatch detected (${integrity.integrityAlert.conflicts.length} conflict) -> ${integrity.verdict}`
-          : integrity.safeHarvestDelayDays > 0
-            ? `${integrity.verdict} (${integrity.safeHarvestDelayDays}d delay -> ${integrity.safeHarvestDate}) · ${passCount}/4 PASS`
-            : `Cross-doc verified · e-PHT ${integrity.ephtAgeDays}d (${integrity.ephtExpired ? "EXPIRED" : "VALID"}) -> ${integrity.verdict}`,
-        status:
-          integrity.verdict === "EXPORT BLOCKED" || integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED"
-            ? "failed"
-            : integrity.verdict === "DELAY HARVEST"
-              ? "warning"
-              : "completed",
-        toolName: "evaluate_integrity_and_verdict",
-        toolInput: {
-          documentClaimsCount: extracted.documentClaims.length,
-          plannedHarvestDate: extracted.harvestDate,
-          ephtIssueDate: extracted.ephtIssueDate,
-        },
-        toolOutput: {
-          verdict: integrity.verdict,
-          ephtAgeDays: integrity.ephtAgeDays,
-          ephtExpired: integrity.ephtExpired,
-          safeHarvestDelayDays: integrity.safeHarvestDelayDays,
-          safeHarvestDate: integrity.safeHarvestDate,
-          integrityAlert: integrity.integrityAlert,
-        },
-      },
-      {
-        id: "agent-4",
-        agent: "Agent 4 — Certificate & SHA-256 Audit Seal Builder",
-        detail: `Compiled Compliance Certificate (${integrity.verdict}) · SHA-256 Seal ${sha256Seal.slice(0, 12)}…`,
-        status: "completed",
-        toolName: "compile_compliance_certificate",
-        toolInput: { lotId: extracted.lotId, verdict: integrity.verdict },
-        toolOutput: {
-          verdictLabel: integrity.verdict,
-          verdictStatus: integrity.verdictStatus,
-          sha256Seal,
-          pdfReady: true,
-        },
-      },
-    ];
-
-    const result: AuditRunResult = {
-      id: auditId,
-      created_at: nowIso,
-      updated_at: nowIso,
-      created_by: "quality-manager",
-      updated_by: "quality-manager",
-      deleted_at: null,
-      lotId: sanitizeText(extracted.lotId, 64),
-      farmId: sanitizeText(extracted.farmId, 64),
-      timestamp: formatIstNow(),
-      countriesSummary: sanitizeText(integrity.countriesSummary, 160),
-      verdictStatus: integrity.verdictStatus,
-      verdictLabel: integrity.verdict,
-      tone: integrity.tone,
-      header: sanitizeText(integrity.header, 160),
-      summary: sanitizeText(integrity.summary, 420),
-      files: filesUsed,
+    const result = buildAuditRunResult({
       extracted,
-      integrityAlert: integrity.integrityAlert,
-      safeHarvestTimeline: integrity.safeHarvestTimeline,
-      steps,
-      markets:
-        integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED"
-          ? compliance.marketCards.map((c) =>
-              c.status === "Pass"
-                ? {
-                    ...c,
-                    status: "Fail",
-                    tone: "crimson",
-                    reason: `Residue screen passed (${c.measured}), HELD pending dossier verification (${integrity.countriesSummary})`,
-                  }
-                : c.status === "Delay"
-                  ? {
-                      ...c,
-                      status: "Fail",
-                      tone: "crimson",
-                      reason: `${c.reason}; HELD pending dossier verification (${integrity.countriesSummary})`,
-                    }
-                  : c
-            )
-          : integrity.safeHarvestTimeline?.activeTreatmentWithdrawalHold
-            ? compliance.marketCards.map((c) =>
-                c.status === "Pass"
-                  ? {
-                      ...c,
-                      status: "Delay",
-                      tone: "ochre",
-                      reason: `Residue screen passed (${c.measured}), HELD ${integrity.safeHarvestDelayDays}d pending active ${integrity.safeHarvestTimeline?.drugName ?? "antibiotic"} withdrawal completion`,
-                    }
-                  : c
-              )
-            : compliance.marketCards,
-      preventedLossInrCr: integrity.preventedLossInrCr,
-      sha256Seal,
-      fdaContext: fdaStatus,
-    };
+      analytesMap,
+      classifiedEntries,
+      filesUsed,
+      compliance,
+      integrity,
+      fdaStatus,
+    });
 
     logger.info(route, "audit_completed", requestId, {
       auditId: result.id,

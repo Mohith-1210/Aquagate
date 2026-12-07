@@ -13,6 +13,7 @@ export default function OpeningSplashPage() {
   const [videoReady, setVideoReady] = useState(false);
   const [showCta, setShowCta] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
     const ctaTimer = window.setTimeout(() => {
@@ -39,6 +40,7 @@ export default function OpeningSplashPage() {
           video.currentTime = Math.max(0, video.duration - 0.05);
         }
         video.pause();
+        setIsPaused(true);
         setVideoReady(true);
         setShowCta(true);
       };
@@ -80,6 +82,23 @@ export default function OpeningSplashPage() {
     };
   }, [videoFailed]);
 
+  const handleTogglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused || isPaused) {
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          setIsPaused(true);
+        });
+      }
+      setIsPaused(false);
+    } else {
+      video.pause();
+      setIsPaused(true);
+    }
+  };
+
   return (
     <main
       id="main-content"
@@ -92,13 +111,16 @@ export default function OpeningSplashPage() {
           <div className="relative aspect-video w-[min(100vw,calc(100vh*16/9))] scale-[1.22] -translate-y-[4vh]">
             <video
               ref={videoRef}
-              src="/videos/shrimp-intro.mp4"
               autoPlay
               muted
               playsInline
               preload="auto"
               onLoadedData={() => setVideoReady(true)}
-              onPlaying={() => setVideoReady(true)}
+              onPlaying={() => {
+                setVideoReady(true);
+                setIsPaused(false);
+              }}
+              onPause={() => setIsPaused(true)}
               onTimeUpdate={(e) => {
                 if (!showCta && e.currentTarget.currentTime >= CTA_REVEAL_SEC) {
                   setShowCta(true);
@@ -107,23 +129,28 @@ export default function OpeningSplashPage() {
               onEnded={() => {
                 setVideoReady(true);
                 setShowCta(true);
-              }}
-              onError={() => {
-                setVideoFailed(true);
-                setVideoReady(true);
-                setShowCta(true);
+                setIsPaused(true);
               }}
               style={{
                 filter: "brightness(1.035) contrast(1.07) saturate(1.06)",
-                maskImage:
-                  "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
-                WebkitMaskImage:
-                  "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
+                maskImage: "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
+                WebkitMaskImage: "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
               }}
               className={`w-full h-full object-contain object-center transition-opacity duration-300 ${
                 videoReady ? "opacity-100" : "opacity-0"
               }`}
-            />
+            >
+              <source src="/videos/shrimp-intro.webm" type="video/webm" />
+              <source
+                src="/videos/shrimp-intro.mp4"
+                type="video/mp4"
+                onError={() => {
+                  setVideoFailed(true);
+                  setVideoReady(true);
+                  setShowCta(true);
+                }}
+              />
+            </video>
             {/* Soft feathered corner veil aligned cleanly over the video's bottom-right watermark */}
             <div
               aria-hidden="true"
@@ -146,11 +173,24 @@ export default function OpeningSplashPage() {
         )}
       </div>
 
+      {/* Accessible motion pause/play toggle for splash video (never blocks canvas or layout) */}
+      {!videoFailed && (
+        <button
+          type="button"
+          onClick={handleTogglePlay}
+          aria-pressed={isPaused}
+          aria-label={
+            isPaused ? "Play animation of background shrimp" : "Pause animation of background shrimp"
+          }
+          className="fixed top-4 right-4 z-20 px-3 py-1.5 rounded-full bg-[#FAF6F0]/80 backdrop-blur-sm border border-[#261A14]/15 text-[#261A14]/80 hover:text-[#261A14] hover:border-[#261A14]/35 focus-visible:outline-2 focus-visible:outline-[#D95D39] focus-visible:outline-offset-2 text-xs font-medium transition-colors cursor-pointer"
+        >
+          {isPaused ? "Play animation" : "Pause animation"}
+        </button>
+      )}
+
       {/* Stationary foreground typography & delayed CTA anchored over lower-center */}
       <div className="fixed inset-x-0 bottom-[7vh] z-10 flex flex-col items-center text-center px-6">
-        <h1 className="font-display text-5xl sm:text-6xl text-[#261A14] tracking-tight">
-          AquaGate
-        </h1>
+        <h1 className="font-display text-5xl sm:text-6xl text-[#261A14] tracking-tight">AquaGate</h1>
         <p className="font-body text-base sm:text-lg text-[#261A14]/75 mt-2">
           Verified before the net hits the water.
         </p>

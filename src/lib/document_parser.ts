@@ -1,8 +1,5 @@
 import { extractDocumentTextTier1 } from "@/lib/pdf-extractor";
-import {
-  MANDATORY_DOC_KEYS,
-  assignOptimalOneToOneSlots,
-} from "@/lib/doc_taxonomy";
+import { MANDATORY_DOC_KEYS, assignOptimalOneToOneSlots } from "@/lib/doc_taxonomy";
 import type { ClassifiedDocType, ClassifyFileResult, MandatoryDocKey } from "@/types/audit";
 
 export { MANDATORY_DOC_KEYS, assignOptimalOneToOneSlots };
@@ -104,12 +101,21 @@ const WEIGHTED_CLASSIFICATION_RULES: Array<{
       { pattern: /form[\s_-]*-[\s_-]*iv\b/i, weight: 5, tag: "form - iv" },
       { pattern: /form[\s_-]*iv\b/i, weight: 5, tag: "form-iv" },
       { pattern: /water[\s_-]*spread[\s_-]*area/i, weight: 5, tag: "water spread area" },
-      { pattern: /statutory[\s_-]*conditions[\s_-]*of[\s_-]*registration/i, weight: 5, tag: "statutory conditions of registration" },
+      {
+        pattern: /statutory[\s_-]*conditions[\s_-]*of[\s_-]*registration/i,
+        weight: 5,
+        tag: "statutory conditions of registration",
+      },
       { pattern: /farm[\s_-]*id[\s_-]*certificate/i, weight: 5, tag: "farm_id_certificate" },
       { pattern: /caa[\s_-]*farm[\s_-]*id[\s_-]*certificate/i, weight: 5, tag: "caa_farm_id_certificate" },
       { pattern: /\bcaa_farm_id\b/i, weight: 5, tag: "caa_farm_id" },
       { pattern: /farm[\s_-]*registration/i, weight: 5, tag: "farm registration" },
-      { pattern: /coastal[\s_-]+aquaculture[\s_-]+authority/i, weight: 2, tag: "coastal aquaculture authority", qualifies: false },
+      {
+        pattern: /coastal[\s_-]+aquaculture[\s_-]+authority/i,
+        weight: 2,
+        tag: "coastal aquaculture authority",
+        qualifies: false,
+      },
       { pattern: /gps[\s_-]*coordinates/i, weight: 2, tag: "gps coordinates", qualifies: false },
     ],
   },
@@ -126,10 +132,7 @@ interface DocumentScoreEvaluation {
  * Evaluates a file across all 5 mandatory categories giving 3x weight to the
  * filename and first 600 characters (document header/title) vs 1x for body text.
  */
-function scoreDocumentAcrossCategories(
-  fileName: string,
-  textContent: string
-): DocumentScoreEvaluation {
+function scoreDocumentAcrossCategories(fileName: string, textContent: string): DocumentScoreEvaluation {
   const normalizedName = fileName.replace(/[_-]+/g, " ");
   const trimmedText = textContent.trim();
   const headerSegment = `${normalizedName}\n${trimmedText.slice(0, 600)}`;
@@ -206,10 +209,7 @@ function scoreDocumentAcrossCategories(
   };
 }
 
-export function classifyDocumentByContentAndName(
-  fileName: string,
-  textContent: string
-): ClassifyFileResult {
+export function classifyDocumentByContentAndName(fileName: string, textContent: string): ClassifyFileResult {
   const evaluation = scoreDocumentAcrossCategories(fileName, textContent);
 
   if (evaluation.topScore < 3) {
@@ -224,8 +224,7 @@ export function classifyDocumentByContentAndName(
   }
 
   const label =
-    WEIGHTED_CLASSIFICATION_RULES.find((r) => r.key === evaluation.topKey)?.label ??
-    evaluation.topKey;
+    WEIGHTED_CLASSIFICATION_RULES.find((r) => r.key === evaluation.topKey)?.label ?? evaluation.topKey;
   const tags = evaluation.matchedTags[evaluation.topKey];
 
   return {

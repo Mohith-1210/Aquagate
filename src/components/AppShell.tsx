@@ -63,9 +63,7 @@ export function AppShell({ activeNav, onNewAuditClick, children }: AppShellProps
           className="flex items-center gap-gutter-sm rounded focus-visible:outline-2 focus-visible:outline-[#D95D39] focus-visible:outline-offset-2"
         >
           <SidebarShrimpMark />
-          <span className="font-display text-headline-md text-on-espresso leading-none">
-            AquaGate
-          </span>
+          <span className="font-display text-headline-md text-on-espresso leading-none">AquaGate</span>
         </Link>
         <button
           type="button"
@@ -97,9 +95,7 @@ export function AppShell({ activeNav, onNewAuditClick, children }: AppShellProps
             className="flex items-center gap-gutter-sm group rounded focus-visible:outline-2 focus-visible:outline-[#D95D39] focus-visible:outline-offset-2"
           >
             <SidebarShrimpMark />
-            <span className="font-display text-headline-md text-on-espresso leading-none">
-              AquaGate
-            </span>
+            <span className="font-display text-headline-md text-on-espresso leading-none">AquaGate</span>
           </Link>
 
           <nav aria-label="Primary navigation" className="flex flex-col gap-gutter-xs">

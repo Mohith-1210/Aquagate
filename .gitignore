@@ -13,6 +13,8 @@
 # testing & coverage
 /coverage
 coverage/
+/playwright-report/
+/test-results/
 
 # next.js & build artifacts
 /.next/

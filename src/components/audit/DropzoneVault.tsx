@@ -8,11 +8,7 @@ import {
   extractFilesFromDataTransfer,
   type UploadedDocumentItem,
 } from "@/lib/directory-upload";
-import type {
-  ClassifiedDocType,
-  IncompleteDossierResponse,
-  MandatoryDocKey,
-} from "@/types/audit";
+import type { ClassifiedDocType, IncompleteDossierResponse, MandatoryDocKey } from "@/types/audit";
 
 /** Dropzone & Camera Scanner Vault card including inline incomplete-dossier refusal banners. */
 export function DropzoneVault({
@@ -122,7 +118,8 @@ export function DropzoneVault({
               Drag &amp; drop pond certificates, lab PDFs, or an entire folder here
             </p>
             <p className="font-body text-body-sm text-on-surface-variant">
-              Uploaded files are auto-classified 1-to-1 into the 5 mandatory pre-harvest slots below (`.pdf`, `.png`, `.jpg`, `.jpeg`).
+              Uploaded files are auto-classified 1-to-1 into the 5 mandatory pre-harvest slots below (`.pdf`,
+              `.png`, `.jpg`, `.jpeg`).
             </p>
           </div>
 
@@ -201,7 +198,7 @@ export function DropzoneVault({
                     aria-label={`Assign category for ${item.name}`}
                     value={item.docType}
                     onChange={(e) => onReassignDocType(item.id, e.target.value as ClassifiedDocType)}
-                    className="px-2 py-0.5 rounded-full bg-surface-elevated border border-ochre/60 font-label text-[11px] text-on-surface cursor-pointer"
+                    className="min-h-6 px-2 py-0.5 rounded-full bg-surface-elevated border border-ochre/60 font-label text-[11px] text-on-surface cursor-pointer"
                   >
                     <option value="unrecognized">Assign slot…</option>
                     {CATEGORY_OVERRIDE_OPTIONS.map((opt: { key: MandatoryDocKey; label: string }) => (
@@ -214,7 +211,7 @@ export function DropzoneVault({
                     type="button"
                     onClick={() => onRemoveDoc(item.id)}
                     aria-label={`Remove ${item.name}`}
-                    className="text-on-ochre-soft hover:text-espresso p-0.5 cursor-pointer rounded"
+                    className="min-w-6 min-h-6 inline-flex items-center justify-center text-on-ochre-soft hover:text-espresso p-1 cursor-pointer rounded"
                   >
                     <AppIcon name="close" className="w-4 h-4" />
                   </button>
@@ -225,13 +222,18 @@ export function DropzoneVault({
         )}
 
         {errorMsg && (
-          <div role="alert" className="rounded-lg border border-crimson bg-crimson-soft px-4 py-3 text-body-sm text-on-crimson-soft">
+          <div
+            role="alert"
+            className="rounded-lg border border-crimson bg-crimson-soft px-4 py-3 text-body-sm text-on-crimson-soft"
+          >
             {errorMsg}
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-outline">
-          <span className={`font-body text-body-sm ${hasDuplicateEpht ? "font-semibold text-on-crimson-soft" : "text-on-surface-variant"}`}>
+          <span
+            className={`font-body text-body-sm ${hasDuplicateEpht ? "font-semibold text-on-crimson-soft" : "text-on-surface-variant"}`}
+          >
             {uploadedDocsCount === 0
               ? "Upload all 5 required pre-harvest documents to begin audit"
               : hasDuplicateEpht
@@ -254,7 +256,7 @@ export function DropzoneVault({
             }
             className={
               canClickRunAudit
-                ? "inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-full bg-terracotta text-on-terracotta hover:opacity-90 transition-opacity duration-state-change ease-out cursor-pointer"
+                ? "inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-full bg-espresso text-on-espresso hover:bg-espresso-hover ring-1 ring-terracotta/30 transition-colors duration-state-change ease-out cursor-pointer"
                 : "inline-flex items-center justify-center gap-1.5 px-6 py-2.5 rounded-full bg-surface-subtle border border-outline text-on-surface-variant opacity-60 cursor-not-allowed"
             }
           >

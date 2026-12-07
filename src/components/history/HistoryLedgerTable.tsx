@@ -26,22 +26,40 @@ export function HistoryLedgerTable({
         <table className="w-full text-left border-collapse min-w-[780px]">
           <thead>
             <tr className="border-b border-outline bg-surface-subtle">
-              <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
+              <th
+                scope="col"
+                className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase"
+              >
                 Lot ID
               </th>
-              <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
+              <th
+                scope="col"
+                className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase"
+              >
                 CAA Farm ID
               </th>
-              <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
+              <th
+                scope="col"
+                className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase"
+              >
                 Date / Time
               </th>
-              <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
+              <th
+                scope="col"
+                className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase"
+              >
                 Eligible Countries
               </th>
-              <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase">
+              <th
+                scope="col"
+                className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase"
+              >
                 Verdict
               </th>
-              <th scope="col" className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase text-right">
+              <th
+                scope="col"
+                className="px-gutter-md py-3 font-label text-label-sm text-on-surface-variant uppercase text-right"
+              >
                 Actions
               </th>
             </tr>
@@ -49,7 +67,10 @@ export function HistoryLedgerTable({
           <tbody className="divide-y divide-outline">
             {reports.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-gutter-md py-8 text-center font-body text-body-sm text-on-surface-variant">
+                <td
+                  colSpan={6}
+                  className="px-gutter-md py-8 text-center font-body text-body-sm text-on-surface-variant"
+                >
                   No saved compliance audits match the current filter.
                 </td>
               </tr>
@@ -95,7 +116,9 @@ export function HistoryLedgerTable({
                         >
                           View Report
                         </Link>
-                        <span className="text-outline" aria-hidden="true">|</span>
+                        <span className="text-outline" aria-hidden="true">
+                          |
+                        </span>
                         <button
                           type="button"
                           onClick={() => onDownloadPdf(r)}
@@ -103,7 +126,9 @@ export function HistoryLedgerTable({
                         >
                           PDF
                         </button>
-                        <span className="text-outline" aria-hidden="true">|</span>
+                        <span className="text-outline" aria-hidden="true">
+                          |
+                        </span>
                         {isArchived ? (
                           <button
                             type="button"

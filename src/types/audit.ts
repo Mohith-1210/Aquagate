@@ -1,10 +1,5 @@
 /** Mandatory pre-harvest document slot identifiers required for a complete dossier. */
-export type MandatoryDocKey =
-  | "caa_farm_id"
-  | "hatchery_cert"
-  | "input_log"
-  | "mpeda_epht"
-  | "harvest_slip";
+export type MandatoryDocKey = "caa_farm_id" | "hatchery_cert" | "input_log" | "mpeda_epht" | "harvest_slip";
 
 /** Possible slot assignment outcomes including unrecognized uploads. */
 export type ClassifiedDocType = MandatoryDocKey | "unrecognized";
@@ -20,10 +15,7 @@ export interface ClassifyFileResult {
 
 export type AuditVerdictStatus = "Export Ready" | "Partially Eligible" | "Blocked";
 export type CanonicalVerdictLabel =
-  | "CLEARED FOR EXPORT"
-  | "EXPORT BLOCKED"
-  | "DELAY HARVEST"
-  | "HOLD — RE-CERTIFICATION REQUIRED";
+  "CLEARED FOR EXPORT" | "EXPORT BLOCKED" | "DELAY HARVEST" | "HOLD — RE-CERTIFICATION REQUIRED";
 export type VerdictTone = "sage" | "ochre" | "crimson";
 
 export interface ExtractedInputUsage {
@@ -89,10 +81,7 @@ export interface ExtractedLotData {
   documentClaims: DocumentClaimRecord[];
   pageCitations: string[];
   extractionSource:
-    | "gemini-2.5-flash"
-    | "gemini-2.5-flash+deterministic"
-    | "gemini-2.5-flash-ocr"
-    | "deterministic-parser";
+    "gemini-2.5-flash" | "gemini-2.5-flash+deterministic" | "gemini-2.5-flash-ocr" | "deterministic-parser";
 }
 
 export interface IntegrityConflict {

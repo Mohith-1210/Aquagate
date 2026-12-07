@@ -1,15 +1,32 @@
 "use client";
 
 import React, { Suspense, useRef } from "react";
+import dynamic from "next/dynamic";
 import { AppIcon } from "@/components/AppIcon";
 import { AppShell } from "@/components/AppShell";
-import { LiveDocumentInspector } from "@/components/LiveDocumentInspector";
-import { AgentTraceAccordion } from "@/components/audit/AgentTraceAccordion";
-import { DocumentPreviewModal, RequiredDocsGuideModal } from "@/components/audit/AuditModals";
 import { DropzoneVault } from "@/components/audit/DropzoneVault";
 import { ReadinessChecklist } from "@/components/audit/ReadinessChecklist";
-import { VerdictPanel } from "@/components/audit/VerdictPanel";
 import { useAuditWorkspace } from "@/hooks/useAuditWorkspace";
+
+const LiveDocumentInspector = dynamic(
+  () => import("@/components/LiveDocumentInspector").then((m) => m.LiveDocumentInspector),
+  { ssr: false }
+);
+const AgentTraceAccordion = dynamic(
+  () => import("@/components/audit/AgentTraceAccordion").then((m) => m.AgentTraceAccordion),
+  { ssr: false }
+);
+const VerdictPanel = dynamic(() => import("@/components/audit/VerdictPanel").then((m) => m.VerdictPanel), {
+  ssr: false,
+});
+const DocumentPreviewModal = dynamic(
+  () => import("@/components/audit/AuditModals").then((m) => m.DocumentPreviewModal),
+  { ssr: false }
+);
+const RequiredDocsGuideModal = dynamic(
+  () => import("@/components/audit/AuditModals").then((m) => m.RequiredDocsGuideModal),
+  { ssr: false }
+);
 
 function AuditWorkspaceInner() {
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -92,27 +109,33 @@ function AuditWorkspaceInner() {
           >
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div className="flex flex-wrap items-center gap-gutter-xs min-w-0">
-                {(w.activeAudit?.files ?? w.submittedFiles ?? w.uploadedDocs.map((d) => d.name)).map((fname, idx) => (
-                  <span
-                    key={`${idx}-${fname}`}
-                    className="font-mono text-mono-sm px-3 py-1 rounded-2xl bg-surface-elevated border border-outline text-on-surface tabular-nums max-w-full sm:max-w-[260px] break-all"
-                  >
-                    {fname}
-                  </span>
-                ))}
+                {(w.activeAudit?.files ?? w.submittedFiles ?? w.uploadedDocs.map((d) => d.name)).map(
+                  (fname, idx) => (
+                    <span
+                      key={`${idx}-${fname}`}
+                      className="font-mono text-mono-sm px-3 py-1 rounded-2xl bg-surface-elevated border border-outline text-on-surface tabular-nums max-w-full sm:max-w-[260px] break-all"
+                    >
+                      {fname}
+                    </span>
+                  )
+                )}
               </div>
 
               <div className="flex items-center gap-2">
-                {w.activeAudit && w.boundAuditId === w.activeAudit.id && !w.isLoading && !w.isReplaying && w.inspectionDocs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={w.handleReplayInspection}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-terracotta-soft border border-terracotta/55 hover:border-terracotta text-on-terracotta-soft font-label text-label-sm cursor-pointer transition-colors"
-                  >
-                    <AppIcon name="play_circle" className="w-[15px] h-[15px]" />
-                    <span>Replay Live Inspection</span>
-                  </button>
-                )}
+                {w.activeAudit &&
+                  w.boundAuditId === w.activeAudit.id &&
+                  !w.isLoading &&
+                  !w.isReplaying &&
+                  w.inspectionDocs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={w.handleReplayInspection}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-terracotta-soft border border-terracotta/55 hover:border-terracotta text-on-terracotta-soft font-label text-label-sm cursor-pointer transition-colors"
+                    >
+                      <AppIcon name="play_circle" className="w-[15px] h-[15px]" />
+                      <span>Replay Live Inspection</span>
+                    </button>
+                  )}
 
                 <button
                   type="button"
@@ -125,7 +148,10 @@ function AuditWorkspaceInner() {
             </div>
 
             {w.errorMsg && (
-              <div role="alert" className="rounded-lg border border-crimson bg-crimson-soft px-4 py-3 text-body-sm text-on-crimson-soft">
+              <div
+                role="alert"
+                className="rounded-lg border border-crimson bg-crimson-soft px-4 py-3 text-body-sm text-on-crimson-soft"
+              >
                 {w.errorMsg}
               </div>
             )}

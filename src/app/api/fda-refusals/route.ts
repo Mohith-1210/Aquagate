@@ -1,12 +1,7 @@
 import { NextResponse } from "next/server";
 import { getLiveFdaRefusals } from "@/lib/fda-client";
 import { logger } from "@/lib/logger";
-import {
-  checkCorsOrigin,
-  corsOptionsResponse,
-  createRequestId,
-  withCorsHeaders,
-} from "@/lib/security";
+import { checkCorsOrigin, corsOptionsResponse, createRequestId, withCorsHeaders } from "@/lib/security";
 
 /** Handles CORS preflight requests for `/api/fda-refusals`. */
 export function OPTIONS(request: Request) {
@@ -27,12 +22,9 @@ export async function GET(request: Request) {
   }
 
   const payload = await getLiveFdaRefusals(5);
-  logger.info(
-    route,
-    payload.source === "live-fda-api" ? "fda_api_ok" : "fda_fallback_served",
-    requestId,
-    { source: payload.source }
-  );
+  logger.info(route, payload.source === "live-fda-api" ? "fda_api_ok" : "fda_fallback_served", requestId, {
+    source: payload.source,
+  });
 
   return withCorsHeaders(NextResponse.json(payload), request);
 }

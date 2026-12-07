@@ -70,7 +70,13 @@ export function AgentTraceAccordion({
                     >
                       <div className="flex items-start gap-gutter-sm">
                         <AppIcon
-                          name={st.status === "failed" ? "error" : st.status === "warning" ? "warning" : "check_circle"}
+                          name={
+                            st.status === "failed"
+                              ? "error"
+                              : st.status === "warning"
+                                ? "warning"
+                                : "check_circle"
+                          }
                           className={`w-4 h-4 mt-0.5 shrink-0 ${
                             st.status === "failed"
                               ? "text-crimson"

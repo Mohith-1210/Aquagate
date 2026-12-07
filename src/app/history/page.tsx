@@ -41,14 +41,8 @@ export default function HistoryPage() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const activeCount = useMemo(
-    () => allReports.filter((r) => r.deleted_at === null).length,
-    [allReports]
-  );
-  const archivedCount = useMemo(
-    () => allReports.filter((r) => r.deleted_at !== null).length,
-    [allReports]
-  );
+  const activeCount = useMemo(() => allReports.filter((r) => r.deleted_at === null).length, [allReports]);
+  const archivedCount = useMemo(() => allReports.filter((r) => r.deleted_at !== null).length, [allReports]);
 
   const visibleReports = useMemo(
     () => (showArchived ? allReports : allReports.filter((r) => r.deleted_at === null)),
@@ -103,7 +97,8 @@ export default function HistoryPage() {
                 Audit History · Saved Compliance Reports
               </h1>
               <p className="font-body text-body-sm text-on-surface-variant mt-1">
-                Pre-harvest lot verification dossiers stored locally in your browser with soft-delete recovery and JSON/CSV backup export.
+                Pre-harvest lot verification dossiers stored locally in your browser with soft-delete recovery
+                and JSON/CSV backup export.
               </p>
             </div>
 
@@ -153,7 +148,8 @@ export default function HistoryPage() {
               className="rounded-lg border border-crimson bg-crimson-soft/75 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
             >
               <p className="font-body text-body-sm text-on-crimson-soft">
-                DPDP Erasure Notice: This permanently deletes all active and archived audit records stored in this browser. Download a JSON/CSV backup first if needed.
+                DPDP Erasure Notice: This permanently deletes all active and archived audit records stored in
+                this browser. Download a JSON/CSV backup first if needed.
               </p>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -193,7 +189,11 @@ export default function HistoryPage() {
               </label>
 
               <div className="flex flex-wrap items-center gap-gutter-sm">
-                <div className="flex flex-wrap items-center gap-gutter-sm" role="group" aria-label="Filter by verdict">
+                <div
+                  className="flex flex-wrap items-center gap-gutter-sm"
+                  role="group"
+                  aria-label="Filter by verdict"
+                >
                   {STATUS_FILTERS.map((f) => {
                     const active = activeStatus === f.key;
                     return (
@@ -225,7 +225,9 @@ export default function HistoryPage() {
                         : "px-3.5 py-1.5 rounded-full bg-surface-elevated border border-outline text-on-surface-variant hover:text-on-surface font-label text-label-sm cursor-pointer"
                     }
                   >
-                    {showArchived ? `Showing Archived (${archivedCount})` : `Show Archived (${archivedCount})`}
+                    {showArchived
+                      ? `Showing Archived (${archivedCount})`
+                      : `Show Archived (${archivedCount})`}
                   </button>
                 )}
               </div>

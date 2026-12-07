@@ -6,18 +6,15 @@ import { InspectionFeedPanel } from "@/components/audit/InspectionFeedPanel";
 import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
 import { usePdfDocumentPreview } from "@/hooks/usePdfDocumentPreview";
 import {
+  LIVE_INSPECTION_TOTAL_MS,
   buildCandidateQueriesForDoc,
-  buildDocReasoningRows,
   type InspectionDocInput,
 } from "@/lib/doc-highlight-queries";
+import { buildDocReasoningRows } from "@/lib/doc-reasoning-rows";
 import type { LocatedHighlightBox } from "@/lib/pdf-text-locator";
 import type { AuditRunResult } from "@/types/audit";
 
-/** 11.0 seconds total pacing across all 5 uploaded records (2.2s per document). */
-export const LIVE_INSPECTION_TOTAL_MS = 11000;
 const MS_PER_DOCUMENT = LIVE_INSPECTION_TOTAL_MS / 5;
-
-export type { InspectionDocInput };
 
 const HIGHLIGHT_BOX_STYLES: Record<LocatedHighlightBox["tone"], string> = {
   terracotta: "border-terracotta bg-terracotta/18 shadow-[0_0_18px_2px_rgba(217,93,57,0.38)]",
@@ -99,7 +96,7 @@ export function LiveDocumentInspector({
       timers.push(
         window.setTimeout(
           () => setPhase({ activeDocIndex: idx, subPhase: "locating", isFinished: false }),
-          Math.round(baseMs + MS_PER_DOCUMENT * 0.30)
+          Math.round(baseMs + MS_PER_DOCUMENT * 0.3)
         )
       );
       timers.push(
@@ -179,11 +176,18 @@ export function LiveDocumentInspector({
     >
       <div className="px-4 sm:px-6 py-3 bg-espresso text-on-espresso flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isRunning ? "bg-terracotta animate-pulse" : "bg-sage"}`} aria-hidden="true" />
+          <span
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${isRunning ? "bg-terracotta animate-pulse" : "bg-sage"}`}
+            aria-hidden="true"
+          />
           <span className="font-label text-label-lg truncate">Live Agent PDF Inspection Theater</span>
           <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-full bg-espresso-hover text-espresso-muted tabular-nums">
             DOC {activeDoc?.slotIndex ?? "01"} / 05 ·{" "}
-            {subPhase === "reading" ? "Reading PDF" : subPhase === "locating" ? "Auto-Scrolling & Locating" : "Highlighting & Checking Rules"}
+            {subPhase === "reading"
+              ? "Reading PDF"
+              : subPhase === "locating"
+                ? "Auto-Scrolling & Locating"
+                : "Highlighting & Checking Rules"}
           </span>
         </div>
         <div className="flex items-center gap-3 shrink-0">
@@ -212,7 +216,9 @@ export function LiveDocumentInspector({
               <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-elevated border border-outline text-on-terracotta-soft shrink-0">
                 DOC {activeDoc?.slotIndex ?? "01"}
               </span>
-              <span className="font-mono text-mono-sm text-on-surface truncate">{activeDoc?.file.name ?? "Loading document…"}</span>
+              <span className="font-mono text-mono-sm text-on-surface truncate">
+                {activeDoc?.file.name ?? "Loading document…"}
+              </span>
               {locatedHighlight && locatedHighlight.numPages > 1 && (
                 <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface border border-outline text-on-surface-variant shrink-0">
                   Page {locatedHighlight.pageNumber}/{locatedHighlight.numPages}
@@ -220,26 +226,58 @@ export function LiveDocumentInspector({
               )}
             </div>
             <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant shrink-0">
-              {isImageFile ? "Full-Res Scan" : renderingPage ? "Rendering High-DPI PDF…" : locatedHighlight ? "PDF Coords Locked" : "PDF High-DPI Canvas"}
+              {isImageFile
+                ? "Full-Res Scan"
+                : renderingPage
+                  ? "Rendering High-DPI PDF…"
+                  : locatedHighlight
+                    ? "PDF Coords Locked"
+                    : "PDF High-DPI Canvas"}
             </span>
           </div>
 
-          <div ref={viewportRef} className="relative flex-1 min-h-0 rounded-lg border border-outline bg-surface-elevated overflow-y-auto overflow-x-auto p-4 flex justify-center items-start">
+          <div
+            ref={viewportRef}
+            tabIndex={0}
+            role="region"
+            aria-label="Inspectable Document Preview Scroll Area"
+            className="relative flex-1 min-h-0 rounded-lg border border-outline bg-surface-elevated overflow-y-auto overflow-x-auto p-4 flex justify-center items-start focus-visible:outline-2 focus-visible:outline-terracotta"
+          >
             {isImageFile && imagePreviewUrl ? (
               <div className="relative inline-block max-w-full">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={imagePreviewUrl} alt={activeDoc?.file.name ?? "Scanned document"} className="max-w-full h-auto rounded border border-outline/60 object-contain" />
-                {isRunning && <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_14px_3px_rgba(217,93,57,0.48)] z-20 transition-[top] duration-700 ease-in-out" style={{ top: `${laserTopPct}%` }} />}
+                <img
+                  src={imagePreviewUrl}
+                  alt={activeDoc?.file.name ?? "Scanned document"}
+                  className="max-w-full h-auto rounded border border-outline/60 object-contain"
+                />
+                {isRunning && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_14px_3px_rgba(217,93,57,0.48)] z-20 transition-[top] duration-700 ease-in-out"
+                    style={{ top: `${laserTopPct}%` }}
+                  />
+                )}
                 {fallbackTag && (subPhase === "locating" || subPhase === "highlighting") && (
-                  <div ref={fallbackFocusRef} style={{ top: "36%" }} className={`absolute left-3 right-3 rounded-md border px-3 py-2 shadow-md z-30 flex items-center gap-2 ${PILL_BADGE_STYLES[fallbackTag.tone]}`}>
+                  <div
+                    ref={fallbackFocusRef}
+                    style={{ top: "36%" }}
+                    className={`absolute left-3 right-3 rounded-md border px-3 py-2 shadow-md z-30 flex items-center gap-2 ${PILL_BADGE_STYLES[fallbackTag.tone]}`}
+                  >
                     <AppIcon name="document_scanner" className="w-4 h-4 shrink-0" />
-                    <span className="font-mono text-[11px] font-semibold leading-snug">{fallbackTag.label}</span>
+                    <span className="font-mono text-[11px] font-semibold leading-snug">
+                      {fallbackTag.label}
+                    </span>
                   </div>
                 )}
               </div>
             ) : (
               <div className="relative inline-block max-w-full">
-                <canvas ref={canvasRef} aria-label={`Rendered PDF canvas for ${activeDoc?.file.name ?? "document"}`} className={`max-w-full h-auto rounded shadow-sm border border-outline/60 bg-white ${isCurrentPdfReady ? "block" : "hidden"}`} />
+                <canvas
+                  ref={canvasRef}
+                  aria-label={`Rendered PDF canvas for ${activeDoc?.file.name ?? "document"}`}
+                  className={`max-w-full h-auto rounded shadow-sm border border-outline/60 bg-white ${isCurrentPdfReady ? "block" : "hidden"}`}
+                />
                 {!isCurrentPdfReady && renderingPage && (
                   <div className="w-[460px] max-w-full h-[560px] rounded border border-dashed border-outline bg-surface/50 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
                     <AppIcon name="progress_activity" className="w-6 h-6 text-terracotta animate-spin" />
@@ -247,32 +285,70 @@ export function LiveDocumentInspector({
                   </div>
                 )}
                 {!isCurrentPdfReady && pdfRenderError && (
-                  <div className="w-[460px] max-w-full p-6 rounded border border-outline bg-surface/60 text-center font-mono text-[11px] text-on-surface-variant">{pdfRenderError}</div>
+                  <div className="w-[460px] max-w-full p-6 rounded border border-outline bg-surface/60 text-center font-mono text-[11px] text-on-surface-variant">
+                    {pdfRenderError}
+                  </div>
                 )}
-                {isCurrentPdfReady && isRunning && <div aria-hidden="true" className="pointer-events-none absolute left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_16px_3px_rgba(217,93,57,0.52)] z-20 transition-[top] duration-700 ease-in-out" style={{ top: `${laserTopPct}%` }} />}
-                {isCurrentPdfReady && locatedHighlight && (subPhase === "locating" || subPhase === "highlighting") && (
+                {isCurrentPdfReady && isRunning && (
                   <div
-                    ref={highlightBoxRef}
-                    style={{ left: `${locatedHighlight.leftPct}%`, top: `${locatedHighlight.topPct}%`, width: `${locatedHighlight.widthPct}%`, height: `${locatedHighlight.heightPct}%` }}
-                    className={`pointer-events-none absolute rounded-sm border-2 z-30 transition-all duration-200 ${HIGHLIGHT_BOX_STYLES[locatedHighlight.tone]} ${subPhase === "highlighting" ? "opacity-100 scale-100" : "opacity-80 scale-[0.99]"}`}
-                  >
-                    {subPhase === "highlighting" && (
-                      <div
-                        style={{ left: locatedHighlight.leftPct > 52 ? "auto" : "0px", right: locatedHighlight.leftPct > 52 ? "0px" : "auto" }}
-                        className={`absolute ${placePillAbove ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]"} z-40 w-max min-w-[220px] max-w-[min(380px,82vw)] rounded-md border px-2.5 py-1.5 shadow-lg flex items-start gap-2 ${PILL_BADGE_STYLES[locatedHighlight.tone]}`}
-                      >
-                        <AppIcon name={locatedHighlight.tone === "crimson" ? "gpp_bad" : locatedHighlight.tone === "ochre" ? "schedule" : "verified"} className="w-[15px] h-[15px] mt-0.5 shrink-0" />
-                        <span className="font-mono text-[11px] font-semibold leading-snug">{locatedHighlight.tagLabel}</span>
-                      </div>
-                    )}
-                  </div>
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_16px_3px_rgba(217,93,57,0.52)] z-20 transition-[top] duration-700 ease-in-out"
+                    style={{ top: `${laserTopPct}%` }}
+                  />
                 )}
-                {isCurrentPdfReady && !locatedHighlight && fallbackTag && (subPhase === "locating" || subPhase === "highlighting") && (
-                  <div ref={fallbackFocusRef} style={{ top: "38%" }} className={`pointer-events-none absolute left-4 right-4 rounded-md border px-3 py-2 shadow-md z-30 flex items-center gap-2 ${PILL_BADGE_STYLES[fallbackTag.tone]}`}>
-                    <AppIcon name="verified" className="w-[15px] h-[15px] shrink-0" />
-                    <span className="font-mono text-[11px] font-semibold leading-snug">{fallbackTag.label}</span>
-                  </div>
-                )}
+                {isCurrentPdfReady &&
+                  locatedHighlight &&
+                  (subPhase === "locating" || subPhase === "highlighting") && (
+                    <div
+                      ref={highlightBoxRef}
+                      style={{
+                        left: `${locatedHighlight.leftPct}%`,
+                        top: `${locatedHighlight.topPct}%`,
+                        width: `${locatedHighlight.widthPct}%`,
+                        height: `${locatedHighlight.heightPct}%`,
+                      }}
+                      className={`pointer-events-none absolute rounded-sm border-2 z-30 transition-all duration-200 ${HIGHLIGHT_BOX_STYLES[locatedHighlight.tone]} ${subPhase === "highlighting" ? "opacity-100 scale-100" : "opacity-80 scale-[0.99]"}`}
+                    >
+                      {subPhase === "highlighting" && (
+                        <div
+                          style={{
+                            left: locatedHighlight.leftPct > 52 ? "auto" : "0px",
+                            right: locatedHighlight.leftPct > 52 ? "0px" : "auto",
+                          }}
+                          className={`absolute ${placePillAbove ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]"} z-40 w-max min-w-[220px] max-w-[min(380px,82vw)] rounded-md border px-2.5 py-1.5 shadow-lg flex items-start gap-2 ${PILL_BADGE_STYLES[locatedHighlight.tone]}`}
+                        >
+                          <AppIcon
+                            name={
+                              locatedHighlight.tone === "crimson"
+                                ? "gpp_bad"
+                                : locatedHighlight.tone === "ochre"
+                                  ? "schedule"
+                                  : "verified"
+                            }
+                            className="w-[15px] h-[15px] mt-0.5 shrink-0"
+                          />
+                          <span className="font-mono text-[11px] font-semibold leading-snug">
+                            {locatedHighlight.tagLabel}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                {isCurrentPdfReady &&
+                  !locatedHighlight &&
+                  fallbackTag &&
+                  (subPhase === "locating" || subPhase === "highlighting") && (
+                    <div
+                      ref={fallbackFocusRef}
+                      style={{ top: "38%" }}
+                      className={`pointer-events-none absolute left-4 right-4 rounded-md border px-3 py-2 shadow-md z-30 flex items-center gap-2 ${PILL_BADGE_STYLES[fallbackTag.tone]}`}
+                    >
+                      <AppIcon name="verified" className="w-[15px] h-[15px] shrink-0" />
+                      <span className="font-mono text-[11px] font-semibold leading-snug">
+                        {fallbackTag.label}
+                      </span>
+                    </div>
+                  )}
               </div>
             )}
           </div>
