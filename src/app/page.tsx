@@ -13,7 +13,6 @@ export default function OpeningSplashPage() {
   const [videoReady, setVideoReady] = useState(false);
   const [showCta, setShowCta] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
     const ctaTimer = window.setTimeout(() => {
@@ -40,7 +39,6 @@ export default function OpeningSplashPage() {
           video.currentTime = Math.max(0, video.duration - 0.05);
         }
         video.pause();
-        setIsPaused(true);
         setVideoReady(true);
         setShowCta(true);
       };
@@ -82,23 +80,6 @@ export default function OpeningSplashPage() {
     };
   }, [videoFailed]);
 
-  const handleTogglePlay = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused || isPaused) {
-      const playPromise = video.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch(() => {
-          setIsPaused(true);
-        });
-      }
-      setIsPaused(false);
-    } else {
-      video.pause();
-      setIsPaused(true);
-    }
-  };
-
   return (
     <main
       id="main-content"
@@ -116,11 +97,7 @@ export default function OpeningSplashPage() {
               playsInline
               preload="auto"
               onLoadedData={() => setVideoReady(true)}
-              onPlaying={() => {
-                setVideoReady(true);
-                setIsPaused(false);
-              }}
-              onPause={() => setIsPaused(true)}
+              onPlaying={() => setVideoReady(true)}
               onTimeUpdate={(e) => {
                 if (!showCta && e.currentTarget.currentTime >= CTA_REVEAL_SEC) {
                   setShowCta(true);
@@ -129,7 +106,6 @@ export default function OpeningSplashPage() {
               onEnded={() => {
                 setVideoReady(true);
                 setShowCta(true);
-                setIsPaused(true);
               }}
               style={{
                 filter: "brightness(1.035) contrast(1.07) saturate(1.06)",
@@ -173,39 +149,22 @@ export default function OpeningSplashPage() {
         )}
       </div>
 
-      {/* Accessible motion pause/play toggle for splash video (never blocks canvas or layout) */}
-      {!videoFailed && (
-        <button
-          type="button"
-          onClick={handleTogglePlay}
-          aria-pressed={isPaused}
-          aria-label={
-            isPaused ? "Play animation of background shrimp" : "Pause animation of background shrimp"
-          }
-          className="fixed top-4 right-4 z-20 px-3 py-1.5 rounded-full bg-[#FAF6F0]/80 backdrop-blur-sm border border-[#261A14]/15 text-[#261A14]/80 hover:text-[#261A14] hover:border-[#261A14]/35 focus-visible:outline-2 focus-visible:outline-[#D95D39] focus-visible:outline-offset-2 text-xs font-medium transition-colors cursor-pointer"
-        >
-          {isPaused ? "Play animation" : "Pause animation"}
-        </button>
-      )}
-
-      {/* Stationary foreground typography & delayed CTA anchored over lower-center */}
+      {/* Stationary foreground typography & delayed CTA anchored over lower-center (3.9s intro exempt under WCAG 2.2.2) */}
       <div className="fixed inset-x-0 bottom-[7vh] z-10 flex flex-col items-center text-center px-6">
         <h1 className="font-display text-5xl sm:text-6xl text-[#261A14] tracking-tight">AquaGate</h1>
-        <p className="font-body text-base sm:text-lg text-[#261A14]/75 mt-2">
+        <p className="font-body text-base sm:text-lg text-[#261A14]/85 mt-2">
           Verified before the net hits the water.
         </p>
-        <Link
-          href="/audit"
-          aria-hidden={!showCta}
-          tabIndex={showCta ? 0 : -1}
-          className={`bg-[#261A14] text-[#FAF6F0] px-7 py-3 rounded-full text-sm font-medium hover:bg-[#D95D39] focus-visible:outline-2 focus-visible:outline-[#D95D39] focus-visible:outline-offset-2 transition-all duration-700 mt-5 ${
-            showCta
-              ? "opacity-100 translate-y-0 pointer-events-auto"
-              : "opacity-0 translate-y-2 pointer-events-none"
-          }`}
-        >
-          Enter AquaGate →
-        </Link>
+        <div className="mt-5 h-[44px] flex items-center justify-center">
+          {showCta && (
+            <Link
+              href="/audit"
+              className="inline-flex items-center justify-center bg-[#261A14] text-[#FAF6F0] px-7 py-3 rounded-full text-sm font-medium hover:bg-[#D95D39] focus-visible:outline-2 focus-visible:outline-[#D95D39] focus-visible:outline-offset-2 transition-colors"
+            >
+              Enter AquaGate →
+            </Link>
+          )}
+        </div>
       </div>
     </main>
   );

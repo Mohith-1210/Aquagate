@@ -29,7 +29,10 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AquaGate — Pre-Harvest Shrimp Export Compliance Auditor",
+  title: {
+    default: "AquaGate — Pre-Harvest Shrimp Export Compliance Auditor",
+    template: "%s | AquaGate",
+  },
   description:
     "Autonomous pre-harvest antibiotic-residue and MPEDA/SHAPHARI export-lot compliance gate for seafood export quality managers.",
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { AppIcon } from "@/components/AppIcon";
 import { SafeHarvestTimelineCard } from "@/components/audit/SafeHarvestTimelineCard";
@@ -156,7 +156,12 @@ export function VerdictPanel({
   const [qaReviewerName, setQaReviewerName] = useState("");
   const [qaAttested, setQaAttested] = useState(false);
   const [qaAttestedAt, setQaAttestedAt] = useState<string | undefined>(undefined);
+  const verdictHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const holdsAllMarkets = Boolean(qmBrief?.destination.eligibleMarketsLabel.startsWith("NONE"));
+
+  useEffect(() => {
+    verdictHeadingRef.current?.focus({ preventScroll: true });
+  }, [activeAudit.id]);
 
   return (
     <motion.section
@@ -167,7 +172,12 @@ export function VerdictPanel({
       className="bg-surface-elevated border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
     >
       <header className={`rounded border p-gutter-md flex flex-col gap-1 ${HEADER_TONE[activeAudit.tone]}`}>
-        <h1 id="verdict-heading" tabIndex={-1} className="font-title text-title-lg focus:outline-none">
+        <h1
+          id="verdict-heading"
+          ref={verdictHeadingRef}
+          tabIndex={-1}
+          className="font-title text-title-lg focus:outline-none"
+        >
           {activeAudit.header}
         </h1>
         <p className="font-body text-body-sm text-pretty">{activeAudit.summary}</p>
