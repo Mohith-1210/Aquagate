@@ -4,7 +4,5 @@ coverage/
 playwright-report/
 test-results/
 samples/
-.agent/
-ppt-master/
 public/
 src/data/

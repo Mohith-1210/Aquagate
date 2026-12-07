@@ -1,7 +1,16 @@
 # AquaGate — Autonomous Pre-Harvest Antibiotic-Residue & Export-Lot Compliance Gate
 
-> **Live Deployment:** [https://aquagate-drab.vercel.app/](https://aquagate-drab.vercel.app/)  
-> **Event:** PromptWars × NARAYANA 2026 · **Target Persona:** Indian Shrimp Export Quality Managers
+[![CI](https://github.com/Mohith-1210/Aquagate/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohith-1210/Aquagate/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Mohith-1210/Aquagate/actions/workflows/codeql.yml/badge.svg)](https://github.com/Mohith-1210/Aquagate/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-warm.svg)](./LICENSE)
+
+Pre-harvest seafood export compliance gate verifying mandatory 5-document farm dossiers against India CAA 75-drug bans, 20-day MPEDA e-PHT windows, and USA/EU/Japan/China MRLs before harvest nets enter the pond.
+
+- **Live Deployment:** [https://aquagate-drab.vercel.app/](https://aquagate-drab.vercel.app/)
+- **Google Technologies Used:** **Google Gemini 2.5 Flash** (`@google/genai` multimodal OCR and structured JSON extraction for scanned lab/input records) alongside **Next.js App Router** deployed on **Vercel**.
+- **Event:** PromptWars × NARAYANA 2026 · **Persona:** Seafood Export Quality Managers
+
+![AquaGate EXPORT BLOCKED Compliance Verdict](./docs/screenshots/verdict-blocked-desktop.png)
 
 ---
 
@@ -106,6 +115,12 @@ npm run build
 npm run test:e2e
 ```
 
+### Runtime Environment Variables (`.env.example`)
+
+- `GEMINI_API_KEY`: Optional Google AI Studio key for `gemini-2.5-flash` OCR on scanned uploads (digital PDFs fall back deterministically if unset).
+- `NEXT_PUBLIC_MAINTENANCE_MODE`: Set `"true"` to pause UI interactions and return `HTTP 503` on `/api/audit`, `/api/classify`, and `/api/health`.
+- `ALLOWED_ORIGIN`, `DAILY_GEMINI_CAP`, `FDA_DASHBOARD_USER`, `FDA_DASHBOARD_KEY`, `TRUST_PROXY`: See documented defaults in [.env.example](./.env.example).
+
 ---
 
 ## Assumptions Made
@@ -115,21 +130,24 @@ npm run test:e2e
 3. **Upload Ceiling & Camera Downscaling:** Combined multi-file `/api/audit` payloads are bounded to `4.2 MB` client-side and server-side (`HTTP 413` if exceeded) to fit comfortably inside Vercel's `4.5 MB` serverless body limit; mobile camera scans above `800 KB` are automatically compressed on an HTML5 canvas before transmission.
 4. **Decision-Support Statutory Boundary:** AquaGate is an advisory Quality Manager pre-harvest screening gate; physical export clearance still requires accredited NABL/MPEDA lab Chain-of-Custody attestation, US FDA shrimp tolerance confirmation (`21 CFR 556.500`), and official EIC Health Certificates.
 5. **Graceful Degradation Under Key Absence / Quota Limits:** When `GEMINI_API_KEY` is unset or an upstream Gemini call fails/times out, digital Unicode PDFs fall back deterministically to `unpdf` + regex parsers (and record `extractionFallbackNote` in the trace), whereas image-only Doc 04 lab reports return an explicit `HTTP 422` refusal rather than fabricating `0.00 µg/kg`.
+6. **AI-Generated Splash Artwork Disclosure:** The opening splash animation (`public/videos/shrimp-intro.mp4` and `.webm`) is AI-generated artwork.
 
-## Architecture & Accessibility Docs
+## Architecture, Security & Contributing Docs
 
 - [System Architecture & Refactoring Summary](./docs/ARCHITECTURE.md)
 - [WCAG 2.2 AA Accessibility & Keyboard Walkthrough](./docs/ACCESSIBILITY.md)
+- [Live Walkthrough Script](./docs/DEMO_SCRIPT.md)
 - [Security Policy](./SECURITY.md)
+- [Contributing Guide](./CONTRIBUTING.md)
 
-## Final Verification Benchmarks *(Measured Locally Before Merge)*
+## Final Verification Benchmarks *(Measured Pre-Merge)*
 
 | Check / Route | Command / Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Static Quality & Hygiene** | `prettier --check`, `tsc --noEmit`, `eslint` (`complexity <= 15`, `max-lines <= 400`) | `0` formatting issues, `0` TS errors, `0` ESLint errors/warnings (`knip` runs on Linux CI) |
-| **Unit & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `10` test files, `50/50` tests passed — **86.37% Stmts / 70.52% Branches / 89.98% Funcs / 89.01% Lines** |
-| **Playwright & Axe WCAG 2.2 AA** | `npm run test:e2e` (Chromium production build, all 5 sample lots + splash reduced motion) | `4/4` suites passed (`1.6m`) — `0` `wcag2a`/`wcag2aa`/`wcag21aa`/`wcag22aa` violations |
-| **Lighthouse `/` (Splash)** | Desktop production (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
-| **Lighthouse `/audit`** | Desktop production (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.8s** · CLS **0** |
-| **Lighthouse `/guidelines` & `/history`** | Desktop production (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
+| **Static Quality & Hygiene** | `prettier --check`, `tsc --noEmit`, `eslint` (`complexity <= 15`, `max-lines <= 400`), `knip` | `0` formatting issues, `0` TS errors, `0` ESLint errors/warnings (`knip` enforced in Linux CI) |
+| **Unit & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `11` test files, `54/54` tests passed — **88.01% Stmts / 72.33% Branches / 91.23% Funcs / 90.66% Lines** |
+| **Playwright & Axe WCAG 2.2 AA** | `npm run test:e2e` (Chromium production build, all 5 sample lots + splash reduced motion) | `4/4` suites passed — `0` `wcag2a`/`wcag2aa`/`wcag21aa`/`wcag22aa` violations |
+| **Local Desktop Lighthouse (`/`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
+| **Local Desktop Lighthouse (`/audit`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.8s** · CLS **0** |
+| **Local Desktop Lighthouse (`/guidelines`, `/history`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
 | **Static Secret Scan** | `.next/static/**/*.js` scan for `AIza` / `GEMINI_API_KEY` | `0` client-bundle secrets exposed |

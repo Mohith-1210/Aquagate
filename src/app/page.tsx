@@ -109,8 +109,8 @@ export default function OpeningSplashPage() {
               }}
               style={{
                 filter: "brightness(1.035) contrast(1.07) saturate(1.06)",
-                maskImage: "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
-                WebkitMaskImage: "radial-gradient(ellipse 92% 88% at 50% 48%, black 74%, transparent 100%)",
+                maskImage: "radial-gradient(closest-side at 50% 49%, black 64%, transparent 99%)",
+                WebkitMaskImage: "radial-gradient(closest-side at 50% 49%, black 64%, transparent 99%)",
               }}
               className={`w-full h-full object-contain object-center transition-opacity duration-300 ${
                 videoReady ? "opacity-100" : "opacity-0"
@@ -127,14 +127,6 @@ export default function OpeningSplashPage() {
                 }}
               />
             </video>
-            {/* Soft feathered corner veil aligned cleanly over the video's bottom-right watermark */}
-            <div
-              aria-hidden="true"
-              className="absolute bottom-0 right-0 w-36 h-28 pointer-events-none"
-              style={{
-                background: "radial-gradient(circle at 80% 80%, #F1E9DE 60%, transparent 100%)",
-              }}
-            />
           </div>
         ) : (
           <Image

@@ -37,26 +37,6 @@
   --color-crimson-soft: #fbeae8;
   --color-on-crimson-soft: #7a2017;
 
-  /* shadcn compatibility tokens */
-  --color-background: #f4ede2;
-  --color-foreground: #261a14;
-  --color-card: #faf6f0;
-  --color-card-foreground: #261a14;
-  --color-popover: #faf6f0;
-  --color-popover-foreground: #261a14;
-  --color-primary: #d95d39;
-  --color-primary-foreground: #faf6f0;
-  --color-secondary: #ede3d4;
-  --color-secondary-foreground: #261a14;
-  --color-muted: #ede3d4;
-  --color-muted-foreground: #6b574b;
-  --color-accent: #ede3d4;
-  --color-accent-foreground: #261a14;
-  --color-destructive: #b63a2e;
-  --color-border: #d9cbb8;
-  --color-input: #d9cbb8;
-  --color-ring: #d95d39;
-
   /* Fonts */
   --font-display: var(--font-display), "Instrument Serif", Georgia, serif;
   --font-headline: var(--font-display), "Instrument Serif", Georgia, serif;
@@ -72,8 +52,6 @@
   --spacing-gutter-md: 16px;
   --spacing-gutter-lg: 24px;
   --spacing-gutter-xl: 32px;
-  --spacing-section: 40px;
-  --spacing-page-margin: 32px;
 
   /* Stitch Type Scale */
   --text-display-lg: 48px;
