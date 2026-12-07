@@ -115,6 +115,7 @@ npm run test:e2e
 3. **Upload Ceiling & Camera Downscaling:** Combined multi-file `/api/audit` payloads are bounded to `4.2 MB` client-side and server-side (`HTTP 413` if exceeded) to fit comfortably inside Vercel's `4.5 MB` serverless body limit; mobile camera scans above `800 KB` are automatically compressed on an HTML5 canvas before transmission.
 4. **Decision-Support Statutory Boundary:** AquaGate is an advisory Quality Manager pre-harvest screening gate; physical export clearance still requires accredited NABL/MPEDA lab Chain-of-Custody attestation, US FDA shrimp tolerance confirmation (`21 CFR 556.500`), and official EIC Health Certificates.
 5. **Graceful Degradation Under Key Absence / Quota Limits:** When `GEMINI_API_KEY` is unset or an upstream Gemini call fails/times out, digital Unicode PDFs fall back deterministically to `unpdf` + regex parsers (and record `extractionFallbackNote` in the trace), whereas image-only Doc 04 lab reports return an explicit `HTTP 422` refusal rather than fabricating `0.00 µg/kg`.
+6. **AI-Generated Splash Artwork Disclosure:** The opening splash animation (`public/videos/shrimp-intro.mp4` and `.webm`) is AI-generated artwork.
 
 ## Architecture & Accessibility Docs
 
