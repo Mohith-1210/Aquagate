@@ -33,7 +33,7 @@ export interface EphtPostWdState {
   postWdCompleteText: string;
 }
 
-export function findMatchedTimelineInput(audit: AuditRunResult): ExtractedInputUsage | undefined {
+function findMatchedTimelineInput(audit: AuditRunResult): ExtractedInputUsage | undefined {
   const timeline = audit.safeHarvestTimeline;
   if (!timeline) return undefined;
   const targetName = timeline.drugName.toLowerCase();

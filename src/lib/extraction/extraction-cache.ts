@@ -10,13 +10,13 @@ import type { ExtractedLotData } from "@/types/audit";
 
 export const MAX_EXTRACTION_CACHE_ENTRIES = 32;
 
-export interface CachedTier1Meta {
+interface CachedTier1Meta {
   extractedText: string;
   totalPages: number;
   isDigitalText: boolean;
 }
 
-export interface CachedDossierSnapshot {
+interface CachedDossierSnapshot {
   extracted: ExtractedLotData;
   analytesMap: Record<CanonicalAnalyteKey, number>;
   tier1MetaByIdentity: Map<string, CachedTier1Meta>;
