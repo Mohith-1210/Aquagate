@@ -15,6 +15,7 @@
 coverage/
 /playwright-report/
 /test-results/
+AGENTS.md
 
 # next.js & build artifacts
 /.next/

@@ -1,7 +1,12 @@
 {
   "name": "aquagate",
   "version": "0.1.0",
+  "description": "Autonomous pre-harvest antibiotic-residue and MPEDA/SHAPHARI export-lot compliance gate for seafood export quality managers.",
+  "license": "MIT",
   "private": true,
+  "engines": {
+    "node": ">=22 <25"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,7 +17,8 @@
     "format:check": "prettier --check src tests e2e",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "samples:generate": "node scripts/gen-samples.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

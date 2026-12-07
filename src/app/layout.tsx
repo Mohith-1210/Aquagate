@@ -8,22 +8,31 @@ const instrumentSerif = Instrument_Serif({
   subsets: ["latin"],
   weight: ["400"],
   style: ["normal", "italic"],
+  display: "swap",
+  preload: true,
 });
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-body",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "600", "700"],
+  display: "swap",
+  preload: true,
 });
 
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-mono",
   subsets: ["latin"],
   weight: ["400", "500"],
+  display: "swap",
+  preload: true,
 });
 
 export const metadata: Metadata = {
-  title: "AquaGate — Pre-Harvest Shrimp Export Compliance Auditor",
+  title: {
+    default: "AquaGate — Pre-Harvest Shrimp Export Compliance Auditor",
+    template: "%s | AquaGate",
+  },
   description:
     "Autonomous pre-harvest antibiotic-residue and MPEDA/SHAPHARI export-lot compliance gate for seafood export quality managers.",
 };

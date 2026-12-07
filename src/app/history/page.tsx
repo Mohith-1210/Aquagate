@@ -13,8 +13,8 @@ import {
   restoreAuditRun,
   softDeleteAllAuditHistory,
   softDeleteAuditRun,
-} from "@/lib/history_storage";
-import { downloadAuditPdfReport } from "@/lib/report-pdf";
+} from "@/lib/client/history-storage";
+import { downloadAuditPdfReport } from "@/lib/report/report-pdf";
 import type { AuditRunResult, AuditVerdictStatus } from "@/types/audit";
 
 type FilterStatus = "all" | AuditVerdictStatus;

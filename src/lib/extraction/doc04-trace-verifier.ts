@@ -1,0 +1,276 @@
+import { normalizeDateToIso, type CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
+
+interface DigitalAnalyteSpec {
+  key: CanonicalAnalyteKey;
+  testRx: RegExp;
+  globalRx: RegExp;
+  isNitro: boolean;
+}
+
+const DIGITAL_DOC04_ANALYTE_SPECS: ReadonlyArray<DigitalAnalyteSpec> = [
+  {
+    key: "chloramphenicol",
+    testRx: /\bchloramphenicol\b|\bcap\b/i,
+    globalRx: /\bchloramphenicol\b|\bcap\b/gi,
+    isNitro: false,
+  },
+  {
+    key: "nitrofurans",
+    testRx: /\bnitrofurans?\b|\bnf[-\s]?metabolites?\b|\bfurazolidone\b|\baoz\b[^.\n]{0,20}\bamoz\b/i,
+    globalRx: /\bnitrofurans?\b|\bnf[-\s]?metabolites?\b|\bfurazolidone\b|\baoz\b[^.\n]{0,20}\bamoz\b/gi,
+    isNitro: true,
+  },
+  { key: "aoz", testRx: /\baoz\b/i, globalRx: /\baoz\b/gi, isNitro: true },
+  { key: "amoz", testRx: /\bamoz\b/i, globalRx: /\bamoz\b/gi, isNitro: true },
+  { key: "ahd", testRx: /\bahd\b/i, globalRx: /\bahd\b/gi, isNitro: true },
+  { key: "sem", testRx: /\bsem\b/i, globalRx: /\bsem\b/gi, isNitro: true },
+  {
+    key: "malachite_green",
+    testRx: /malachite\s*green|\blmg\b/i,
+    globalRx: /malachite\s*green|\blmg\b/gi,
+    isNitro: false,
+  },
+  {
+    key: "oxytetracycline",
+    testRx: /\boxytetracycline\b|\botc\b/i,
+    globalRx: /\boxytetracycline\b|\botc\b/gi,
+    isNitro: false,
+  },
+  { key: "enrofloxacin", testRx: /\benrofloxacin\b/i, globalRx: /\benrofloxacin\b/gi, isNitro: false },
+  { key: "ciprofloxacin", testRx: /\bciprofloxacin\b/i, globalRx: /\bciprofloxacin\b/gi, isNitro: false },
+  {
+    key: "sulfonamides",
+    testRx: /\bsulfonamides?\b|\bsulfa/i,
+    globalRx: /\bsulfonamides?\b|\bsulfa/gi,
+    isNitro: false,
+  },
+];
+
+export const ISSUE_DATE_LABEL_RX =
+  /\b(?:certificate\s+issue\s+date|issue\s+date|date\s+of\s+issue|issued\s+on|issued\s+date|issued|report\s+date|e-?pht\s+date|certified\s+on|certified\s+date)\b/gi;
+export const SAMPLE_DATE_LABEL_RX =
+  /\b(?:sample\s+collection\s+date|sample\s+collected\s+date|sample\s+collected\s+on|sample\s+date|sampled\s+date|sampled\s+on|sampling\s+date|collection\s+date|date\s+of\s+sampling)\b/gi;
+export const PLANNED_HARVEST_DATE_LABEL_RX =
+  /\b(?:planned|scheduled|target|expected)\s*(?:harvest|pond\s*harvest)\s*date\b|(?<!\b(?:actual|prior|last|previous|historical)\s+)harvest\s*date\b/gi;
+
+function readAnalyteRecord(map: Record<CanonicalAnalyteKey, number>, key: CanonicalAnalyteKey): number {
+  for (const [k, v] of Object.entries(map)) {
+    if (k === key) return v;
+  }
+  return 0;
+}
+
+export function updateMaxAnalyteRecord(
+  map: Record<CanonicalAnalyteKey, number>,
+  key: CanonicalAnalyteKey,
+  val: number
+): void {
+  const updated = new Map<string, number>(Object.entries(map));
+  updated.set(key, Math.max(updated.get(key) ?? 0, val));
+  Object.assign(map, Object.fromEntries(updated));
+}
+
+export function normalizeGeminiKey(rawKey: string): CanonicalAnalyteKey | null {
+  const k = rawKey.toLowerCase().trim();
+  if (k.includes("chloramphenicol") || k === "cap") return "chloramphenicol";
+  if (k === "aoz") return "aoz";
+  if (k === "amoz") return "amoz";
+  if (k === "ahd") return "ahd";
+  if (k === "sem") return "sem";
+  if (k.includes("nitrofuran") || k.includes("furazolidone")) return "nitrofurans";
+  if (k.includes("malachite")) return "malachite_green";
+  if (k.includes("oxytetracycline") || k === "otc") return "oxytetracycline";
+  if (k.includes("enrofloxacin")) return "enrofloxacin";
+  if (k.includes("ciprofloxacin")) return "ciprofloxacin";
+  if (k.includes("sulfa")) return "sulfonamides";
+  return null;
+}
+
+function isNitroKey(key: string): boolean {
+  return key === "nitrofurans" || key === "aoz" || key === "amoz" || key === "ahd" || key === "sem";
+}
+
+function isLimitOrNdMatch(rowText: string, idx: number, matchLen: number): boolean {
+  const leftCtx = rowText.slice(Math.max(0, idx - 32), idx);
+  const rightCtx = rowText.slice(idx + matchLen, Math.min(rowText.length, idx + matchLen + 28));
+  if (/[<≤]\s*$/i.test(leftCtx)) return true;
+  if (
+    /\b(?:mrl|rpa|limit|limits|lod|loq|dl|ql|threshold|max(?:imum)?|standard|norm|safe\s*limit|tolerance|criteria|cut-?off)\b/i.test(
+      leftCtx
+    )
+  ) {
+    return true;
+  }
+  if (/\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(leftCtx)) {
+    return true;
+  }
+  if (/^\s*(?:\([^)]*(?:rpa|mrl|limit|lod|loq|max)[^)]*\)|\/\s*(?:nd|not\s*detected))/i.test(rightCtx)) {
+    return true;
+  }
+  return false;
+}
+
+const ND_TOKEN_RX =
+  /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|below\s+loq|nd|absent|nil|negative|bql|blq)\b|<\s*(?:\d+\.\d+|\d+)|(?<![.\d])(?:0\.0+|0)\s*(?:µg|ug|mg|ppb|ppm)?\s*\/\s*kg\b/i;
+const MEASURED_CONC_RX =
+  /(?<![<=\d.])(?:[1-9]\d*\.\d+|[1-9]\d*|0\.[1-9]\d*)\s*(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b/gi;
+const MEASURED_UNIT_RX =
+  /(?<![<≤.\d])(\d+\.\d+|\d+)\s*(?:(µg|ug|mcg)\s*\/\s*kg\b|(ppb)\b|(mg)\s*\/\s*kg\b|(ppm)\b)/gi;
+const ROW_BOUNDARY_RX = /(?:[;|)\r\n]|\b(?:non-compliant|compliant|pass|fail)\b)/gi;
+
+function findNextOtherIndex(slice: string, otherAnalyteSpecs: DigitalAnalyteSpec[]): number {
+  let earliest = -1;
+  for (const other of otherAnalyteSpecs) {
+    const hit = other.testRx.exec(slice);
+    if (hit && hit.index > 3 && (earliest < 0 || hit.index < earliest)) {
+      earliest = hit.index;
+    }
+  }
+  return earliest;
+}
+
+function hasNdEvidenceNearMatch(
+  doc04Flat: string,
+  match: RegExpMatchArray,
+  canon: CanonicalAnalyteKey,
+  otherAnalyteSpecs: DigitalAnalyteSpec[]
+): boolean {
+  const start = match.index ?? 0;
+  let after = doc04Flat.slice(start + match[0].length, start + match[0].length + 75);
+  const nextOtherIdx = findNextOtherIndex(after, otherAnalyteSpecs);
+  if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
+
+  const ndAfter = after.match(ND_TOKEN_RX);
+  if (ndAfter && typeof ndAfter.index === "number") {
+    const beforeNd = after.slice(0, ndAfter.index);
+    const hasPriorConc = Array.from(beforeNd.matchAll(MEASURED_CONC_RX)).some((cm) => {
+      const cIdx = cm.index ?? 0;
+      const lead = beforeNd.slice(Math.max(0, cIdx - 18), cIdx);
+      return !/\b(?:mrl|rpa|limit|max|std|standard|threshold|lod|loq)\s*[:(]?\s*$/i.test(lead);
+    });
+    if (!hasPriorConc && !/\/\s*$/i.test(beforeNd.trimEnd())) return true;
+  }
+
+  const beforeRaw = doc04Flat.slice(Math.max(0, start - 36), start);
+  const boundMatches = Array.from(
+    beforeRaw.matchAll(
+      /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
+    )
+  );
+  const lastBound = boundMatches.at(-1);
+  const sameRowBefore =
+    lastBound && typeof lastBound.index === "number"
+      ? beforeRaw.slice(lastBound.index + lastBound[0].length)
+      : beforeRaw;
+  const ndBeforeToken = sameRowBefore.match(
+    /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i
+  );
+  if (!ndBeforeToken || typeof ndBeforeToken.index !== "number") return false;
+
+  const prefixBeforeNd = sameRowBefore.slice(0, ndBeforeToken.index);
+  const betweenNdAndAnalyte = sameRowBefore.slice(ndBeforeToken.index + ndBeforeToken[0].length);
+  const strippedNitro = isNitroKey(canon)
+    ? betweenNdAndAnalyte.replace(/\b(?:nitrofurans?|aoz|amoz|ahd|sem)\b/gi, "")
+    : betweenNdAndAnalyte;
+  return (
+    /^[:\s(\/,&-]*$/.test(strippedNitro) &&
+    !DIGITAL_DOC04_ANALYTE_SPECS.some((s) => s.testRx.test(prefixBeforeNd))
+  );
+}
+
+function hasNumericEvidenceNearMatch(
+  doc04Flat: string,
+  match: RegExpMatchArray,
+  val: number,
+  tolerance: number,
+  otherAnalyteSpecs: DigitalAnalyteSpec[]
+): boolean {
+  const start = match.index ?? 0;
+  const winStart = Math.max(0, start - 20);
+  let after = doc04Flat.slice(start + match[0].length, start + match[0].length + 75);
+  const nextOtherIdx = findNextOtherIndex(after, otherAnalyteSpecs);
+  if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
+  const before = doc04Flat.slice(winStart, start);
+  const localRow = `${before} ${after}`;
+
+  for (const hit of localRow.matchAll(MEASURED_UNIT_RX)) {
+    const hitIdx = hit.index ?? 0;
+    if (isLimitOrNdMatch(localRow, hitIdx, hit[0].length)) continue;
+    if (hitIdx < before.length) {
+      const absHitStart = winStart + hitIdx;
+      const precedeCtx = doc04Flat.slice(Math.max(0, absHitStart - 60), absHitStart);
+      const lastBound = Array.from(precedeCtx.matchAll(ROW_BOUNDARY_RX)).at(-1);
+      const afterBound =
+        lastBound && typeof lastBound.index === "number"
+          ? precedeCtx.slice(lastBound.index + lastBound[0].length)
+          : precedeCtx;
+      if (otherAnalyteSpecs.some((s) => s.testRx.test(afterBound))) continue;
+    }
+    const numVal = Number(hit[1]);
+    if (!Number.isFinite(numVal)) continue;
+    const normalizedUgKg = hit[4] || hit[5] ? numVal * 1000 : numVal;
+    if (Math.abs(normalizedUgKg - val) <= tolerance) return true;
+  }
+  return false;
+}
+
+/** Verifies that a model-reported reading on a digital Doc 04 genuinely traces to Doc 04's own extracted text. */
+export function hasDoc04DigitalContentTrace(
+  doc04Flat: string,
+  canon: CanonicalAnalyteKey,
+  status: string | undefined,
+  val: number,
+  detAnalytesMap: Record<CanonicalAnalyteKey, number>,
+  detGlobalNdOk: boolean
+): boolean {
+  if (!doc04Flat) return false;
+  const spec = DIGITAL_DOC04_ANALYTE_SPECS.find((s) => s.key === canon);
+  if (!spec) return false;
+  const hasAnalyteMention = spec.testRx.test(doc04Flat);
+  if (!hasAnalyteMention && !detGlobalNdOk) return false;
+
+  const otherAnalyteSpecs = DIGITAL_DOC04_ANALYTE_SPECS.filter(
+    (s) => s.key !== canon && !(isNitroKey(canon) && s.isNitro)
+  );
+  const analyteMatches = Array.from(doc04Flat.matchAll(spec.globalRx));
+
+  if (status === "nd" || (val === 0 && status !== "numeric")) {
+    if (readAnalyteRecord(detAnalytesMap, canon) > 0) return false;
+    if (!hasAnalyteMention) return detGlobalNdOk;
+    const foundNd = analyteMatches.some((m) =>
+      hasNdEvidenceNearMatch(doc04Flat, m, canon, otherAnalyteSpecs)
+    );
+    return foundNd || detGlobalNdOk;
+  }
+
+  if (!hasAnalyteMention) return false;
+  const tolerance = Math.max(1e-6, val * 1e-4);
+  return analyteMatches.some((m) =>
+    hasNumericEvidenceNearMatch(doc04Flat, m, val, tolerance, otherAnalyteSpecs)
+  );
+}
+
+function parseFieldSingleDateIso(rawSegment: string): string | undefined {
+  const std = normalizeDateToIso(rawSegment);
+  if (std) return std;
+  const monFirst = rawSegment.match(
+    /(?<!\d)([A-Za-z]{3,9})[\s,-]+(\d{1,2})(?:st|nd|rd|th)?[\s,]+(20\d{2})(?!\d)/i
+  );
+  if (!monFirst) return undefined;
+  return normalizeDateToIso(`${monFirst[2]} ${monFirst[1]} ${monFirst[3]}`);
+}
+
+/** Verifies digital text explicitly prints `isoDate` inside the matching field before the next label. */
+export function hasDigitalFieldDateTrace(flatText: string, labelRx: RegExp, isoDate: string): boolean {
+  if (!flatText || !isoDate) return false;
+  const stopBoundaryRx =
+    /\b(?:sample collection|sample collected|sample date|sampled|sampling|collection|certificate no|certificate id|certificate issue|issued date|issued on|issue date|issued|certified date|certified on|certified|date of issue|date of sampling|report date|report no|harvest|planned|actual|lot|pond|farm|species|quantity|biomass|weight|net|gross|testing lab|laboratory|analyte|parameter|method|limit|mrl|status)\b|[|;\r\n]/i;
+  for (const lbl of flatText.matchAll(labelRx)) {
+    const start = (lbl.index ?? 0) + lbl[0].length;
+    let slice = flatText.slice(start, start + 55);
+    const stopHit = slice.match(stopBoundaryRx);
+    if (stopHit && typeof stopHit.index === "number") slice = slice.slice(0, stopHit.index);
+    if (parseFieldSingleDateIso(slice) === isoDate) return true;
+  }
+  return false;
+}

@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { evaluateCompliance } from "@/lib/compliance-engine";
+import { evaluateCompliance } from "@/lib/compliance/compliance-engine";
 import {
   buildCandidateQueriesForDoc,
   formatMarketOutcomesLine,
   getAnalyteReadings,
-} from "@/lib/doc-highlight-queries";
-import { buildDocReasoningRows } from "@/lib/doc-reasoning-rows";
-import { evaluateIntegrityAndVerdict } from "@/lib/integrity-engine";
-import { buildQualityManagerBrief, formatDateHuman, formatTonnageMt } from "@/lib/qm-guidance";
-import { buildAuditPdfDocument } from "@/lib/report-pdf";
-import { sanitizePdfFilename, sanitizePdfText } from "@/lib/report-pdf-helpers";
+} from "@/lib/guidance/doc-highlight-queries";
+import { buildDocReasoningRows } from "@/lib/guidance/doc-reasoning-rows";
+import { evaluateIntegrityAndVerdict } from "@/lib/compliance/integrity-engine";
+import { buildQualityManagerBrief, formatDateHuman, formatTonnageMt } from "@/lib/guidance/qm-guidance";
+import { buildAuditPdfDocument } from "@/lib/report/report-pdf";
+import { sanitizePdfFilename, sanitizePdfText } from "@/lib/report/report-pdf-helpers";
 import type { AuditRunResult, ExtractedLotData } from "@/types/audit";
 
 function makeAuditRun(overrides: Partial<ExtractedLotData> = {}, customFiles?: string[]): AuditRunResult {
@@ -354,18 +354,181 @@ describe("Quality Manager guidance, PDF certificate generation & highlight queri
     expect(formatMarketOutcomesLine(null)).toContain("Comparing against USA");
 
     // Verify paginated multi-page PDF banner & legacy provenance branch without clipping
-    const longAudit = makeAuditRun({
-      ephtIssueDateVerified: undefined,
-      harvestDateVerified: undefined,
-      ephtIssueDate: "2026-11-22",
-      labAnalytesUgKg: [],
-    });
+    const longAudit = makeAuditRun(
+      {
+        ephtIssueDateVerified: undefined,
+        harvestDateVerified: undefined,
+        ephtIssueDate: "2026-11-22",
+        labAnalytesUgKg: [],
+      },
+      Array.from({ length: 42 }, (_, i) => `Document_File_${i + 1}_VeryLongTraceabilityName.pdf`)
+    );
     longAudit.summary =
       "Extended compliance audit dossier observation spanning multiple wrapped lines across page breaks. ".repeat(
-        38
+        90
       );
     longAudit.tone = "ochre";
     const multiPagePdf = await buildAuditPdfDocument(longAudit);
     expect(multiPagePdf.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+
+    // Exercise HOLD & DELAY HARVEST QM brief destinations, findings & chronology conflicts
+    const holdNoHarvestBrief = buildQualityManagerBrief(
+      makeAuditRun({
+        harvestDate: "",
+        harvestDateVerified: false,
+        inputsUsed: [
+          {
+            name: "Oxytetracycline",
+            applicationDate: "2026-11-20",
+            dosage: "2 g/kg feed",
+            withdrawalDays: undefined,
+            withdrawalDaysVerified: false,
+            sourceFile: "03_Input.pdf",
+            pageCitation: "Doc 03",
+          },
+        ],
+      })
+    );
+    expect(holdNoHarvestBrief.destination.caseType).toBe("hold_recertify");
+    expect(holdNoHarvestBrief.findings.length).toBeGreaterThan(0);
+
+    const postWdHoldBrief = buildQualityManagerBrief(
+      makeAuditRun({
+        harvestDate: "2026-12-05",
+        harvestDateVerified: true,
+        ephtSampleDate: "2026-11-20",
+        ephtIssueDate: "2026-11-22",
+        ePhtAgeDays: 13,
+        inputsUsed: [
+          {
+            name: "Oxytetracycline",
+            applicationDate: "2026-11-18",
+            dosage: "2 g/kg",
+            withdrawalDays: 14,
+            withdrawalDaysVerified: true,
+            sourceFile: "03_Input.pdf",
+            pageCitation: "Doc 03",
+          },
+        ],
+      })
+    );
+    expect(postWdHoldBrief.destination.caseType).toBe("hold_recertify");
+
+    const delayHarvestBrief = buildQualityManagerBrief(
+      makeAuditRun({
+        harvestDate: "2026-12-01",
+        harvestDateVerified: true,
+        ephtIssueDate: "2026-11-26",
+        ephtSampleDate: "2026-11-25",
+        ePhtAgeDays: 5,
+        labAnalytesUgKg: [
+          {
+            key: "chloramphenicol",
+            name: "Chloramphenicol",
+            measuredUgKg: 0,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+          {
+            key: "aoz",
+            name: "Nitrofurans",
+            measuredUgKg: 0,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+          {
+            key: "malachite_green",
+            name: "Malachite Green",
+            measuredUgKg: 0,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+          {
+            key: "oxytetracycline",
+            name: "Oxytetracycline",
+            measuredUgKg: 145,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+        ],
+        inputsUsed: [
+          {
+            name: "Oxytetracycline",
+            applicationDate: "2026-11-22",
+            dosage: "2 g/kg",
+            withdrawalDays: 14,
+            withdrawalDaysVerified: true,
+            sourceFile: "03_Input.pdf",
+            pageCitation: "Doc 03",
+          },
+        ],
+      })
+    );
+    expect(delayHarvestBrief.destination.caseType).toBe("partial_split");
+    expect(delayHarvestBrief.nextSteps.length).toBeGreaterThan(0);
+
+    const blockedCapBrief = buildQualityManagerBrief(
+      makeAuditRun({
+        labAnalytesUgKg: [
+          {
+            key: "chloramphenicol",
+            name: "Chloramphenicol",
+            measuredUgKg: 0.25,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+          {
+            key: "aoz",
+            name: "Nitrofurans",
+            measuredUgKg: 0,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+          {
+            key: "malachite_green",
+            name: "Malachite Green",
+            measuredUgKg: 0,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+          {
+            key: "oxytetracycline",
+            name: "Oxytetracycline",
+            measuredUgKg: 0,
+            explicitlyPrinted: true,
+            pageCitation: "Doc 04",
+          },
+        ],
+      })
+    );
+    expect(blockedCapBrief.destination.caseType).toBe("blocked_permanent");
+    const blockedAudit = makeAuditRun({
+      labAnalytesUgKg: [
+        {
+          key: "chloramphenicol",
+          name: "Chloramphenicol",
+          measuredUgKg: 0.25,
+          explicitlyPrinted: true,
+          pageCitation: "Doc 04",
+        },
+        { key: "aoz", name: "Nitrofurans", measuredUgKg: 0, explicitlyPrinted: true, pageCitation: "Doc 04" },
+        {
+          key: "malachite_green",
+          name: "Malachite Green",
+          measuredUgKg: 0,
+          explicitlyPrinted: true,
+          pageCitation: "Doc 04",
+        },
+        {
+          key: "oxytetracycline",
+          name: "Oxytetracycline",
+          measuredUgKg: 0,
+          explicitlyPrinted: true,
+          pageCitation: "Doc 04",
+        },
+      ],
+    });
+    const blockedPdf = await buildAuditPdfDocument(blockedAudit);
+    expect(blockedPdf.getNumberOfPages()).toBeGreaterThanOrEqual(1);
   });
 });

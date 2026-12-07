@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { AppIcon } from "@/components/AppIcon";
-import { calculateShaphariClusterSamples } from "@/lib/shaphari-sampling";
+import { calculateShaphariClusterSamples } from "@/lib/compliance/shaphari-sampling";
 
 /** Interactive MPEDA / SHAPHARI cluster sampling calculator (`ceil(√N) + 1`). */
 export function ShaphariSamplingCalculator() {

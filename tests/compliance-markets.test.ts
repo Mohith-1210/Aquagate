@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { evaluateCompliance, isCoreResiduePanelComplete } from "@/lib/compliance-engine";
-import { normalizeLiveFdaRows } from "@/lib/fda-client";
-import { calculateShaphariClusterSamples } from "@/lib/shaphari-sampling";
+import { evaluateCompliance, isCoreResiduePanelComplete } from "@/lib/compliance/compliance-engine";
+import { normalizeLiveFdaRows } from "@/lib/compliance/fda-client";
+import { calculateShaphariClusterSamples } from "@/lib/compliance/shaphari-sampling";
 import type { ExtractedLotData } from "@/types/audit";
 
 function makeBaseExtracted(overrides: Partial<ExtractedLotData> = {}): ExtractedLotData {

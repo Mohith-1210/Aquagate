@@ -1,6 +1,13 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
+
+export const metadata: Metadata = {
+  title: "Privacy Policy",
+  description:
+    "India DPDP Act 2023 transient document processing, automatic PII redaction, and browser-local audit ledger erasure controls.",
+};
 
 export default function PrivacyPolicyPage() {
   return (

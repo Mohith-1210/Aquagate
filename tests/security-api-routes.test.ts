@@ -1,14 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { GET as healthGet } from "@/app/api/health/route";
 import { POST as auditPost } from "@/app/api/audit/route";
 import { POST as classifyPost } from "@/app/api/classify/route";
-import { redactSensitiveData, redactSensitiveString } from "@/lib/logger";
-import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/rate_limit";
+import { redactSensitiveData, redactSensitiveString } from "@/lib/security/logger";
+import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
 import {
   GeminiClassificationSchema,
   GeminiParsedResponseSchema,
   StoredAuditRecordSchema,
-} from "@/lib/schemas";
+} from "@/lib/security/schemas";
 import {
+  MAX_TOTAL_DOSSIER_BYTES,
   checkCorsOrigin,
   corsOptionsResponse,
   getClientIp,
@@ -18,7 +20,7 @@ import {
   withCorsHeaders,
   withTimeoutAndSingleRetry,
   wrapUntrustedDocumentText,
-} from "@/lib/security";
+} from "@/lib/security/security";
 import {
   buildCorruptedPdfFile,
   buildFivePdfDossier,
@@ -210,5 +212,27 @@ describe("Security primitives, Zod validation & Next.js API route handlers", () 
     const payload = (await res.json()) as { verdictLabel?: string; sha256Seal?: string };
     expect(payload.verdictLabel).toBe("EXPORT BLOCKED");
     expect(payload.sha256Seal).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("GET /api/health returns minimized payload strictly with { status, version }", async () => {
+    const res = await healthGet(new Request("http://localhost/api/health"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["status", "version"]);
+    expect(body.status).toBe("ok");
+    expect(typeof body.version).toBe("string");
+  });
+
+  it("POST /api/audit rejects oversized aggregate dossier payloads (>4.2 MB) with HTTP 413", async () => {
+    const cleanFiles = await buildFivePdfDossier();
+    const oversizedBuf = new Uint8Array(MAX_TOTAL_DOSSIER_BYTES + 1024);
+    oversizedBuf.set([0x25, 0x50, 0x44, 0x46, 0x2d], 0); // %PDF- header
+    const oversizedPdf = new File([oversizedBuf], "01_CAA_Farm_ID.pdf", { type: "application/pdf" });
+    const fd = new FormData();
+    fd.append("files", oversizedPdf);
+    cleanFiles.slice(1).forEach((f) => fd.append("files", f));
+
+    const res = await auditPost(buildFormDataRequest("/api/audit", fd, "198.51.100.24"));
+    expect(res.status).toBe(413);
   });
 });

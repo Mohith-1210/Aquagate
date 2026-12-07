@@ -4,8 +4,105 @@ import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { InspectionRuleComparator } from "@/components/audit/InspectionRuleComparator";
 import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
-import type { DocReasoningRow } from "@/lib/doc-reasoning-rows";
+import type { DocReasoningRow } from "@/lib/guidance/doc-reasoning-rows";
 import type { AuditRunResult } from "@/types/audit";
+
+const TONE_ICON: Record<DocReasoningRow["statusTone"], "error" | "warning" | "check_circle"> = {
+  crimson: "error",
+  ochre: "warning",
+  sage: "check_circle",
+};
+
+const TONE_TEXT_COLOR: Record<DocReasoningRow["statusTone"], string> = {
+  crimson: "text-crimson",
+  ochre: "text-ochre",
+  sage: "text-sage",
+};
+
+const TONE_LABEL: Record<DocReasoningRow["statusTone"], string> = {
+  crimson: "FLAG",
+  ochre: "DELAY",
+  sage: "VERIFIED",
+};
+
+const TONE_COMPARISON_COLOR: Record<DocReasoningRow["statusTone"], string> = {
+  crimson: "text-on-crimson-soft font-semibold",
+  ochre: "text-on-ochre-soft font-semibold",
+  sage: "text-on-sage-soft",
+};
+
+function ReasoningRowCard({
+  row,
+  isDone,
+  isActive,
+  sessionKey,
+  totalMs,
+  isRunning,
+}: {
+  row: DocReasoningRow;
+  isDone: boolean;
+  isActive: boolean;
+  sessionKey: number;
+  totalMs: number;
+  isRunning: boolean;
+}) {
+  const isQueued = !isDone && !isActive;
+  const cardToneClass = isActive
+    ? "border-terracotta/70 bg-surface shadow-2xs"
+    : isDone
+      ? "border-outline bg-surface/65"
+      : "border-outline/45 bg-surface/40";
+
+  return (
+    <div
+      className={`rounded-md border px-3 py-2.5 flex items-start gap-2.5 transition-all duration-200 ${cardToneClass}`}
+    >
+      {isActive ? (
+        <AppIcon name="progress_activity" className="w-4 h-4 text-terracotta mt-0.5 shrink-0 animate-spin" />
+      ) : isDone ? (
+        <AppIcon
+          name={TONE_ICON[row.statusTone]}
+          className={`w-4 h-4 mt-0.5 shrink-0 ${TONE_TEXT_COLOR[row.statusTone]}`}
+        />
+      ) : (
+        <AppIcon name="radio_button_unchecked" className="w-4 h-4 text-on-surface-variant mt-0.5 shrink-0" />
+      )}
+
+      <div className="flex-1 min-w-0 flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[10.5px] font-semibold text-on-surface truncate">{row.header}</span>
+          {isActive ? (
+            <LiveElapsedClock
+              sessionKey={sessionKey}
+              isRunning={isRunning}
+              totalMs={totalMs}
+              className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0"
+            />
+          ) : (
+            <span className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0">
+              {isDone ? TONE_LABEL[row.statusTone] : "Queued"}
+            </span>
+          )}
+        </div>
+
+        {!isQueued ? (
+          <>
+            <p className="font-mono text-[11px] leading-snug text-on-surface break-words">{row.extracted}</p>
+            <p
+              className={`font-mono text-[10.5px] leading-snug break-words ${
+                isDone ? TONE_COMPARISON_COLOR[row.statusTone] : "text-on-surface-variant"
+              }`}
+            >
+              {row.comparison}
+            </p>
+          </>
+        ) : (
+          <p className="font-mono text-[10.5px] text-on-surface-variant">Awaiting inspection sequence…</p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Accessible right-panel live agent reasoning feed + 4-rule comparator with isolated timer display. */
 export function InspectionFeedPanel({
@@ -65,99 +162,16 @@ export function InspectionFeedPanel({
           {reasoningSteps.map((row) => {
             const isDone = Boolean(auditResult) && (row.docIdx < activeDocIndex || isFinished);
             const isActive = !isDone && row.docIdx === activeDocIndex && isRunning;
-            const isQueued = !isDone && !isActive;
-
             return (
-              <div
+              <ReasoningRowCard
                 key={row.docIdx}
-                className={`rounded-md border px-3 py-2.5 flex items-start gap-2.5 transition-all duration-200 ${
-                  isActive
-                    ? "border-terracotta/70 bg-surface shadow-2xs"
-                    : isDone
-                      ? "border-outline bg-surface/65"
-                      : "border-outline/45 bg-surface/40"
-                }`}
-              >
-                {isActive ? (
-                  <AppIcon
-                    name="progress_activity"
-                    className="w-4 h-4 text-terracotta mt-0.5 shrink-0 animate-spin"
-                  />
-                ) : isDone ? (
-                  <AppIcon
-                    name={
-                      row.statusTone === "crimson"
-                        ? "error"
-                        : row.statusTone === "ochre"
-                          ? "warning"
-                          : "check_circle"
-                    }
-                    className={`w-4 h-4 mt-0.5 shrink-0 ${
-                      row.statusTone === "crimson"
-                        ? "text-crimson"
-                        : row.statusTone === "ochre"
-                          ? "text-ochre"
-                          : "text-sage"
-                    }`}
-                  />
-                ) : (
-                  <AppIcon
-                    name="radio_button_unchecked"
-                    className="w-4 h-4 text-on-surface-variant mt-0.5 shrink-0"
-                  />
-                )}
-
-                <div className="flex-1 min-w-0 flex flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10.5px] font-semibold text-on-surface truncate">
-                      {row.header}
-                    </span>
-                    {isActive ? (
-                      <LiveElapsedClock
-                        sessionKey={sessionKey}
-                        isRunning={isRunning}
-                        totalMs={totalMs}
-                        className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0"
-                      />
-                    ) : (
-                      <span className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0">
-                        {isDone
-                          ? row.statusTone === "crimson"
-                            ? "FLAG"
-                            : row.statusTone === "ochre"
-                              ? "DELAY"
-                              : "VERIFIED"
-                          : "Queued"}
-                      </span>
-                    )}
-                  </div>
-
-                  {!isQueued ? (
-                    <>
-                      <p className="font-mono text-[11px] leading-snug text-on-surface break-words">
-                        {row.extracted}
-                      </p>
-                      <p
-                        className={`font-mono text-[10.5px] leading-snug break-words ${
-                          isDone
-                            ? row.statusTone === "crimson"
-                              ? "text-on-crimson-soft font-semibold"
-                              : row.statusTone === "ochre"
-                                ? "text-on-ochre-soft font-semibold"
-                                : "text-on-sage-soft"
-                            : "text-on-surface-variant"
-                        }`}
-                      >
-                        {row.comparison}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="font-mono text-[10.5px] text-on-surface-variant">
-                      Awaiting inspection sequence…
-                    </p>
-                  )}
-                </div>
-              </div>
+                row={row}
+                isDone={isDone}
+                isActive={isActive}
+                sessionKey={sessionKey}
+                totalMs={totalMs}
+                isRunning={isRunning}
+              />
             );
           })}
         </div>

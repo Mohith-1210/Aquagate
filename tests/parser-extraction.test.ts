@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_INPUT_SPECS } from "@/lib/caa-ban-registry";
+import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_INPUT_SPECS } from "@/lib/compliance/caa-ban-registry";
 import {
   addDaysIso,
   diffCalendarDays,
@@ -7,10 +7,13 @@ import {
   normalizeDateToIso,
   parseAnalyteReadings,
   parseLotDossierDeterministic,
-} from "@/lib/deterministic-parser";
-import { hasDoc04DigitalContentTrace } from "@/lib/doc04-trace-verifier";
-import { assignOptimalOneToOneSlots, classifyDocumentByContentAndName } from "@/lib/document_parser";
-import { extractUnicodeTextFromPdf } from "@/lib/pdf-text-tier1";
+} from "@/lib/extraction/deterministic-parser";
+import { hasDoc04DigitalContentTrace } from "@/lib/extraction/doc04-trace-verifier";
+import {
+  assignOptimalOneToOneSlots,
+  classifyDocumentByContentAndName,
+} from "@/lib/extraction/document-parser";
+import { extractUnicodeTextFromPdf } from "@/lib/extraction/pdf-text-tier1";
 import { buildPdfBufferFromLines } from "./fixtures/pdf-dossier-fixtures";
 
 describe("Deterministic extraction, normalization & document classification", () => {

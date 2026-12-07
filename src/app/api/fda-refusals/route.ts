@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
-import { getLiveFdaRefusals } from "@/lib/fda-client";
-import { logger } from "@/lib/logger";
-import { checkCorsOrigin, corsOptionsResponse, createRequestId, withCorsHeaders } from "@/lib/security";
+import { getLiveFdaRefusals } from "@/lib/compliance/fda-client";
+import { logger } from "@/lib/security/logger";
+import {
+  checkCorsOrigin,
+  corsOptionsResponse,
+  createRequestId,
+  withCorsHeaders,
+} from "@/lib/security/security";
 
 /** Handles CORS preflight requests for `/api/fda-refusals`. */
 export function OPTIONS(request: Request) {

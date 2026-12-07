@@ -80,6 +80,8 @@ export interface ExtractedLotData {
   labDataExtracted?: boolean;
   documentClaims: DocumentClaimRecord[];
   pageCitations: string[];
+  extractionDisagreements?: string[];
+  extractionFallbackNote?: string;
   extractionSource:
     "gemini-2.5-flash" | "gemini-2.5-flash+deterministic" | "gemini-2.5-flash-ocr" | "deterministic-parser";
 }

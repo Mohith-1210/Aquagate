@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef, type RefObject } from "react";
 import { AppIcon } from "@/components/AppIcon";
-import { MANDATORY_DOCS } from "@/lib/doc_taxonomy";
-import type { UploadedDocumentItem } from "@/lib/directory-upload";
+import { MANDATORY_DOCS } from "@/lib/extraction/doc-taxonomy";
+import type { UploadedDocumentItem } from "@/lib/client/directory-upload";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -121,7 +121,7 @@ export function DocumentPreviewModal({
         <div className="p-6 flex flex-col gap-4">
           {previewDoc.kind === "image" && previewObjectUrl && (
             <div className="rounded-lg border border-outline bg-surface p-2 flex justify-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {/* eslint-disable-next-line @next/next/no-img-element -- Client-side blob ObjectURL preview cannot use Next.js Image loader */}
               <img
                 src={previewObjectUrl}
                 alt={previewDoc.name}

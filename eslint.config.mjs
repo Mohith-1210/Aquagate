@@ -25,14 +25,22 @@ const eslintConfig = defineConfig([
       "jsx-a11y/tabindex-no-positive": "error",
     },
   },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      complexity: ["error", 15],
+      "max-lines": ["error", { max: 400, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
+    // Test fixtures and sample generator script read/write controlled repo paths under samples/
+    files: ["tests/**/*.ts", "scripts/**/*.mjs"],
+    rules: {
+      "security/detect-non-literal-fs-filename": "off",
+    },
+  },
   // Override default ignores of eslint-config-next.
-  globalIgnores([
-    ".next/**",
-    "out/**",
-    "build/**",
-    "next-env.d.ts",
-    "public/pdf.worker.min.mjs",
-  ]),
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "public/pdf.worker.min.mjs"]),
 ]);
 
 export default eslintConfig;

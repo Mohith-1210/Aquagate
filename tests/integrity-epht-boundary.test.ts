@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { evaluateCompliance } from "@/lib/compliance-engine";
-import { evaluateIntegrityAndVerdict } from "@/lib/integrity-engine";
+import { evaluateCompliance } from "@/lib/compliance/compliance-engine";
+import { evaluateIntegrityAndVerdict } from "@/lib/compliance/integrity-engine";
 import type { ExtractedLotData } from "@/types/audit";
 
 function buildLot(overrides: Partial<ExtractedLotData> = {}): ExtractedLotData {
