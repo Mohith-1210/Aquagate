@@ -99,10 +99,7 @@ function buildEffectiveScoreVector(item: ClassifyFileResult): Map<MandatoryDocKe
       0,
       ...MANDATORY_DOC_KEYS.filter((k) => k !== item.docType).map((k) => base.get(k) ?? 0)
     );
-    base.set(
-      item.docType,
-      Math.max(base.get(item.docType) ?? 0, maxAlt + confidenceMargin(item.confidence))
-    );
+    base.set(item.docType, Math.max(base.get(item.docType) ?? 0, maxAlt + confidenceMargin(item.confidence)));
   } else if (item.docType !== "unrecognized" && !item.scores) {
     base.set(item.docType, confidenceMargin(item.confidence));
   }
@@ -210,7 +207,9 @@ export function assignOptimalOneToOneSlots(
     .map((item, idx) => {
       const maxScore = item.scores ? Math.max(...Object.values(item.scores)) : 0;
       const isGeminiReject = item.method === "gemini-2.5-flash" && item.docType === "unrecognized";
-      return !isGeminiReject && (item.docType !== "unrecognized" || maxScore >= MIN_SLOT_EVIDENCE_SCORE) ? idx : -1;
+      return !isGeminiReject && (item.docType !== "unrecognized" || maxScore >= MIN_SLOT_EVIDENCE_SCORE)
+        ? idx
+        : -1;
     })
     .filter((idx) => idx >= 0);
 
@@ -248,7 +247,8 @@ export function assignOptimalOneToOneSlots(
     return {
       ...orig,
       docType: assignedSlot,
-      reason: orig.docType === assignedSlot ? orig.reason : `Assigned 1-to-1 to ${getDocKeyLabel(assignedSlot)}`,
+      reason:
+        orig.docType === assignedSlot ? orig.reason : `Assigned 1-to-1 to ${getDocKeyLabel(assignedSlot)}`,
     };
   });
 }

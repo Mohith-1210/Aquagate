@@ -3,8 +3,8 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { AppIcon } from "@/components/AppIcon";
-import { MarketMrlThresholdBar } from "@/components/audit/MarketMrlThresholdBar";
 import { SafeHarvestTimelineCard } from "@/components/audit/SafeHarvestTimelineCard";
+import { VerdictMarketCards } from "@/components/audit/VerdictMarketCards";
 import { buildQualityManagerBrief, formatTonnageMt } from "@/lib/guidance/qm-guidance";
 import { downloadAuditPdfReport } from "@/lib/report/report-pdf";
 import type { AuditRunResult, FdaRefusalsContext } from "@/types/audit";
@@ -15,21 +15,129 @@ const HEADER_TONE = {
   ochre: "bg-ochre-soft border-ochre text-on-ochre-soft",
 } as const;
 
-const PILL_TONE = {
-  crimson: "bg-crimson-soft text-on-crimson-soft",
-  sage: "bg-sage-soft text-on-sage-soft",
-  ochre: "bg-ochre-soft text-on-ochre-soft",
+const FINDING_STYLES = {
+  critical: {
+    dot: "bg-crimson",
+    title: "text-on-crimson-soft",
+    label: "CRITICAL",
+    badge: "bg-crimson-soft text-on-crimson-soft border-crimson/35",
+  },
+  warning: {
+    dot: "bg-ochre",
+    title: "text-on-ochre-soft",
+    label: "WARNING",
+    badge: "bg-ochre-soft text-on-ochre-soft border-ochre/35",
+  },
+  ok: {
+    dot: "bg-sage",
+    title: "text-on-sage-soft",
+    label: "VERIFIED",
+    badge: "bg-sage-soft text-on-sage-soft border-sage/35",
+  },
 } as const;
 
-function getPillToneClass(tone: "crimson" | "sage" | "ochre"): string {
-  switch (tone) {
-    case "crimson":
-      return PILL_TONE.crimson;
-    case "sage":
-      return PILL_TONE.sage;
-    case "ochre":
-      return PILL_TONE.ochre;
-  }
+const DEST_TONE_STYLES = {
+  cleared_all: "bg-sage-soft/75 border-sage/65 text-on-sage-soft",
+  partial_split: "bg-ochre-soft/75 border-ochre/65 text-on-ochre-soft",
+  blocked_permanent: "bg-crimson-soft/75 border-crimson/65 text-on-crimson-soft",
+  hold_recertify: "bg-crimson-soft/75 border-crimson/65 text-on-crimson-soft",
+} as const;
+
+function VerdictQmBriefSection({ qmBrief }: { qmBrief: ReturnType<typeof buildQualityManagerBrief> }) {
+  return (
+    <div className="flex flex-col gap-gutter-md pt-1">
+      <section
+        aria-label="What was found"
+        className="rounded-lg border border-outline bg-surface p-4 flex flex-col gap-2.5"
+      >
+        <div className="flex items-center gap-2">
+          <AppIcon name="assignment" className="w-[18px] h-[18px] text-espresso shrink-0" />
+          <h2 className="font-title text-title-md text-on-surface">
+            What Was Found — Plain-English Audit Findings
+          </h2>
+        </div>
+        <ul className="space-y-2">
+          {qmBrief.findings.map((finding, idx) => {
+            const st = FINDING_STYLES[finding.severity];
+            return (
+              <li
+                key={`${finding.title}-${idx}`}
+                className="rounded border border-outline/80 bg-surface-elevated px-3.5 py-2.5 flex items-start gap-2.5"
+              >
+                <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${st.dot}`} aria-hidden="true" />
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`font-mono text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border ${st.badge}`}
+                    >
+                      {st.label}
+                    </span>
+                    <span className={`font-label text-label-lg ${st.title}`}>{finding.title}</span>
+                  </div>
+                  <p className="font-body text-body-sm text-on-surface leading-relaxed text-pretty">
+                    {finding.detail}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section
+        aria-label="Where can this lot be exported"
+        className={`rounded-lg border p-4 flex flex-col gap-2 ${DEST_TONE_STYLES[qmBrief.destination.caseType]}`}
+      >
+        <div className="flex items-center gap-2">
+          <AppIcon name="public" className="w-[19px] h-[19px] shrink-0" />
+          <h2 className="font-title text-title-md">Where Can This Lot Be Exported?</h2>
+        </div>
+        <p className="font-body text-body-md font-semibold">{qmBrief.destination.headline}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-body-sm">
+          <div className="rounded border border-current/20 bg-surface-elevated/85 px-3 py-2 text-on-surface">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant block">
+              Eligible Export Markets
+            </span>
+            <span className="font-medium">{qmBrief.destination.eligibleMarketsLabel}</span>
+          </div>
+          <div className="rounded border border-current/20 bg-surface-elevated/85 px-3 py-2 text-on-surface">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant block">
+              Blocked / Held Markets
+            </span>
+            <span className="font-medium">{qmBrief.destination.blockedMarketsLabel}</span>
+          </div>
+        </div>
+        <p className="font-body text-body-sm leading-relaxed text-pretty pt-0.5">
+          {qmBrief.destination.explanation}
+        </p>
+      </section>
+
+      <section
+        aria-label="Required next steps for quality manager"
+        className="rounded-lg border border-outline bg-surface p-4 flex flex-col gap-2.5"
+      >
+        <div className="flex items-center gap-2">
+          <AppIcon name="checklist" className="w-[18px] h-[18px] text-terracotta shrink-0" />
+          <h2 className="font-title text-title-md text-on-surface">
+            Required Next Steps for Quality Manager
+          </h2>
+        </div>
+        <ol className="space-y-1.5">
+          {qmBrief.nextSteps.map((step, idx) => (
+            <li
+              key={idx}
+              className="flex items-start gap-2.5 font-body text-body-sm text-on-surface leading-relaxed"
+            >
+              <span className="font-mono text-mono-sm font-semibold px-2 py-0.5 rounded bg-surface-elevated border border-outline text-on-terracotta-soft shrink-0">
+                {idx + 1}
+              </span>
+              <span className="text-pretty">{step}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
 }
 
 /** Executive compliance verdict panel with market MRL cards, QM decision brief, FDA drawer, and PDF certificate download. */
@@ -49,6 +157,7 @@ export function VerdictPanel({
   const [qaReviewerName, setQaReviewerName] = useState("");
   const [qaAttested, setQaAttested] = useState(false);
   const [qaAttestedAt, setQaAttestedAt] = useState<string | undefined>(undefined);
+  const holdsAllMarkets = Boolean(qmBrief?.destination.eligibleMarketsLabel.startsWith("NONE"));
 
   return (
     <motion.section
@@ -59,7 +168,7 @@ export function VerdictPanel({
       className="bg-surface-elevated border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
     >
       <header className={`rounded border p-gutter-md flex flex-col gap-1 ${HEADER_TONE[activeAudit.tone]}`}>
-        <h1 id="verdict-heading" className="font-title text-title-lg">
+        <h1 id="verdict-heading" tabIndex={-1} className="font-title text-title-lg focus:outline-none">
           {activeAudit.header}
         </h1>
         <p className="font-body text-body-sm text-pretty">{activeAudit.summary}</p>
@@ -111,177 +220,9 @@ export function VerdictPanel({
         <SafeHarvestTimelineCard timeline={activeAudit.safeHarvestTimeline} audit={activeAudit} />
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-sm items-stretch">
-        {activeAudit.markets.map((m) => {
-          const holdsAllMarkets = Boolean(
-            qmBrief && qmBrief.destination.eligibleMarketsLabel.startsWith("NONE")
-          );
-          const isRecertHold =
-            activeAudit.verdictLabel === "HOLD — RE-CERTIFICATION REQUIRED" ||
-            activeAudit.verdictStatus === "Blocked";
-          const heldOverPass = holdsAllMarkets && m.status === "Pass";
-          const heldOverDelay = holdsAllMarkets && isRecertHold && m.status === "Delay";
-          const displayStatus = heldOverPass || heldOverDelay ? (isRecertHold ? "Fail" : "Delay") : m.status;
-          const displayTone = heldOverPass || heldOverDelay ? (isRecertHold ? "crimson" : "ochre") : m.tone;
-          const displayReason = heldOverPass
-            ? `Residue limit met (${m.measured}) — export HELD pending lot clearance`
-            : heldOverDelay
-              ? `${m.reason}; HELD pending dossier verification`
-              : m.reason;
-          const displayMarket =
-            heldOverPass || heldOverDelay
-              ? { ...m, status: displayStatus, tone: displayTone, reason: displayReason }
-              : m;
+      <VerdictMarketCards activeAudit={activeAudit} holdsAllMarkets={holdsAllMarkets} />
 
-          return (
-            <div
-              key={m.code}
-              className="bg-surface border border-outline rounded p-gutter-sm flex flex-col justify-between gap-gutter-xs h-full"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-label text-label-lg text-on-surface">{m.name}</span>
-                <span
-                  className={`px-2 py-0.5 rounded-full font-label text-label-sm shrink-0 ${getPillToneClass(displayTone)}`}
-                >
-                  {displayStatus}
-                </span>
-              </div>
-              <div className="font-mono text-mono-sm text-on-surface tabular-nums pt-1 border-t border-outline">
-                <div>{m.measured}</div>
-                <div className="text-on-surface-variant">Limit: {m.limit}</div>
-              </div>
-              <MarketMrlThresholdBar market={displayMarket} />
-              <p className="font-body text-body-sm text-on-surface-variant pt-1 border-t border-outline">
-                {displayReason}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-
-      {qmBrief && (
-        <div className="flex flex-col gap-gutter-md pt-1">
-          <section
-            aria-label="What was found"
-            className="rounded-lg border border-outline bg-surface p-4 flex flex-col gap-2.5"
-          >
-            <div className="flex items-center gap-2">
-              <AppIcon name="assignment" className="w-[18px] h-[18px] text-espresso shrink-0" />
-              <h2 className="font-title text-title-md text-on-surface">
-                What Was Found — Plain-English Audit Findings
-              </h2>
-            </div>
-            <ul className="space-y-2">
-              {qmBrief.findings.map((finding, idx) => {
-                const dotClass =
-                  finding.severity === "critical"
-                    ? "bg-crimson"
-                    : finding.severity === "warning"
-                      ? "bg-ochre"
-                      : "bg-sage";
-                const titleClass =
-                  finding.severity === "critical"
-                    ? "text-on-crimson-soft"
-                    : finding.severity === "warning"
-                      ? "text-on-ochre-soft"
-                      : "text-on-sage-soft";
-                const severityLabel =
-                  finding.severity === "critical"
-                    ? "CRITICAL"
-                    : finding.severity === "warning"
-                      ? "WARNING"
-                      : "VERIFIED";
-                const badgeClass =
-                  finding.severity === "critical"
-                    ? "bg-crimson-soft text-on-crimson-soft border-crimson/35"
-                    : finding.severity === "warning"
-                      ? "bg-ochre-soft text-on-ochre-soft border-ochre/35"
-                      : "bg-sage-soft text-on-sage-soft border-sage/35";
-                return (
-                  <li
-                    key={`${finding.title}-${idx}`}
-                    className="rounded border border-outline/80 bg-surface-elevated px-3.5 py-2.5 flex items-start gap-2.5"
-                  >
-                    <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dotClass}`} aria-hidden="true" />
-                    <div className="flex flex-col gap-0.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`font-mono text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border ${badgeClass}`}
-                        >
-                          {severityLabel}
-                        </span>
-                        <span className={`font-label text-label-lg ${titleClass}`}>{finding.title}</span>
-                      </div>
-                      <p className="font-body text-body-sm text-on-surface leading-relaxed text-pretty">
-                        {finding.detail}
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-
-          <section
-            aria-label="Where can this lot be exported"
-            className={`rounded-lg border p-4 flex flex-col gap-2 ${
-              qmBrief.destination.caseType === "cleared_all"
-                ? "bg-sage-soft/75 border-sage/65 text-on-sage-soft"
-                : qmBrief.destination.caseType === "partial_split"
-                  ? "bg-ochre-soft/75 border-ochre/65 text-on-ochre-soft"
-                  : "bg-crimson-soft/75 border-crimson/65 text-on-crimson-soft"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <AppIcon name="public" className="w-[19px] h-[19px] shrink-0" />
-              <h2 className="font-title text-title-md">Where Can This Lot Be Exported?</h2>
-            </div>
-            <p className="font-body text-body-md font-semibold">{qmBrief.destination.headline}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-body-sm">
-              <div className="rounded border border-current/20 bg-surface-elevated/85 px-3 py-2 text-on-surface">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant block">
-                  Eligible Export Markets
-                </span>
-                <span className="font-medium">{qmBrief.destination.eligibleMarketsLabel}</span>
-              </div>
-              <div className="rounded border border-current/20 bg-surface-elevated/85 px-3 py-2 text-on-surface">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant block">
-                  Blocked / Held Markets
-                </span>
-                <span className="font-medium">{qmBrief.destination.blockedMarketsLabel}</span>
-              </div>
-            </div>
-            <p className="font-body text-body-sm leading-relaxed text-pretty pt-0.5">
-              {qmBrief.destination.explanation}
-            </p>
-          </section>
-
-          <section
-            aria-label="Required next steps for quality manager"
-            className="rounded-lg border border-outline bg-surface p-4 flex flex-col gap-2.5"
-          >
-            <div className="flex items-center gap-2">
-              <AppIcon name="checklist" className="w-[18px] h-[18px] text-terracotta shrink-0" />
-              <h2 className="font-title text-title-md text-on-surface">
-                Required Next Steps for Quality Manager
-              </h2>
-            </div>
-            <ol className="space-y-1.5">
-              {qmBrief.nextSteps.map((step, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-start gap-2.5 font-body text-body-sm text-on-surface leading-relaxed"
-                >
-                  <span className="font-mono text-mono-sm font-semibold px-2 py-0.5 rounded bg-surface-elevated border border-outline text-on-terracotta-soft shrink-0">
-                    {idx + 1}
-                  </span>
-                  <span className="text-pretty">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        </div>
-      )}
+      {qmBrief && <VerdictQmBriefSection qmBrief={qmBrief} />}
 
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">

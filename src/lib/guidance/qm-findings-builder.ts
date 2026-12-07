@@ -78,10 +78,7 @@ const CORE_PANEL_REQUIREMENTS = [
 ];
 
 function formatSourceParts(labVal: number, input?: ExtractedInputUsage): string {
-  const parts = [
-    ...(labVal > 0 ? ["Doc 04 Lab Report"] : []),
-    ...(input ? ["Doc 03 Input Log"] : []),
-  ];
+  const parts = [...(labVal > 0 ? ["Doc 04 Lab Report"] : []), ...(input ? ["Doc 03 Input Log"] : [])];
   return parts.join(" & ");
 }
 
@@ -208,7 +205,11 @@ function appendBannedAndSulfFindings(audit: AuditRunResult, findings: QmFindingI
       )
   );
 
-  for (const item of [buildCapFinding(capVal, capInput), buildNitroFinding(nitroVal, nitroInput), buildMgFinding(mgVal, mgInput)]) {
+  for (const item of [
+    buildCapFinding(capVal, capInput),
+    buildNitroFinding(nitroVal, nitroInput),
+    buildMgFinding(mgVal, mgInput),
+  ]) {
     if (item) findings.push(item);
   }
   appendQuinoloneOtherAndSulfFindings(

@@ -142,6 +142,60 @@ export function usePdfDocumentPreview({
     };
   }, [activeFile, isImageFile, viewportRef]);
 
+  async function renderPdfCanvasToTarget(params: {
+    activeFile: File;
+    targetPageNumber: number;
+    targetCanvas: HTMLCanvasElement;
+    viewportRef: RefObject<HTMLDivElement | null>;
+    isCancelled: () => boolean;
+    onTaskCreated: (task: { cancel: () => void; promise: Promise<unknown> }) => void;
+    onLoadingCreated: (loadingTask: { destroy: () => Promise<void> }) => void;
+    onReady: (page: number) => void;
+  }) {
+    const pdfjsLib = await import("pdfjs-dist");
+    if (params.isCancelled()) return;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+
+    const buffer = await params.activeFile.arrayBuffer();
+    if (params.isCancelled()) return;
+
+    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+    params.onLoadingCreated(loadingTask);
+    const pdfDoc = await loadingTask.promise;
+    if (params.isCancelled()) {
+      await loadingTask.destroy();
+      return;
+    }
+
+    const safePage = Math.min(Math.max(1, params.targetPageNumber), pdfDoc.numPages);
+    const page = await pdfDoc.getPage(safePage);
+    if (params.isCancelled()) return;
+
+    const cw = params.viewportRef.current?.clientWidth;
+    const containerWidth = cw ? Math.max(460, cw - 40) : 620;
+    const scale = Math.min(2.0, Math.max(1.0, containerWidth / page.getViewport({ scale: 1 }).width));
+    const viewport = page.getViewport({ scale });
+    const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1.5) : 1.5;
+    const ctx = params.targetCanvas.getContext("2d");
+    if (!ctx) return;
+
+    params.targetCanvas.width = Math.floor(viewport.width * dpr);
+    params.targetCanvas.height = Math.floor(viewport.height * dpr);
+    params.targetCanvas.style.width = `${Math.floor(viewport.width)}px`;
+    params.targetCanvas.style.height = "auto";
+    ctx.clearRect(0, 0, params.targetCanvas.width, params.targetCanvas.height);
+
+    const task = page.render({
+      canvasContext: ctx,
+      viewport,
+      canvas: params.targetCanvas,
+      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+    });
+    params.onTaskCreated(task);
+    await task.promise;
+    if (!params.isCancelled()) params.onReady(safePage);
+  }
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
@@ -151,55 +205,24 @@ export function usePdfDocumentPreview({
     let activeRenderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
     let activeLoadingTask: { destroy: () => Promise<void> } | null = null;
 
-    const renderPdfPage = async () => {
+    const runRender = async () => {
       const targetCanvas = canvasRef.current;
       if (!targetCanvas) return;
       try {
-        const pdfjsLib = await import("pdfjs-dist");
-        if (cancelled) return;
-        pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const buffer = await activeFile.arrayBuffer();
-        if (cancelled) return;
-
-        const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-        activeLoadingTask = loadingTask;
-        const pdfDoc = await loadingTask.promise;
-        if (cancelled) {
-          await loadingTask.destroy();
-          return;
-        }
-
-        const safePage = Math.min(Math.max(1, targetPageNumber), pdfDoc.numPages);
-        const page = await pdfDoc.getPage(safePage);
-        if (cancelled) return;
-
-        const containerWidth = viewportRef.current?.clientWidth
-          ? Math.max(460, viewportRef.current.clientWidth - 40)
-          : 620;
-        const baseViewport = page.getViewport({ scale: 1 });
-        const scale = Math.min(2.0, Math.max(1.0, containerWidth / baseViewport.width));
-        const viewport = page.getViewport({ scale });
-        const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1.5) : 1.5;
-        const ctx = targetCanvas.getContext("2d");
-        if (!ctx) return;
-
-        targetCanvas.width = Math.floor(viewport.width * dpr);
-        targetCanvas.height = Math.floor(viewport.height * dpr);
-        targetCanvas.style.width = `${Math.floor(viewport.width)}px`;
-        targetCanvas.style.height = "auto";
-        ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
-
-        const task = page.render({
-          canvasContext: ctx,
-          viewport,
-          canvas: targetCanvas,
-          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        await renderPdfCanvasToTarget({
+          activeFile,
+          targetPageNumber,
+          targetCanvas,
+          viewportRef,
+          isCancelled: () => cancelled,
+          onTaskCreated: (task) => {
+            activeRenderTask = task;
+          },
+          onLoadingCreated: (loader) => {
+            activeLoadingTask = loader;
+          },
+          onReady: (page) => setPdfRenderState({ file: activeFile, pageNumber: page, phase: "ready" }),
         });
-        activeRenderTask = task;
-        await task.promise;
-        if (!cancelled) {
-          setPdfRenderState({ file: activeFile, pageNumber: safePage, phase: "ready" });
-        }
       } catch (err) {
         if (!cancelled && (err instanceof Error ? err.name : "") !== "RenderingCancelledException") {
           setPdfRenderState({
@@ -212,13 +235,13 @@ export function usePdfDocumentPreview({
       }
     };
 
-    void renderPdfPage();
+    void runRender();
     return () => {
       cancelled = true;
       try {
         activeRenderTask?.cancel();
       } catch {
-        // Ignore cancellation
+        /* ignore */
       }
       if (activeLoadingTask) void activeLoadingTask.destroy().catch(() => {});
     };

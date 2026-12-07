@@ -1,8 +1,14 @@
 import rules from "@/data/regulatory-rules.json";
 import type { ComplianceEvaluationResult, MarketCode } from "@/lib/compliance/compliance-engine";
-import { detectCrossDocConflicts } from "@/lib/compliance/conflict-detector";
+import {
+  detectCrossDocConflicts,
+  evaluateEphtMeta,
+  evaluateHoldSignals,
+  type EphtMeta,
+  type HoldSignalState,
+} from "@/lib/compliance/conflict-detector";
 import { computeSafeHarvestSchedule, type SafeHarvestComputation } from "@/lib/compliance/safe-harvest-calc";
-import { addDaysIso, diffCalendarDays } from "@/lib/extraction/deterministic-parser";
+import { addDaysIso } from "@/lib/extraction/deterministic-parser";
 import type {
   AuditVerdictStatus,
   CanonicalVerdictLabel,
@@ -32,99 +38,6 @@ export interface IntegrityAndVerdictResult {
   passingMarkets: MarketCode[];
   failingMarkets: MarketCode[];
   preventedLossInrCr: number;
-}
-
-interface EphtMeta {
-  harvestDateVerified: boolean;
-  ephtIssueVerified: boolean;
-  ephtMaxDays: number;
-  ephtAgeDays: number;
-  ephtExpired: boolean;
-  ephtUnverified: boolean;
-  ephtDaysOverdue: number;
-}
-
-interface HoldSignalState {
-  incompletePanel: boolean;
-  missingHarvestDate: boolean;
-  hasExplicitIssueStr: boolean;
-  samplePredatesCompletion: boolean;
-  sampleDateUnverifiedBeforeClearance: boolean;
-  unverifiedWdClearanceBlock: boolean;
-  needsPostWithdrawalSample: boolean;
-}
-
-function evaluateEphtMeta(extracted: ExtractedLotData): EphtMeta {
-  const harvestDateVerified = extracted.harvestDateVerified !== false && Boolean(extracted.harvestDate?.trim());
-  const hasExplicitIssue = Boolean(extracted.ephtIssueDate?.trim());
-  const ephtIssueVerified =
-    harvestDateVerified &&
-    extracted.ephtIssueDateVerified !== false &&
-    (hasExplicitIssue || extracted.ePhtAgeDays >= 0);
-  const ephtMaxDays = rules.mpedaShaphari.ePhtMaxValidityDays;
-  const ephtAgeDays = ephtIssueVerified ? extracted.ePhtAgeDays : -1;
-  const ephtExpired = ephtIssueVerified && ephtAgeDays > ephtMaxDays;
-  return {
-    harvestDateVerified,
-    ephtIssueVerified,
-    ephtMaxDays,
-    ephtAgeDays,
-    ephtExpired,
-    ephtUnverified: !ephtIssueVerified,
-    ephtDaysOverdue: ephtExpired ? ephtAgeDays - ephtMaxDays : 0,
-  };
-}
-
-function didSamplePredateCompletion(
-  completeDate: string | undefined,
-  activeWdHold: boolean,
-  sampleIso: string,
-  issueIso: string
-): boolean {
-  if (!completeDate || activeWdHold) return false;
-  if (sampleIso && sampleIso < completeDate) return true;
-  if (issueIso && issueIso < completeDate) return true;
-  return Boolean(sampleIso && issueIso && diffCalendarDays(issueIso, sampleIso) < 0);
-}
-
-function evaluateHoldSignals(
-  extracted: ExtractedLotData,
-  compliance: ComplianceEvaluationResult,
-  schedule: SafeHarvestComputation,
-  epht: EphtMeta,
-  passingCount: number
-): HoldSignalState {
-  const incompletePanel = !compliance.corePanelComplete;
-  const missingHarvestDate = extracted.harvestDateVerified === false;
-  const hasExplicitIssueStr = Boolean(extracted.ephtIssueDate?.trim());
-  const verifiedSampleIso = extracted.ephtSampleDate?.trim() || "";
-  const verifiedIssueIso = epht.ephtIssueVerified && hasExplicitIssueStr ? extracted.ephtIssueDate.trim() : "";
-
-  const latest = schedule.latestCompletedTreatment;
-  const activeWdHold = schedule.activeTreatmentWithdrawalHold;
-  const samplePredatesCompletion = didSamplePredateCompletion(
-    latest?.completeDate,
-    activeWdHold,
-    verifiedSampleIso,
-    verifiedIssueIso
-  );
-  const sampleDateUnverifiedBeforeClearance = Boolean(latest) && !activeWdHold && passingCount > 0 && !verifiedSampleIso;
-  const unverifiedWdClearanceBlock =
-    !compliance.caaBannedDetected &&
-    !activeWdHold &&
-    passingCount > 0 &&
-    schedule.permittedInputs.some((i) => i.withdrawalDaysVerified !== true);
-
-  return {
-    incompletePanel,
-    missingHarvestDate,
-    hasExplicitIssueStr,
-    samplePredatesCompletion,
-    sampleDateUnverifiedBeforeClearance,
-    unverifiedWdClearanceBlock,
-    needsPostWithdrawalSample:
-      samplePredatesCompletion || sampleDateUnverifiedBeforeClearance || unverifiedWdClearanceBlock,
-  };
 }
 
 function buildBannedVerdictResult(
@@ -187,7 +100,8 @@ function collectHoldIssues(
           : "MPEDA e-PHT issue date missing or unverified in Doc 04"
     );
   }
-  if (hold.incompletePanel) issues.push("Doc 04 missing explicit readings for one or more required target analytes");
+  if (hold.incompletePanel)
+    issues.push("Doc 04 missing explicit readings for one or more required target analytes");
 
   const latest = schedule.latestCompletedTreatment;
   if ((hold.samplePredatesCompletion || hold.sampleDateUnverifiedBeforeClearance) && latest) {
@@ -198,7 +112,9 @@ function collectHoldIssues(
     );
   }
   if (hold.unverifiedWdClearanceBlock) {
-    issues.push("Doc 03 treatment omits a verified label withdrawal period — cannot clear export from estimated withdrawal defaults");
+    issues.push(
+      "Doc 03 treatment omits a verified label withdrawal period — cannot clear export from estimated withdrawal defaults"
+    );
   }
   return issues;
 }
@@ -209,10 +125,15 @@ function resolveHoldLabels(crossDocMismatch: boolean, epht: EphtMeta, hold: Hold
   }
   if (epht.ephtUnverified) {
     if (hold.missingHarvestDate && hold.hasExplicitIssueStr) {
-      return { headerSuffix: "(Missing Doc 05 Harvest Date)", countriesSummary: "Hold (Harvest Date Missing)" };
+      return {
+        headerSuffix: "(Missing Doc 05 Harvest Date)",
+        countriesSummary: "Hold (Harvest Date Missing)",
+      };
     }
     return {
-      headerSuffix: hold.missingHarvestDate ? "(Missing Harvest & e-PHT Dates)" : "(Missing e-PHT Issue Date)",
+      headerSuffix: hold.missingHarvestDate
+        ? "(Missing Harvest & e-PHT Dates)"
+        : "(Missing e-PHT Issue Date)",
       countriesSummary: "Hold (Dates Unverified)",
     };
   }
@@ -220,10 +141,16 @@ function resolveHoldLabels(crossDocMismatch: boolean, epht: EphtMeta, hold: Hold
     return { headerSuffix: "(Incomplete Residue Panel)", countriesSummary: "Hold (Incomplete Lab Panel)" };
   }
   if (hold.unverifiedWdClearanceBlock) {
-    return { headerSuffix: "(Unverified Doc 03 Withdrawal Period)", countriesSummary: "Hold (Confirm Doc 03 WD)" };
+    return {
+      headerSuffix: "(Unverified Doc 03 Withdrawal Period)",
+      countriesSummary: "Hold (Confirm Doc 03 WD)",
+    };
   }
   if (hold.needsPostWithdrawalSample) {
-    return { headerSuffix: "(Post-Withdrawal Sample Required)", countriesSummary: "Hold (Post-WD Sample Needed)" };
+    return {
+      headerSuffix: "(Post-Withdrawal Sample Required)",
+      countriesSummary: "Hold (Post-WD Sample Needed)",
+    };
   }
   return { headerSuffix: "(Expired MPEDA e-PHT)", countriesSummary: "Hold (Fresh e-PHT Required)" };
 }
@@ -302,7 +229,9 @@ function buildDelayVerdictResult(
     summary: activeWd
       ? `Lot ${extracted.lotId} has an active ${tl?.withdrawalDays}-day ${tl?.drugName} withdrawal (${schedule.safeHarvestDelayDays}d remaining until ${safeDate}). Hold all export markets until withdrawal completes and a post-withdrawal retest passes.`
       : `Lot ${extracted.lotId} clears ${passStr} (OTC ${schedule.otcReading.toFixed(1)} µg/kg), but fails ${failStr} 100 µg/kg limit / withdrawal period. Delay harvest ${schedule.safeHarvestDelayDays} days until ${safeDate}.`,
-    countriesSummary: activeWd ? "None (Active Withdrawal Hold)" : effectivePassing.join(", ") || "Delay Required",
+    countriesSummary: activeWd
+      ? "None (Active Withdrawal Hold)"
+      : effectivePassing.join(", ") || "Delay Required",
     safeHarvestDelayDays: schedule.safeHarvestDelayDays,
     safeHarvestDate: safeDate,
     safeHarvestGuidance: activeWd
@@ -346,10 +275,22 @@ export function evaluateIntegrityAndVerdict(
   ];
   const passingMarkets = marketStatusPairs.filter(([, s]) => s === "PASS").map(([c]) => c);
   const failingMarkets = marketStatusPairs.filter(([, s]) => s === "FAIL").map(([c]) => c);
-  const schedule = computeSafeHarvestSchedule(extracted, compliance.caaBannedDetected, epht.harvestDateVerified);
+  const schedule = computeSafeHarvestSchedule(
+    extracted,
+    compliance.caaBannedDetected,
+    epht.harvestDateVerified
+  );
 
   if (compliance.caaBannedDetected) {
-    return buildBannedVerdictResult(extracted, compliance, crossDocMismatch, integrityAlert, epht, passingMarkets, failingMarkets);
+    return buildBannedVerdictResult(
+      extracted,
+      compliance,
+      crossDocMismatch,
+      integrityAlert,
+      epht,
+      passingMarkets,
+      failingMarkets
+    );
   }
 
   const hold = evaluateHoldSignals(extracted, compliance, schedule, epht, passingMarkets.length);
@@ -387,7 +328,15 @@ export function evaluateIntegrityAndVerdict(
   }
 
   if (schedule.safeHarvestDelayDays > 0 || failingMarkets.length > 0) {
-    return buildDelayVerdictResult(extracted, crossDocMismatch, integrityAlert, epht, schedule, passingMarkets, failingMarkets);
+    return buildDelayVerdictResult(
+      extracted,
+      crossDocMismatch,
+      integrityAlert,
+      epht,
+      schedule,
+      passingMarkets,
+      failingMarkets
+    );
   }
 
   return {

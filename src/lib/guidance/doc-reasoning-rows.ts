@@ -188,7 +188,9 @@ function buildDoc02Row(
   return {
     docIdx: 1,
     header: `DOC 02 · ${d1}`,
-    extracted: ext ? `Extracted: ${ext.hatchery} · Stocked ${ext.stockingDate}` : "Locating seed source & stocking date...",
+    extracted: ext
+      ? `Extracted: ${ext.hatchery} · Stocked ${ext.stockingDate}`
+      : "Locating seed source & stocking date...",
     comparison,
     statusTone: conflictField ? "crimson" : "sage",
   };

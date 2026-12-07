@@ -96,7 +96,8 @@ function appendWordToClusters(lines: PdfLineCluster[], word: PdfWordBox): void {
   const prevLine = lines.at(-1);
   const prevLast = prevLine?.spans.at(-1)?.word;
   const sameBaseline =
-    Boolean(prevLine) && Math.abs(word.baselineY - (prevLine?.baselineY ?? 0)) <= Math.max(6, word.height * 0.48);
+    Boolean(prevLine) &&
+    Math.abs(word.baselineY - (prevLine?.baselineY ?? 0)) <= Math.max(6, word.height * 0.48);
   const reasonableGap = prevLast ? word.left - prevLast.right < 180 : true;
 
   if (prevLine && sameBaseline && reasonableGap) {

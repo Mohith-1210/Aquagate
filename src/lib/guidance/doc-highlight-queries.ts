@@ -123,7 +123,8 @@ export function classifyInputsUsed(inputsUsed: ExtractedInputUsage[] | undefined
   const list = inputsUsed ?? [];
   const banned = list.filter((inp) => CAA_BANNED_NAME_RX.test(inp.name));
   const withdrawalHeld = list.filter(
-    (inp) => !CAA_BANNED_NAME_RX.test(inp.name) && typeof inp.withdrawalDays === "number" && inp.withdrawalDays > 0
+    (inp) =>
+      !CAA_BANNED_NAME_RX.test(inp.name) && typeof inp.withdrawalDays === "number" && inp.withdrawalDays > 0
   );
   return { list, banned, withdrawalHeld, primaryFlagged: banned[0] ?? withdrawalHeld[0] ?? list[0] };
 }
@@ -141,7 +142,8 @@ function buildFarmIdQueries(
   if (farmId && farmId !== "UNSPECIFIED-FARM-ID") {
     list.push({ term: farmId, tagLabel: baseTag, tone });
     const shortFarm = farmId.replace(/^CAA[-_]?/i, "");
-    if (shortFarm.length >= 4 && shortFarm !== farmId) list.push({ term: shortFarm, tagLabel: baseTag, tone });
+    if (shortFarm.length >= 4 && shortFarm !== farmId)
+      list.push({ term: shortFarm, tagLabel: baseTag, tone });
   }
   if (pond) list.push({ term: pond, tagLabel: `Extracted: Pond ${pond} · ${ext.species}`, tone });
   list.push({ term: ext.species, tagLabel: `Verified Species: ${ext.species}`, tone });
@@ -160,7 +162,8 @@ function buildHatcheryQueries(ext: ExtractedLotData, mismatch: boolean): Candida
       .find((t) => t.length >= 5 && !/^(hatchery|shrimp|aqua|private|limited|pvt|ltd)$/i.test(t));
     if (token) list.push({ term: token, tagLabel: baseTag, tone });
   }
-  if (ext.stockingDate) list.push({ term: ext.stockingDate, tagLabel: `Stocked Date: ${ext.stockingDate}`, tone });
+  if (ext.stockingDate)
+    list.push({ term: ext.stockingDate, tagLabel: `Stocked Date: ${ext.stockingDate}`, tone });
   list.push({ term: "PL-", tagLabel: baseTag, tone });
   list.push({ term: "SPF", tagLabel: baseTag, tone });
   list.push({ term: "Hatchery", tagLabel: baseTag, tone });
@@ -204,7 +207,11 @@ function buildInputLogQueries(ext: ExtractedLotData): CandidateQuery[] {
   return list;
 }
 
-function appendAnalyteHitQueries(list: CandidateQuery[], r: AnalyteReadingsSummary, marketLine: string): void {
+function appendAnalyteHitQueries(
+  list: CandidateQuery[],
+  r: AnalyteReadingsSummary,
+  marketLine: string
+): void {
   if (r.cap > 0) {
     const tag = `Extracted: Chloramphenicol = ${r.cap.toFixed(2)} µg/kg · ${marketLine}`;
     list.push({
@@ -331,7 +338,8 @@ function buildHarvestSlipQueries(
   const harvestTone: CandidateQuery["tone"] = mismatch || r.unverifiedEpht ? "crimson" : "sage";
 
   const list: CandidateQuery[] = [];
-  if (mismatch && claim?.pondNumber) list.push({ term: claim.pondNumber, tagLabel: harvestTag, tone: "crimson" });
+  if (mismatch && claim?.pondNumber)
+    list.push({ term: claim.pondNumber, tagLabel: harvestTag, tone: "crimson" });
   if (mismatch && claim?.farmId) list.push({ term: claim.farmId, tagLabel: harvestTag, tone: "crimson" });
   if (ext.harvestDate) list.push({ term: ext.harvestDate, tagLabel: harvestTag, tone: harvestTone });
   if (ext.lotId && ext.lotId !== "LOT-UNSPECIFIED") {

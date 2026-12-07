@@ -26,6 +26,73 @@ export function formatIstNow(): string {
   return `${day} ${mon} ${yr} · ${hh}:${mm} IST`;
 }
 
+function resolveMarketsForVerdict(
+  compliance: ComplianceEvaluationResult,
+  integrity: IntegrityAndVerdictResult
+): MarketVerdictCard[] {
+  if (integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED") {
+    return compliance.marketCards.map((c: MarketVerdictCard) => {
+      if (c.status === "Pass") {
+        return {
+          ...c,
+          status: "Fail",
+          tone: "crimson",
+          reason: `Residue screen passed (${c.measured}), HELD pending dossier verification (${integrity.countriesSummary})`,
+        };
+      }
+      if (c.status === "Delay") {
+        return {
+          ...c,
+          status: "Fail",
+          tone: "crimson",
+          reason: `${c.reason}; HELD pending dossier verification (${integrity.countriesSummary})`,
+        };
+      }
+      return c;
+    });
+  }
+
+  if (integrity.safeHarvestTimeline?.activeTreatmentWithdrawalHold) {
+    const drugName = integrity.safeHarvestTimeline.drugName;
+    return compliance.marketCards.map((c: MarketVerdictCard) =>
+      c.status === "Pass"
+        ? {
+            ...c,
+            status: "Delay",
+            tone: "ochre",
+            reason: `Residue screen passed (${c.measured}), HELD ${integrity.safeHarvestDelayDays}d pending active ${drugName} withdrawal completion`,
+          }
+        : c
+    );
+  }
+  return compliance.marketCards;
+}
+
+function resolveIntegrityStepDetail(integrity: IntegrityAndVerdictResult, passCount: number): string {
+  if (integrity.crossDocMismatch) {
+    return `Integrity mismatch detected (${integrity.integrityAlert.conflicts.length} conflict) -> ${integrity.verdict}`;
+  }
+  if (integrity.safeHarvestDelayDays > 0) {
+    return `${integrity.verdict} (${integrity.safeHarvestDelayDays}d delay -> ${integrity.safeHarvestDate}) · ${passCount}/4 PASS`;
+  }
+  return `Cross-doc verified · e-PHT ${integrity.ephtAgeDays}d (${integrity.ephtExpired ? "EXPIRED" : "VALID"}) -> ${integrity.verdict}`;
+}
+
+function resolveIntegrityStepStatus(integrity: IntegrityAndVerdictResult): AgentTraceStep["status"] {
+  if (integrity.verdict === "EXPORT BLOCKED" || integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED") {
+    return "failed";
+  }
+  return integrity.verdict === "DELAY HARVEST" ? "warning" : "completed";
+}
+
+function resolveComplianceStepStatus(
+  compliance: ComplianceEvaluationResult,
+  integrity: IntegrityAndVerdictResult
+): AgentTraceStep["status"] {
+  if (compliance.caaBannedDetected || !compliance.ephtValid) return "failed";
+  return integrity.failingMarkets.length > 0 ? "warning" : "completed";
+}
+
 /** Assembles the 4-agent explainable trace steps, SHA-256 tamper seal, and final `AuditRunResult`. */
 export function buildAuditRunResult(params: {
   extracted: ExtractedLotData;
@@ -38,10 +105,10 @@ export function buildAuditRunResult(params: {
 }): AuditRunResult {
   const { extracted, analytesMap, classifiedEntries, filesUsed, compliance, integrity, fdaStatus } = params;
 
-  const otcReading = analytesMap.oxytetracycline ?? 0;
-  const capReading = analytesMap.chloramphenicol ?? 0;
-  const nitroReading = analytesMap.nitrofurans ?? 0;
-  const mgReading = analytesMap.malachite_green ?? 0;
+  const otcReading = analytesMap.oxytetracycline;
+  const capReading = analytesMap.chloramphenicol;
+  const nitroReading = analytesMap.nitrofurans;
+  const mgReading = analytesMap.malachite_green;
 
   const passCount = integrity.passingMarkets.length;
   const auditId = randomUUID();
@@ -99,12 +166,7 @@ export function buildAuditRunResult(params: {
       id: "agent-2",
       agent: "Agent 2 — Deterministic 4-Market Compliance Engine",
       detail: `USA: ${compliance.markets.USA.status} | EU: ${compliance.markets.EU.status} | Japan: ${compliance.markets.Japan.status} | China: ${compliance.markets.China.status} (FDA Refusals: ${fdaStatus.source})`,
-      status:
-        compliance.caaBannedDetected || !compliance.ephtValid
-          ? "failed"
-          : integrity.failingMarkets.length > 0
-            ? "warning"
-            : "completed",
+      status: resolveComplianceStepStatus(compliance, integrity),
       toolName: "evaluate_compliance",
       toolInput: { rulebookVersion: rules.schemaVersion, ePhtAgeDays: integrity.ephtAgeDays },
       toolOutput: {
@@ -136,17 +198,8 @@ export function buildAuditRunResult(params: {
     {
       id: "agent-3",
       agent: "Agent 3 — Cross-Doc Integrity & Safe Harvest Calculator",
-      detail: integrity.crossDocMismatch
-        ? `Integrity mismatch detected (${integrity.integrityAlert.conflicts.length} conflict) -> ${integrity.verdict}`
-        : integrity.safeHarvestDelayDays > 0
-          ? `${integrity.verdict} (${integrity.safeHarvestDelayDays}d delay -> ${integrity.safeHarvestDate}) · ${passCount}/4 PASS`
-          : `Cross-doc verified · e-PHT ${integrity.ephtAgeDays}d (${integrity.ephtExpired ? "EXPIRED" : "VALID"}) -> ${integrity.verdict}`,
-      status:
-        integrity.verdict === "EXPORT BLOCKED" || integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED"
-          ? "failed"
-          : integrity.verdict === "DELAY HARVEST"
-            ? "warning"
-            : "completed",
+      detail: resolveIntegrityStepDetail(integrity, passCount),
+      status: resolveIntegrityStepStatus(integrity),
       toolName: "evaluate_integrity_and_verdict",
       toolInput: {
         documentClaimsCount: extracted.documentClaims.length,
@@ -178,38 +231,6 @@ export function buildAuditRunResult(params: {
     },
   ];
 
-  const resolvedMarkets =
-    integrity.verdict === "HOLD — RE-CERTIFICATION REQUIRED"
-      ? compliance.marketCards.map((c: MarketVerdictCard) =>
-          c.status === "Pass"
-            ? {
-                ...c,
-                status: "Fail" as const,
-                tone: "crimson" as const,
-                reason: `Residue screen passed (${c.measured}), HELD pending dossier verification (${integrity.countriesSummary})`,
-              }
-            : c.status === "Delay"
-              ? {
-                  ...c,
-                  status: "Fail" as const,
-                  tone: "crimson" as const,
-                  reason: `${c.reason}; HELD pending dossier verification (${integrity.countriesSummary})`,
-                }
-              : c
-        )
-      : integrity.safeHarvestTimeline?.activeTreatmentWithdrawalHold
-        ? compliance.marketCards.map((c: MarketVerdictCard) =>
-            c.status === "Pass"
-              ? {
-                  ...c,
-                  status: "Delay" as const,
-                  tone: "ochre" as const,
-                  reason: `Residue screen passed (${c.measured}), HELD ${integrity.safeHarvestDelayDays}d pending active ${integrity.safeHarvestTimeline?.drugName ?? "antibiotic"} withdrawal completion`,
-                }
-              : c
-          )
-        : compliance.marketCards;
-
   return {
     id: auditId,
     created_at: nowIso,
@@ -231,7 +252,7 @@ export function buildAuditRunResult(params: {
     integrityAlert: integrity.integrityAlert,
     safeHarvestTimeline: integrity.safeHarvestTimeline,
     steps,
-    markets: resolvedMarkets,
+    markets: resolveMarketsForVerdict(compliance, integrity),
     preventedLossInrCr: integrity.preventedLossInrCr,
     sha256Seal,
     fdaContext: fdaStatus,

@@ -26,6 +26,13 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      complexity: ["error", 15],
+      "max-lines": ["error", { max: 400, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
     // Test fixtures and sample generator script read/write controlled repo paths under samples/
     files: ["tests/**/*.ts", "scripts/**/*.mjs"],
     rules: {

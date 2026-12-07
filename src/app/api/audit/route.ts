@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
-import { buildAuditRunResult, formatIstNow } from "@/lib/report/audit-trace-builder";
-import { getLiveFdaRefusals } from "@/lib/compliance/fda-client";
 import { evaluateCompliance } from "@/lib/compliance/compliance-engine";
+import { getLiveFdaRefusals } from "@/lib/compliance/fda-client";
+import { evaluateIntegrityAndVerdict } from "@/lib/compliance/integrity-engine";
 import {
   MANDATORY_DOC_KEYS,
   classifyDocumentByContentAndName,
   extractReadableTextFromBuffer,
   isValidMandatoryDocKey,
 } from "@/lib/extraction/document-parser";
-import { evaluateIntegrityAndVerdict } from "@/lib/compliance/integrity-engine";
-import { logger } from "@/lib/security/logger";
 import { extractStructuredDossier3Tier, type ExtractedDocBufferEntry } from "@/lib/extraction/pdf-extractor";
+import { buildAuditRunResult, formatIstNow } from "@/lib/report/audit-trace-builder";
+import { logger } from "@/lib/security/logger";
 import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
 import { SlotManifestSchema, SlotOrderSchema } from "@/lib/security/schemas";
 import {
@@ -31,11 +31,103 @@ export function OPTIONS(request: Request) {
   return corsOptionsResponse(request);
 }
 
-export async function POST(request: Request) {
-  const requestId = createRequestId();
-  const route = "/api/audit";
-  const clientIp = getClientIp(request);
+function parseSlotHints(formData: FormData): { slotOrder: string[]; manifest: Map<string, string> } {
+  let slotOrder: string[] = [];
+  const rawSlotOrder = formData.get("slotOrder")?.toString();
+  if (rawSlotOrder) {
+    try {
+      const check = SlotOrderSchema.safeParse(JSON.parse(rawSlotOrder));
+      if (check.success) slotOrder = check.data;
+    } catch {
+      slotOrder = [];
+    }
+  }
 
+  const manifest = new Map<string, string>();
+  const rawManifest = formData.get("slotManifest")?.toString();
+  if (rawManifest) {
+    try {
+      const check = SlotManifestSchema.safeParse(JSON.parse(rawManifest));
+      if (check.success) {
+        for (const [k, v] of Object.entries(check.data)) manifest.set(k, v);
+      }
+    } catch {
+      manifest.clear();
+    }
+  }
+  return { slotOrder, manifest };
+}
+
+async function resolveDocSlot(
+  file: File,
+  buffer: Buffer,
+  mimeType: "application/pdf" | "image/png" | "image/jpeg",
+  hintedByIndex: string | undefined,
+  manifest: Map<string, string>
+): Promise<MandatoryDocKey | undefined> {
+  const safeName = sanitizeFilename(file.name);
+  const directHint =
+    isValidMandatoryDocKey(hintedByIndex) && hintedByIndex !== "unrecognized" ? hintedByIndex : undefined;
+  const hinted = directHint ?? manifest.get(file.name) ?? manifest.get(safeName);
+  if (isValidMandatoryDocKey(hinted) && hinted !== "unrecognized") return hinted;
+
+  const previewText = sanitizeText(await extractReadableTextFromBuffer(buffer, mimeType), 12000);
+  const fallbackClass = classifyDocumentByContentAndName(safeName, previewText);
+  return fallbackClass.docType !== "unrecognized" ? fallbackClass.docType : undefined;
+}
+
+async function classifyAndValidateUploads(
+  uploadedFiles: File[],
+  slotOrder: string[],
+  manifest: Map<string, string>,
+  requestId: string
+): Promise<
+  | { ok: true; entries: ExtractedDocBufferEntry[]; presentSet: Set<MandatoryDocKey> }
+  | { ok: false; response: NextResponse }
+> {
+  const uploadedBuffers = await Promise.all(
+    uploadedFiles.map(async (file, idx) => ({ file, idx, buffer: Buffer.from(await file.arrayBuffer()) }))
+  );
+
+  const entries: ExtractedDocBufferEntry[] = [];
+  const presentSet = new Set<MandatoryDocKey>();
+
+  for (const { file, idx, buffer } of uploadedBuffers) {
+    const check = validateUploadedFile(file, buffer);
+    if (!check.ok || !check.detectedMime) {
+      logger.warn("/api/audit", "invalid_file_rejected", requestId, {
+        fileName: sanitizeFilename(file.name),
+        status: check.status,
+      });
+      return {
+        ok: false,
+        response: NextResponse.json({ error: check.error, requestId }, { status: check.status ?? 400 }),
+      };
+    }
+    const docType = await resolveDocSlot(file, buffer, check.detectedMime, slotOrder.at(idx), manifest);
+    if (docType) {
+      presentSet.add(docType);
+      entries.push({ file, buffer, mimeType: check.detectedMime, docType });
+    }
+  }
+  return { ok: true, entries, presentSet };
+}
+
+function buildIncompleteResponse(
+  presentDocs: MandatoryDocKey[],
+  missingDocs: MandatoryDocKey[]
+): NextResponse {
+  const incomplete: IncompleteDossierResponse = {
+    incompleteDossier: true,
+    message:
+      "Incomplete Pre-Harvest Dossier — Uploaded record(s) alone are insufficient to verify export eligibility.",
+    presentDocs,
+    missingDocs,
+  };
+  return NextResponse.json(incomplete, { status: 422 });
+}
+
+function runPreAuditGuards(request: Request, requestId: string): NextResponse | null {
   if (process.env.NEXT_PUBLIC_MAINTENANCE_MODE === "true") {
     return withCorsHeaders(
       NextResponse.json(
@@ -45,16 +137,14 @@ export async function POST(request: Request) {
       request
     );
   }
-
   const cors = checkCorsOrigin(request);
   if (!cors.allowed) {
-    logger.warn(route, "cors_rejected", requestId);
+    logger.warn("/api/audit", "cors_rejected", requestId);
     return NextResponse.json({ error: "Origin not allowed", requestId }, { status: 403 });
   }
-
-  const rate = checkRateLimit(`audit:${clientIp}`, 20, 10 * 60 * 1000);
+  const rate = checkRateLimit(`audit:${getClientIp(request)}`, 20, 10 * 60 * 1000);
   if (!rate.allowed) {
-    logger.warn(route, "rate_limited", requestId, { retryAfterSeconds: rate.retryAfterSeconds });
+    logger.warn("/api/audit", "rate_limited", requestId, { retryAfterSeconds: rate.retryAfterSeconds });
     const res = NextResponse.json(
       { error: "Rate limit exceeded. Please wait before submitting another audit.", requestId },
       { status: 429 }
@@ -62,21 +152,21 @@ export async function POST(request: Request) {
     res.headers.set("Retry-After", String(rate.retryAfterSeconds));
     return withCorsHeaders(res, request);
   }
+  return null;
+}
+
+export async function POST(request: Request) {
+  const requestId = createRequestId();
+  const route = "/api/audit";
+  const clientIp = getClientIp(request);
+  const guardFailure = runPreAuditGuards(request, requestId);
+  if (guardFailure) return guardFailure;
 
   try {
     const formData = await request.formData();
     const uploadedFiles = formData.getAll("files").filter((item): item is File => item instanceof File);
-
-    if (uploadedFiles.length === 0) {
-      const incomplete: IncompleteDossierResponse = {
-        incompleteDossier: true,
-        message:
-          "Incomplete Pre-Harvest Dossier — Uploaded record(s) alone are insufficient to verify export eligibility.",
-        presentDocs: [],
-        missingDocs: [...MANDATORY_DOC_KEYS],
-      };
-      return withCorsHeaders(NextResponse.json(incomplete, { status: 422 }), request);
-    }
+    if (uploadedFiles.length === 0)
+      return withCorsHeaders(buildIncompleteResponse([], [...MANDATORY_DOC_KEYS]), request);
 
     if (uploadedFiles.length > MAX_FILES_PER_REQUEST) {
       logger.warn(route, "too_many_files", requestId, { count: uploadedFiles.length });
@@ -89,118 +179,27 @@ export async function POST(request: Request) {
       );
     }
 
-    // Parse & Zod-validate positional slotOrder array + filename manifest
-    let clientSlotOrder: string[] = [];
-    const rawSlotOrder = formData.get("slotOrder")?.toString();
-    if (rawSlotOrder) {
-      try {
-        const orderCheck = SlotOrderSchema.safeParse(JSON.parse(rawSlotOrder));
-        if (orderCheck.success) {
-          clientSlotOrder = orderCheck.data;
-        }
-      } catch {
-        clientSlotOrder = [];
-      }
-    }
+    const { slotOrder, manifest } = parseSlotHints(formData);
+    const validated = await classifyAndValidateUploads(uploadedFiles, slotOrder, manifest, requestId);
+    if (!validated.ok) return withCorsHeaders(validated.response, request);
 
-    const clientManifest = new Map<string, string>();
-    const rawManifest = formData.get("slotManifest")?.toString();
-    if (rawManifest) {
-      try {
-        const manifestCheck = SlotManifestSchema.safeParse(JSON.parse(rawManifest));
-        if (manifestCheck.success) {
-          for (const [k, v] of Object.entries(manifestCheck.data)) {
-            clientManifest.set(k, v);
-          }
-        }
-      } catch {
-        clientManifest.clear();
-      }
-    }
-
-    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-
-    // Validate uploads concurrently (<= 10MB, MIME, magic bytes) + resolve slot mapping
-    const classifiedEntries: ExtractedDocBufferEntry[] = [];
-    const presentSet = new Set<MandatoryDocKey>();
-    const uploadedBuffers = await Promise.all(
-      uploadedFiles.map(async (file, idx) => ({
-        file,
-        idx,
-        buffer: Buffer.from(await file.arrayBuffer()),
-      }))
-    );
-
-    for (const { file, idx, buffer } of uploadedBuffers) {
-      const check = validateUploadedFile(file, buffer);
-      if (!check.ok || !check.detectedMime) {
-        logger.warn(route, "invalid_file_rejected", requestId, {
-          fileName: sanitizeFilename(file.name),
-          status: check.status,
-        });
-        return withCorsHeaders(
-          NextResponse.json({ error: check.error, requestId }, { status: check.status ?? 400 }),
-          request
-        );
-      }
-
-      const safeName = sanitizeFilename(file.name);
-      const mimeType = check.detectedMime;
-
-      const hintedByIndex = clientSlotOrder.at(idx);
-      const hinted =
-        (isValidMandatoryDocKey(hintedByIndex) && hintedByIndex !== "unrecognized"
-          ? hintedByIndex
-          : undefined) ??
-        clientManifest.get(file.name) ??
-        clientManifest.get(safeName);
-      let docType = isValidMandatoryDocKey(hinted) && hinted !== "unrecognized" ? hinted : undefined;
-
-      if (!docType) {
-        const previewText = sanitizeText(await extractReadableTextFromBuffer(buffer, mimeType), 12000);
-        const fallbackClass = classifyDocumentByContentAndName(safeName, previewText);
-        if (fallbackClass.docType !== "unrecognized") {
-          docType = fallbackClass.docType;
-        }
-      }
-
-      if (docType) {
-        presentSet.add(docType);
-        classifiedEntries.push({
-          file,
-          buffer,
-          mimeType,
-          docType,
-        });
-      }
-    }
-
-    const presentDocs = MANDATORY_DOC_KEYS.filter((k) => presentSet.has(k));
-    const missingDocs = MANDATORY_DOC_KEYS.filter((k) => !presentSet.has(k));
-
+    const presentDocs = MANDATORY_DOC_KEYS.filter((k) => validated.presentSet.has(k));
+    const missingDocs = MANDATORY_DOC_KEYS.filter((k) => !validated.presentSet.has(k));
     if (missingDocs.length > 0) {
       logger.info(route, "incomplete_dossier_blocked", requestId, {
         presentCount: presentDocs.length,
         missingCount: missingDocs.length,
       });
-      const incomplete: IncompleteDossierResponse = {
-        incompleteDossier: true,
-        message:
-          "Incomplete Pre-Harvest Dossier — Uploaded record(s) alone are insufficient to verify export eligibility.",
-        presentDocs,
-        missingDocs,
-      };
-      return withCorsHeaders(NextResponse.json(incomplete, { status: 422 }), request);
+      return withCorsHeaders(buildIncompleteResponse(presentDocs, missingDocs), request);
     }
 
-    const ephtEntries = classifiedEntries.filter((e) => e.docType === "mpeda_epht");
+    const ephtEntries = validated.entries.filter((e) => e.docType === "mpeda_epht");
     if (ephtEntries.length > 1) {
+      const names = ephtEntries.map((d) => sanitizeFilename(d.file.name)).join(" and ");
       return withCorsHeaders(
         NextResponse.json(
           {
-            error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${ephtEntries
-              .map((d) => sanitizeFilename(d.file.name))
-              .join(" and ")}). Upload a single authoritative e-PHT report per lot.`,
+            error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${names}). Upload a single authoritative e-PHT report per lot.`,
             requestId,
           },
           { status: 422 }
@@ -209,6 +208,7 @@ export async function POST(request: Request) {
       );
     }
 
+    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
     if (apiKey) {
       const quota = checkDailyGeminiQuota(clientIp);
       if (!quota.allowed) {
@@ -222,10 +222,8 @@ export async function POST(request: Request) {
       }
     }
 
-    const filesUsed = classifiedEntries.map((e) => sanitizeFilename(e.file.name));
-
-    // AGENT 1: 3-TIER EXTRACTION PIPELINE (unpdf -> Gemini 2.5 Flash + deterministic -> OCR; ZERO-FABRICATION)
-    const extractionOutcome = await extractStructuredDossier3Tier(classifiedEntries, apiKey);
+    const filesUsed = validated.entries.map((e) => sanitizeFilename(e.file.name));
+    const extractionOutcome = await extractStructuredDossier3Tier(validated.entries, apiKey);
     if (!extractionOutcome.ok) {
       logger.warn(route, "zero_fabrication_extraction_failed", requestId, {
         reason: extractionOutcome.error,
@@ -240,22 +238,13 @@ export async function POST(request: Request) {
     }
 
     const { extracted, analytesMap } = extractionOutcome;
-
-    // AGENT 2: PURE DETERMINISTIC 4-MARKET COMPLIANCE ENGINE (ZERO AI MATH)
     const compliance = evaluateCompliance(extracted, analytesMap);
-    const fdaStatus = {
-      ...(await getLiveFdaRefusals(3)),
-      checkedAt: formatIstNow(),
-    };
-
-    // AGENT 3: CROSS-DOCUMENT INTEGRITY & SAFE HARVEST CALCULATOR
+    const fdaStatus = { ...(await getLiveFdaRefusals(3)), checkedAt: formatIstNow() };
     const integrity = evaluateIntegrityAndVerdict(extracted, compliance);
-
-    // AGENT 4: REPORT & AUDIT TRAIL BUILDER + SHA-256 INTEGRITY SEAL
     const result = buildAuditRunResult({
       extracted,
       analytesMap,
-      classifiedEntries,
+      classifiedEntries: validated.entries,
       filesUsed,
       compliance,
       integrity,
@@ -267,7 +256,6 @@ export async function POST(request: Request) {
       verdictLabel: result.verdictLabel,
       extractionSource: extracted.extractionSource,
     });
-
     return withCorsHeaders(NextResponse.json(result), request);
   } catch (err) {
     return safeErrorResponse(route, requestId, err, 400, request);

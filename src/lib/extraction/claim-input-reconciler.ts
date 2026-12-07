@@ -8,85 +8,6 @@ import type { GeminiParsedResponse } from "@/lib/extraction/gemini-ocr-client";
 import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";
 import type { DocumentClaimRecord, ExtractedInputUsage, MandatoryDocKey } from "@/types/audit";
 
-function buildFileIndex(tier1Docs: Tier1ExtractedDoc[]) {
-  const serverFileByDocId = new Map<string, { fileName: string; docType: MandatoryDocKey }>(
-    tier1Docs.map((d, idx) => [`doc-${idx + 1}`, { fileName: d.file.name, docType: d.docType }])
-  );
-  const filesBySlot = new Map<MandatoryDocKey, string[]>();
-  for (const d of tier1Docs) {
-    const list = filesBySlot.get(d.docType) ?? [];
-    list.push(d.file.name);
-    filesBySlot.set(d.docType, list);
-  }
-  return { serverFileByDocId, filesBySlot };
-}
-
-function hydrateClaimRecord(
-  c: NonNullable<GeminiParsedResponse["documentClaims"]>[number],
-  serverFileByDocId: Map<string, { fileName: string; docType: MandatoryDocKey }>,
-  filesBySlot: Map<MandatoryDocKey, string[]>
-): void {
-  const docIdNorm = typeof c.docId === "string" ? c.docId.trim().toLowerCase() : "";
-  const byId = docIdNorm ? serverFileByDocId.get(docIdNorm) : undefined;
-  if (byId && byId.docType === c.docType) {
-    c.fileName = byId.fileName;
-    return;
-  }
-  const slotFiles = c.docType ? (filesBySlot.get(c.docType as MandatoryDocKey) ?? []) : [];
-  if (slotFiles.length === 1) {
-    c.fileName = slotFiles[0];
-    return;
-  }
-  const rawName = typeof c.fileName === "string" ? c.fileName.trim().toLowerCase() : "";
-  const exactMatches = slotFiles.filter((f) => f.trim().toLowerCase() === rawName);
-  c.fileName = exactMatches.length === 1 ? exactMatches[0] : "";
-}
-
-function hydrateInputRecord(
-  inp: NonNullable<GeminiParsedResponse["inputsUsed"]>[number],
-  serverFileByDocId: Map<string, { fileName: string; docType: MandatoryDocKey }>,
-  inputFiles: string[]
-): void {
-  const docIdNorm = typeof inp.docId === "string" ? inp.docId.trim().toLowerCase() : "";
-  const byId = docIdNorm ? serverFileByDocId.get(docIdNorm) : undefined;
-  if (byId) {
-    inp.sourceFile = byId.fileName;
-    return;
-  }
-  if (inputFiles.length === 1 && inputFiles[0]) {
-    inp.sourceFile = inputFiles[0];
-    return;
-  }
-  if (typeof inp.sourceFile === "string") {
-    const rawLower = inp.sourceFile.trim().toLowerCase();
-    const match = inputFiles.find((f) => f.trim().toLowerCase() === rawLower);
-    inp.sourceFile = match ?? inputFiles[0] ?? "03_Farm_Input_Medicine_Log.pdf";
-    return;
-  }
-  inp.sourceFile = inputFiles[0] ?? "03_Farm_Input_Medicine_Log.pdf";
-}
-
-/** Re-binds Gemini document claims and input logs to authoritative server-side filenames. */
-export function hydrateInputsAndClaimsFromServer(
-  resp: GeminiParsedResponse | null,
-  tier1Docs: Tier1ExtractedDoc[]
-): void {
-  if (!resp) return;
-  const { serverFileByDocId, filesBySlot } = buildFileIndex(tier1Docs);
-
-  if (Array.isArray(resp.documentClaims)) {
-    for (const c of resp.documentClaims) {
-      if (c && typeof c === "object") hydrateClaimRecord(c, serverFileByDocId, filesBySlot);
-    }
-  }
-  if (Array.isArray(resp.inputsUsed)) {
-    const inputFiles = filesBySlot.get("input_log") ?? [];
-    for (const inp of resp.inputsUsed) {
-      if (inp && typeof inp === "object") hydrateInputRecord(inp, serverFileByDocId, inputFiles);
-    }
-  }
-}
-
 function inputDedupeKey(name: string, dateKey: string, dosage?: string | null): string {
   const canonName = canonicalizeInputSubstanceName(name).toLowerCase();
   const dosagePart = typeof dosage === "string" ? dosage.trim().toLowerCase() : "";
@@ -100,7 +21,10 @@ function mergeVerifiedWd(
   nextVerified: boolean | undefined
 ): { withdrawalDays: number | undefined; withdrawalDaysVerified: boolean } {
   if (prevVerified && nextVerified) {
-    return { withdrawalDays: Math.max(prevWd ?? 0, nextWd ?? 0) || prevWd || nextWd, withdrawalDaysVerified: true };
+    return {
+      withdrawalDays: Math.max(prevWd ?? 0, nextWd ?? 0) || prevWd || nextWd,
+      withdrawalDaysVerified: true,
+    };
   }
   if (nextVerified) return { withdrawalDays: nextWd, withdrawalDaysVerified: true };
   if (prevVerified) return { withdrawalDays: prevWd, withdrawalDaysVerified: true };
@@ -114,12 +38,22 @@ function addDeterministicInputRow(
   mergedInputs: Map<string, ExtractedInputUsage>
 ): void {
   const canResolveRel =
-    inp.applicationDateVerified === false && harvestDateVerified && typeof inp.relativeDaysBeforeHarvest === "number";
+    inp.applicationDateVerified === false &&
+    harvestDateVerified &&
+    typeof inp.relativeDaysBeforeHarvest === "number";
   const resolved = canResolveRel
-    ? { ...inp, applicationDate: addDaysIso(harvestDate, -(inp.relativeDaysBeforeHarvest ?? 0)), applicationDateVerified: true }
+    ? {
+        ...inp,
+        applicationDate: addDaysIso(harvestDate, -(inp.relativeDaysBeforeHarvest ?? 0)),
+        applicationDateVerified: true,
+      }
     : inp;
-  const relTag = typeof resolved.relativeDaysBeforeHarvest === "number" ? `:rel-${resolved.relativeDaysBeforeHarvest}` : "";
-  const dateKey = resolved.applicationDateVerified === false ? `unverified${relTag}` : resolved.applicationDate;
+  const relTag =
+    typeof resolved.relativeDaysBeforeHarvest === "number"
+      ? `:rel-${resolved.relativeDaysBeforeHarvest}`
+      : "";
+  const dateKey =
+    resolved.applicationDateVerified === false ? `unverified${relTag}` : resolved.applicationDate;
   const key = inputDedupeKey(resolved.name, dateKey, resolved.dosage);
   const prev = mergedInputs.get(key);
 
@@ -130,7 +64,12 @@ function addDeterministicInputRow(
           ...prev,
           ...resolved,
           dosage: prev.dosage ?? resolved.dosage,
-          ...mergeVerifiedWd(prev.withdrawalDays, prev.withdrawalDaysVerified, resolved.withdrawalDays, resolved.withdrawalDaysVerified),
+          ...mergeVerifiedWd(
+            prev.withdrawalDays,
+            prev.withdrawalDaysVerified,
+            resolved.withdrawalDays,
+            resolved.withdrawalDaysVerified
+          ),
         }
       : resolved
   );
@@ -176,7 +115,12 @@ function upgradeExistingInputRow(
   hasGeminiWd: boolean
 ): void {
   const shouldUpgradeDate = !existing.applicationDateVerified && Boolean(parsedGeminiAppDate);
-  const mergedWd = mergeVerifiedWd(existing.withdrawalDays, existing.withdrawalDaysVerified, gWdVal, hasGeminiWd);
+  const mergedWd = mergeVerifiedWd(
+    existing.withdrawalDays,
+    existing.withdrawalDaysVerified,
+    gWdVal,
+    hasGeminiWd
+  );
   const wdChanged =
     mergedWd.withdrawalDays !== existing.withdrawalDays ||
     mergedWd.withdrawalDaysVerified !== existing.withdrawalDaysVerified;
@@ -184,7 +128,8 @@ function upgradeExistingInputRow(
 
   mergedInputs.set(key, {
     ...existing,
-    applicationDate: shouldUpgradeDate && parsedGeminiAppDate ? parsedGeminiAppDate : existing.applicationDate,
+    applicationDate:
+      shouldUpgradeDate && parsedGeminiAppDate ? parsedGeminiAppDate : existing.applicationDate,
     applicationDateVerified: existing.applicationDateVerified || Boolean(parsedGeminiAppDate),
     ...mergedWd,
   });
@@ -202,12 +147,25 @@ function mergeSingleGeminiSubstance(params: {
   inputDocIsDigital: boolean;
   mergedInputs: Map<string, ExtractedInputUsage>;
 }): void {
-  const { canonName, parsedGeminiAppDate, cleanDosage, gWdVal, hasGeminiWd, harvestDate, inputDocIsDigital, mergedInputs } = params;
+  const {
+    canonName,
+    parsedGeminiAppDate,
+    cleanDosage,
+    gWdVal,
+    hasGeminiWd,
+    harvestDate,
+    inputDocIsDigital,
+    mergedInputs,
+  } = params;
   const key = inputDedupeKey(canonName, parsedGeminiAppDate ?? "unverified", cleanDosage);
   const existing = mergedInputs.get(key);
   const nameLower = canonName.toLowerCase();
 
-  if (!parsedGeminiAppDate && inputDocIsDigital && hasDigitalVerifiedEntry(mergedInputs, nameLower, cleanDosage)) {
+  if (
+    !parsedGeminiAppDate &&
+    inputDocIsDigital &&
+    hasDigitalVerifiedEntry(mergedInputs, nameLower, cleanDosage)
+  ) {
     return;
   }
   const placeholderEntry = !existing
@@ -254,9 +212,15 @@ function processSingleGeminiInputItem(
   if (!gInp?.name || typeof gInp.name !== "string") return;
   const canonNames = extractCanonicalInputSubstanceNames(gInp.name);
   if (canonNames.length === 0) return;
-  const parsedGeminiAppDate = normalizeDateToIso(typeof gInp.applicationDate === "string" ? gInp.applicationDate : undefined);
-  const cleanDosage = typeof gInp.dosage === "string" && gInp.dosage.trim().length > 0 ? gInp.dosage.trim() : undefined;
-  const hasGeminiWd = typeof gInp.withdrawalDays === "number" && Number.isFinite(gInp.withdrawalDays) && gInp.withdrawalDays > 0;
+  const parsedGeminiAppDate = normalizeDateToIso(
+    typeof gInp.applicationDate === "string" ? gInp.applicationDate : undefined
+  );
+  const cleanDosage =
+    typeof gInp.dosage === "string" && gInp.dosage.trim().length > 0 ? gInp.dosage.trim() : undefined;
+  const hasGeminiWd =
+    typeof gInp.withdrawalDays === "number" &&
+    Number.isFinite(gInp.withdrawalDays) &&
+    gInp.withdrawalDays > 0;
   const gWdVal = hasGeminiWd && typeof gInp.withdrawalDays === "number" ? gInp.withdrawalDays : undefined;
   const sourceFile = typeof gInp.sourceFile === "string" ? gInp.sourceFile : "03_Farm_Input_Medicine_Log.pdf";
   const pageCitation = typeof gInp.pageCitation === "string" ? gInp.pageCitation : "Input Log · Extracted";
@@ -351,7 +315,11 @@ function mergeClaimFields(
   const cleanUpper = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().toUpperCase() : undefined);
   const cleanStr = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-  const farm = resolveClaimTextAttr(existing.farmIdFromText, existing.farmId, normalizeGeminiFarmId(gc.farmId));
+  const farm = resolveClaimTextAttr(
+    existing.farmIdFromText,
+    existing.farmId,
+    normalizeGeminiFarmId(gc.farmId)
+  );
   const pond = resolveClaimTextAttr(existing.pondFromText, existing.pondNumber, cleanUpper(gc.pondNumber));
   const lot = resolveClaimTextAttr(existing.lotFromText, existing.lotId, cleanUpper(gc.lotId));
   const species = resolveClaimTextAttr(existing.speciesFromText, existing.species, cleanStr(gc.species));
@@ -383,7 +351,8 @@ export function reconcileDocumentClaims(
 
   const mergedIndices = new Set<number>();
   for (const gc of gemini.documentClaims) {
-    if (!gc || typeof gc.docType !== "string" || !uploadedDocTypes.has(gc.docType as MandatoryDocKey)) continue;
+    if (!gc || typeof gc.docType !== "string" || !uploadedDocTypes.has(gc.docType as MandatoryDocKey))
+      continue;
     const targetIdx = findTargetClaimIdx(claimsList, gc, mergedIndices);
     const existing = targetIdx >= 0 ? claimsList.at(targetIdx) : undefined;
     if (!existing) continue;

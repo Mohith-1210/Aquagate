@@ -98,7 +98,11 @@ const hasLineDateEvidence = (candidate: string) =>
   DATE_REGEX.test(candidate) || DAYS_AGO_REGEX.test(candidate);
 
 function shouldSkipNonDrugLine(line: string): boolean {
-  if (/^\s*(?:no|zero|nil|free\s+of|without|not\s+used|prohibited\s+antibiotics[:\s]*(?:nil|none|not))\b/i.test(line)) {
+  if (
+    /^\s*(?:no|zero|nil|free\s+of|without|not\s+used|prohibited\s+antibiotics[:\s]*(?:nil|none|not))\b/i.test(
+      line
+    )
+  ) {
     return true;
   }
   return (
@@ -143,7 +147,8 @@ function canClaimAdjacentLine(
   if (!adjLine || claimedLines.has(adjIdx) || lineHasTrackedDrug(adjLine)) return "";
   const adjHasDate = hasLineDateEvidence(adjLine);
   const adjHasWd = WD_REGEX.test(adjLine);
-  const ownerNeedsAdj = (adjHasDate && lineWantsDate) || (adjHasWd && lineWantsWd) || DOSAGE_REGEX.test(adjLine);
+  const ownerNeedsAdj =
+    (adjHasDate && lineWantsDate) || (adjHasWd && lineWantsWd) || DOSAGE_REGEX.test(adjLine);
   if (!ownerNeedsAdj || oppositeNeighborOwnsMeta(lines, adjIdx, dir, adjHasDate, adjHasWd)) return "";
   claimedLines.add(adjIdx);
   return adjLine;
@@ -195,7 +200,8 @@ function resolveInputTiming(
   }
   const hasRelative = Boolean(daysAgoNumStr && harvestDateIso && harvestDateVerified);
   const fallbackIso = harvestDateIso ?? new Date().toISOString().slice(0, 10);
-  const isoDate = hasRelative && harvestDateIso ? addDaysIso(harvestDateIso, -Number(daysAgoNumStr)) : fallbackIso;
+  const isoDate =
+    hasRelative && harvestDateIso ? addDaysIso(harvestDateIso, -Number(daysAgoNumStr)) : fallbackIso;
   return { isoDate, applicationDateVerified: hasRelative, daysAgoNumStr };
 }
 
@@ -253,9 +259,16 @@ function mergeInputEntryForDrug(
     name: drug.name,
     applicationDate: timing.isoDate,
     applicationDateVerified: timing.applicationDateVerified,
-    relativeDaysBeforeHarvest: timing.daysAgoNumStr ? Number(timing.daysAgoNumStr) : prev?.relativeDaysBeforeHarvest,
+    relativeDaysBeforeHarvest: timing.daysAgoNumStr
+      ? Number(timing.daysAgoNumStr)
+      : prev?.relativeDaysBeforeHarvest,
     dosage: dosageMatch?.[1] ?? prev?.dosage,
-    withdrawalDays: chooseMergedWithdrawalDays(prev, parsedWd, withdrawalDaysVerified, drug.defaultWithdrawalDays),
+    withdrawalDays: chooseMergedWithdrawalDays(
+      prev,
+      parsedWd,
+      withdrawalDaysVerified,
+      drug.defaultWithdrawalDays
+    ),
     withdrawalDaysVerified: withdrawalDaysVerified || Boolean(prev?.withdrawalDaysVerified),
     sourceFile,
     pageCitation: `${sourceFile} · Input Ledger`,

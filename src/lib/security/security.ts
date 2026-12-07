@@ -82,100 +82,76 @@ export interface FileValidationOutcome {
   detectedMime?: ValidatedMime;
 }
 
+function detectBinaryMagicMime(buffer: Buffer): ValidatedMime | null {
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x25 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x44 &&
+    buffer[3] === 0x46
+  ) {
+    return "application/pdf";
+  }
+  const pngPrefix = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (buffer.length >= 8 && pngPrefix.every((byte, idx) => buffer.at(idx) === byte)) {
+    return "image/png";
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  return null;
+}
+
+function hasMismatchedMimeOrExt(detected: ValidatedMime, ext: string, mime: string): string | null {
+  if (detected === "application/pdf") {
+    const mismatch =
+      ext.endsWith(".png") || ext.endsWith(".jpg") || ext.endsWith(".jpeg") || mime.startsWith("image/");
+    return mismatch ? "has mismatched extension/MIME for a PDF signature." : null;
+  }
+  if (ext.endsWith(".pdf") || mime === "application/pdf") {
+    return detected === "image/png"
+      ? "has mismatched extension/MIME for a PNG image."
+      : "has mismatched extension/MIME for a JPEG image.";
+  }
+  return null;
+}
+
 /**
  * Validates file size (<= 10 MB), MIME type, extension, AND binary magic bytes.
  * Strictly permits PDF (%PDF), PNG (89 50 4E 47 0D 0A 1A 0A), and JPEG (FF D8 FF).
  */
 export function validateUploadedFile(file: File, buffer: Buffer): FileValidationOutcome {
+  const safeName = sanitizeFilename(file.name);
   if (file.size <= 0 || buffer.length === 0) {
+    return { ok: false, status: 400, error: `File "${safeName}" is empty.` };
+  }
+  if (file.size > MAX_FILE_SIZE_BYTES || buffer.length > MAX_FILE_SIZE_BYTES) {
+    return { ok: false, status: 413, error: `File "${safeName}" exceeds the 10 MB per-file size limit.` };
+  }
+
+  const detectedMime = detectBinaryMagicMime(buffer);
+  if (!detectedMime) {
     return {
       ok: false,
       status: 400,
-      error: `File "${sanitizeFilename(file.name)}" is empty.`,
-    };
-  }
-
-  if (file.size > MAX_FILE_SIZE_BYTES || buffer.length > MAX_FILE_SIZE_BYTES) {
-    return {
-      ok: false,
-      status: 413,
-      error: `File "${sanitizeFilename(file.name)}" exceeds the 10 MB per-file size limit.`,
+      error: `File "${safeName}" failed magic-byte verification. Only valid PDF, PNG, or JPEG files are permitted.`,
     };
   }
 
   const mime = (file.type || "").toLowerCase();
-  const ext = sanitizeFilename(file.name).toLowerCase();
-
-  // Check magic bytes
-  const isPdfMagic =
-    buffer.length >= 4 &&
-    buffer[0] === 0x25 && // %
-    buffer[1] === 0x50 && // P
-    buffer[2] === 0x44 && // D
-    buffer[3] === 0x46; // F
-
-  const isPngMagic =
-    buffer.length >= 8 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47 &&
-    buffer[4] === 0x0d &&
-    buffer[5] === 0x0a &&
-    buffer[6] === 0x1a &&
-    buffer[7] === 0x0a;
-
-  const isJpegMagic = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-
-  if (!isPdfMagic && !isPngMagic && !isJpegMagic) {
-    return {
-      ok: false,
-      status: 400,
-      error: `File "${sanitizeFilename(file.name)}" failed magic-byte verification. Only valid PDF, PNG, or JPEG files are permitted.`,
-    };
-  }
-
-  // Reject mismatched declared MIME (when browser/client provided one)
   if (mime && !ALLOWED_MIME_TYPES.has(mime) && mime !== "application/octet-stream") {
     return {
       ok: false,
       status: 400,
-      error: `Unsupported MIME type "${sanitizeText(mime, 64)}" for "${sanitizeFilename(file.name)}".`,
+      error: `Unsupported MIME type "${sanitizeText(mime, 64)}" for "${safeName}".`,
     };
   }
 
-  // Reject spoofed extension vs magic bytes
-  if (isPdfMagic) {
-    if (ext.endsWith(".png") || ext.endsWith(".jpg") || ext.endsWith(".jpeg") || mime.startsWith("image/")) {
-      return {
-        ok: false,
-        status: 400,
-        error: `File "${sanitizeFilename(file.name)}" has mismatched extension/MIME for a PDF signature.`,
-      };
-    }
-    return { ok: true, detectedMime: "application/pdf" };
+  const mismatchMsg = hasMismatchedMimeOrExt(detectedMime, safeName.toLowerCase(), mime);
+  if (mismatchMsg) {
+    return { ok: false, status: 400, error: `File "${safeName}" ${mismatchMsg}` };
   }
-
-  if (isPngMagic) {
-    if (ext.endsWith(".pdf") || mime === "application/pdf") {
-      return {
-        ok: false,
-        status: 400,
-        error: `File "${sanitizeFilename(file.name)}" has mismatched extension/MIME for a PNG image.`,
-      };
-    }
-    return { ok: true, detectedMime: "image/png" };
-  }
-
-  // JPEG
-  if (ext.endsWith(".pdf") || mime === "application/pdf") {
-    return {
-      ok: false,
-      status: 400,
-      error: `File "${sanitizeFilename(file.name)}" has mismatched extension/MIME for a JPEG image.`,
-    };
-  }
-  return { ok: true, detectedMime: "image/jpeg" };
+  return { ok: true, detectedMime };
 }
 
 /**

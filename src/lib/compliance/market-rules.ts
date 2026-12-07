@@ -152,9 +152,33 @@ function formatZeroOrRpaBreach(
 
 function collectResidueBreaches(cfg: MarketThresholdSpec, ctx: MarketRuleEvalInput): MarketBreachRecord[] {
   const checks = [
-    formatZeroOrRpaBreach(ctx.capVal, cfg.capLimit, "Chloramphenicol", cfg.code, "ZERO_TOLERANCE_CAP", "EU_RPA_CAP_EXCEEDED", cfg.capCitation),
-    formatZeroOrRpaBreach(ctx.nitroVal, cfg.nitroLimit, "Nitrofurans", cfg.code, "ZERO_TOLERANCE_NITROFURAN", "EU_RPA_NITROFURAN_EXCEEDED", cfg.nitroCitation),
-    formatZeroOrRpaBreach(ctx.mgVal, cfg.mgLimit, "Malachite Green", cfg.code, "ZERO_TOLERANCE_MG", "EU_RPA_MG_EXCEEDED", cfg.mgCitation),
+    formatZeroOrRpaBreach(
+      ctx.capVal,
+      cfg.capLimit,
+      "Chloramphenicol",
+      cfg.code,
+      "ZERO_TOLERANCE_CAP",
+      "EU_RPA_CAP_EXCEEDED",
+      cfg.capCitation
+    ),
+    formatZeroOrRpaBreach(
+      ctx.nitroVal,
+      cfg.nitroLimit,
+      "Nitrofurans",
+      cfg.code,
+      "ZERO_TOLERANCE_NITROFURAN",
+      "EU_RPA_NITROFURAN_EXCEEDED",
+      cfg.nitroCitation
+    ),
+    formatZeroOrRpaBreach(
+      ctx.mgVal,
+      cfg.mgLimit,
+      "Malachite Green",
+      cfg.code,
+      "ZERO_TOLERANCE_MG",
+      "EU_RPA_MG_EXCEEDED",
+      cfg.mgCitation
+    ),
   ];
   const breaches = checks.filter((b): b is MarketBreachRecord => b !== null);
 
@@ -255,7 +279,11 @@ function formatPrimaryBreachDisplays(primary: MarketBreachRecord, ephtIssueVerif
   }
   const decimals = primary.measured >= 10 ? 1 : 2;
   const limitDisplay =
-    primary.limit === 0 ? "0.00 (ND)" : primary.limit < 1 ? `RPA ${primary.limit.toFixed(2)}` : `MRL ${primary.limit.toFixed(0)}`;
+    primary.limit === 0
+      ? "0.00 (ND)"
+      : primary.limit < 1
+        ? `RPA ${primary.limit.toFixed(2)}`
+        : `MRL ${primary.limit.toFixed(0)}`;
   return { measuredDisplay: `${primary.measured.toFixed(decimals)} µg/kg`, limitDisplay };
 }
 
@@ -266,7 +294,8 @@ function buildFailedMarketDecision(
   primary: MarketBreachRecord
 ): EvaluatedMarketDecision {
   const { measuredDisplay, limitDisplay } = formatPrimaryBreachDisplays(primary, ctx.ephtIssueVerified);
-  const isPermittedOtcHoldOnly = !ctx.caaBannedDetected && breaches.every((b) => b.rule === "MRL_OTC_EXCEEDED");
+  const isPermittedOtcHoldOnly =
+    !ctx.caaBannedDetected && breaches.every((b) => b.rule === "MRL_OTC_EXCEEDED");
   const uiStatus: MarketVerdictCard["status"] = isPermittedOtcHoldOnly ? "Delay" : "Fail";
   const uiTone: MarketVerdictCard["tone"] = isPermittedOtcHoldOnly ? "ochre" : "crimson";
   const hasIncompletePanelBreach = breaches.some((b) => b.rule === "INCOMPLETE_RESIDUE_PANEL");
@@ -297,7 +326,9 @@ function buildFailedMarketDecision(
       reason: combinedReason,
       failingRule: primary.rule,
       legalCitation: primary.citation,
-      ...(omitNumericFields ? {} : { extractedValueUgKg: primary.measured, thresholdValueUgKg: primary.limit }),
+      ...(omitNumericFields
+        ? {}
+        : { extractedValueUgKg: primary.measured, thresholdValueUgKg: primary.limit }),
       thresholdBar: {
         analyte: primary.analyte,
         measuredValue: primary.measured,

@@ -49,7 +49,9 @@ export function findMatchedTimelineInput(audit: AuditRunResult): ExtractedInputU
   if (exact) return exact;
 
   const byDate = inputs
-    .filter((inp) => inp.name.toLowerCase() === targetName && inp.applicationDate === timeline.drugAppliedDate)
+    .filter(
+      (inp) => inp.name.toLowerCase() === targetName && inp.applicationDate === timeline.drugAppliedDate
+    )
     .sort((a, b) => (b.withdrawalDays ?? 0) - (a.withdrawalDays ?? 0))[0];
   return byDate ?? inputs.find((inp) => inp.name.toLowerCase() === targetName);
 }
@@ -63,19 +65,13 @@ function isTimelineInputAppVerified(
   return flag === true && Boolean(matched.applicationDate?.trim());
 }
 
-function isTimelineInputWdVerified(
-  audit: AuditRunResult,
-  matched: ExtractedInputUsage | undefined
-): boolean {
+function isTimelineInputWdVerified(audit: AuditRunResult, matched: ExtractedInputUsage | undefined): boolean {
   if (!matched) return false;
   const flag = audit.safeHarvestTimeline?.withdrawalDaysVerified ?? matched.withdrawalDaysVerified;
   return flag !== false && Boolean(matched.withdrawalDays && matched.withdrawalDays < 999);
 }
 
-function computeDocumentedWdDays(
-  audit: AuditRunResult,
-  matched: ExtractedInputUsage | undefined
-): number {
+function computeDocumentedWdDays(audit: AuditRunResult, matched: ExtractedInputUsage | undefined): number {
   const matchedWd = matched?.withdrawalDays;
   if (matchedWd && matchedWd < 999) return matchedWd;
   return audit.safeHarvestTimeline?.withdrawalDays ?? 0;
@@ -165,22 +161,24 @@ export function evaluateWithdrawalState(
   };
 }
 
-function buildInferredTimelineFinding(
-  audit: AuditRunResult,
-  ws: WithdrawalEvaluationState
-): QmFindingItem {
+function buildInferredTimelineFinding(audit: AuditRunResult, ws: WithdrawalEvaluationState): QmFindingItem {
   const timeline = audit.safeHarvestTimeline!;
-  const missingParts = [!ws.appDateVerified ? "application date" : null, !ws.wdVerified ? "withdrawal period" : null]
+  const missingParts = [
+    !ws.appDateVerified ? "application date" : null,
+    !ws.wdVerified ? "withdrawal period" : null,
+  ]
     .filter(Boolean)
     .join(" and ");
-  const missingTag = !ws.appDateVerified && !ws.wdVerified
-    ? "Confirm Doc 03 Dates/WD"
-    : !ws.appDateVerified
-      ? "Confirm Doc 03 Application Date"
-      : "Confirm Doc 03 Withdrawal Period";
-  const wdBasisPhrase = !ws.appDateVerified && ws.wdVerified
-    ? `${timeline.withdrawalDays}-day Doc 03 withdrawal period from estimated application baseline`
-    : `${timeline.withdrawalDays}-day default withdrawal`;
+  const missingTag =
+    !ws.appDateVerified && !ws.wdVerified
+      ? "Confirm Doc 03 Dates/WD"
+      : !ws.appDateVerified
+        ? "Confirm Doc 03 Application Date"
+        : "Confirm Doc 03 Withdrawal Period";
+  const wdBasisPhrase =
+    !ws.appDateVerified && ws.wdVerified
+      ? `${timeline.withdrawalDays}-day Doc 03 withdrawal period from estimated application baseline`
+      : `${timeline.withdrawalDays}-day default withdrawal`;
   return {
     title: `Estimated Withdrawal Hold (${timeline.drugName} · ${missingTag})`,
     detail: `Doc 03 references ${timeline.drugName}, but the exact ${missingParts} could not be extracted. Using conservative estimate (${wdBasisPhrase}, hold ${timeline.daysShort} days until ${formatDateHuman(timeline.earliestSafeHarvestDate)}) — confirm missing Doc 03 values before clearing harvest.`,
@@ -205,7 +203,10 @@ function buildMatchedPostWdFinding(audit: AuditRunResult, documentedWdDays: numb
 function buildUnverifiedHarvestFinding(audit: AuditRunResult, ws: WithdrawalEvaluationState): QmFindingItem {
   const sampleInp = ws.matchedTimelineInput ?? ws.permittedInputs[0];
   const hasVerifiedDate = sampleInp?.applicationDateVerified === true && Boolean(sampleInp.applicationDate);
-  const appPhrase = hasVerifiedDate && sampleInp ? ` on ${formatDateHuman(sampleInp.applicationDate)}` : " (application date unverified)";
+  const appPhrase =
+    hasVerifiedDate && sampleInp
+      ? ` on ${formatDateHuman(sampleInp.applicationDate)}`
+      : " (application date unverified)";
   const drugLabel = sampleInp?.name ?? audit.safeHarvestTimeline?.drugName ?? "Medication";
   return {
     title: `Withdrawal Clearance Pending Harvest Date Verification (${drugLabel} · Doc 03 vs Doc 05)`,
@@ -396,10 +397,16 @@ export function appendEphtAndTraceabilityFindings(
   const speciesDocs = claims.filter((c) => Boolean(c.species?.trim()) && c.speciesFromText === true).length;
   const lotDocs = claims.filter((c) => Boolean(c.lotId?.trim()) && c.lotFromText === true).length;
   const allCovered =
-    totalDocs > 0 && farmDocs >= totalDocs && pondDocs >= totalDocs && speciesDocs >= totalDocs && lotDocs >= totalDocs;
+    totalDocs > 0 &&
+    farmDocs >= totalDocs &&
+    pondDocs >= totalDocs &&
+    speciesDocs >= totalDocs &&
+    lotDocs >= totalDocs;
 
   findings.push({
-    title: allCovered ? "Traceability Verified (Docs 01–05)" : "Traceability Clean Across Available Document Claims",
+    title: allCovered
+      ? "Traceability Verified (Docs 01–05)"
+      : "Traceability Clean Across Available Document Claims",
     detail: allCovered
       ? `Farm ID (${audit.farmId}), Pond (${audit.extracted.pondNumber}), Species (${audit.extracted.species}), and Lot ID (${audit.lotId}) match across all ${totalDocs} submitted records.`
       : `No conflicts detected among available claims (Farm ID ${audit.farmId} in ${farmDocs}/${totalDocs} records, Pond ${audit.extracted.pondNumber} in ${pondDocs}/${totalDocs}, Species ${audit.extracted.species} in ${speciesDocs}/${totalDocs}, Lot ${audit.lotId} in ${lotDocs}/${totalDocs}).`,

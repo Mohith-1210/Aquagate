@@ -6,13 +6,88 @@ import {
 } from "@/lib/extraction/doc04-trace-verifier";
 import type { GeminiParsedResponse } from "@/lib/extraction/gemini-ocr-client";
 import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";
-import type { ExtractedAnalyte } from "@/types/audit";
+import type { ExtractedAnalyte, MandatoryDocKey } from "@/types/audit";
 
-export {
-  hydrateInputsAndClaimsFromServer,
-  reconcileDocumentClaims,
-  reconcileInputUsages,
-} from "@/lib/extraction/claim-input-reconciler";
+export { reconcileDocumentClaims, reconcileInputUsages } from "@/lib/extraction/claim-input-reconciler";
+
+function buildFileIndex(tier1Docs: Tier1ExtractedDoc[]) {
+  const serverFileByDocId = new Map<string, { fileName: string; docType: MandatoryDocKey }>(
+    tier1Docs.map((d, idx) => [`doc-${idx + 1}`, { fileName: d.file.name, docType: d.docType }])
+  );
+  const filesBySlot = new Map<MandatoryDocKey, string[]>();
+  for (const d of tier1Docs) {
+    const list = filesBySlot.get(d.docType) ?? [];
+    list.push(d.file.name);
+    filesBySlot.set(d.docType, list);
+  }
+  return { serverFileByDocId, filesBySlot };
+}
+
+function hydrateClaimRecord(
+  c: NonNullable<GeminiParsedResponse["documentClaims"]>[number],
+  serverFileByDocId: Map<string, { fileName: string; docType: MandatoryDocKey }>,
+  filesBySlot: Map<MandatoryDocKey, string[]>
+): void {
+  const docIdNorm = typeof c.docId === "string" ? c.docId.trim().toLowerCase() : "";
+  const byId = docIdNorm ? serverFileByDocId.get(docIdNorm) : undefined;
+  if (byId && byId.docType === c.docType) {
+    c.fileName = byId.fileName;
+    return;
+  }
+  const slotFiles = c.docType ? (filesBySlot.get(c.docType as MandatoryDocKey) ?? []) : [];
+  if (slotFiles.length === 1) {
+    c.fileName = slotFiles[0];
+    return;
+  }
+  const rawName = typeof c.fileName === "string" ? c.fileName.trim().toLowerCase() : "";
+  const exactMatches = slotFiles.filter((f) => f.trim().toLowerCase() === rawName);
+  c.fileName = exactMatches.length === 1 ? exactMatches[0] : "";
+}
+
+function hydrateInputRecord(
+  inp: NonNullable<GeminiParsedResponse["inputsUsed"]>[number],
+  serverFileByDocId: Map<string, { fileName: string; docType: MandatoryDocKey }>,
+  inputFiles: string[]
+): void {
+  const docIdNorm = typeof inp.docId === "string" ? inp.docId.trim().toLowerCase() : "";
+  const byId = docIdNorm ? serverFileByDocId.get(docIdNorm) : undefined;
+  if (byId) {
+    inp.sourceFile = byId.fileName;
+    return;
+  }
+  if (inputFiles.length === 1 && inputFiles[0]) {
+    inp.sourceFile = inputFiles[0];
+    return;
+  }
+  if (typeof inp.sourceFile === "string") {
+    const rawLower = inp.sourceFile.trim().toLowerCase();
+    const match = inputFiles.find((f) => f.trim().toLowerCase() === rawLower);
+    inp.sourceFile = match ?? inputFiles[0] ?? "03_Farm_Input_Medicine_Log.pdf";
+    return;
+  }
+  inp.sourceFile = inputFiles[0] ?? "03_Farm_Input_Medicine_Log.pdf";
+}
+
+/** Re-binds Gemini document claims and input logs to authoritative server-side filenames. */
+export function hydrateInputsAndClaimsFromServer(
+  resp: GeminiParsedResponse | null,
+  tier1Docs: Tier1ExtractedDoc[]
+): void {
+  if (!resp) return;
+  const { serverFileByDocId, filesBySlot } = buildFileIndex(tier1Docs);
+
+  if (Array.isArray(resp.documentClaims)) {
+    for (const c of resp.documentClaims) {
+      if (c && typeof c === "object") hydrateClaimRecord(c, serverFileByDocId, filesBySlot);
+    }
+  }
+  if (Array.isArray(resp.inputsUsed)) {
+    const inputFiles = filesBySlot.get("input_log") ?? [];
+    for (const inp of resp.inputsUsed) {
+      if (inp && typeof inp === "object") hydrateInputRecord(inp, serverFileByDocId, inputFiles);
+    }
+  }
+}
 
 type GeminiLabItem = NonNullable<GeminiParsedResponse["labAnalytesUgKg"]>[number];
 
@@ -43,8 +118,11 @@ function itemMatchesDoc04Boundary(
   return boundById || boundBySlot || matchedFilename;
 }
 
-function parseValidatedReadingValue(item: GeminiLabItem): { hasFiniteVal: boolean; val: number; rawStatus?: string } | null {
-  const rawStatus = typeof item.readingStatus === "string" ? item.readingStatus.trim().toLowerCase() : undefined;
+function parseValidatedReadingValue(
+  item: GeminiLabItem
+): { hasFiniteVal: boolean; val: number; rawStatus?: string } | null {
+  const rawStatus =
+    typeof item.readingStatus === "string" ? item.readingStatus.trim().toLowerCase() : undefined;
   if (rawStatus === "unreadable") return null;
   if (rawStatus !== undefined && rawStatus !== "nd" && rawStatus !== "numeric") return null;
 
@@ -82,13 +160,24 @@ function applySingleGeminiLabItem(
 ): boolean {
   const canon = extractGeminiItemCanonKey(item);
   if (!canon) return false;
-  if (!opts.doc04IsScanned && !itemMatchesDoc04Boundary(item, opts.doc04Id, opts.doc04Base, opts.nonDoc04Names)) return false;
+  if (
+    !opts.doc04IsScanned &&
+    !itemMatchesDoc04Boundary(item, opts.doc04Id, opts.doc04Base, opts.nonDoc04Names)
+  )
+    return false;
 
   const reading = parseValidatedReadingValue(item);
   if (!reading) return false;
   if (
     opts.checkDigitalTrace &&
-    !hasDoc04DigitalContentTrace(opts.doc04Flat, canon, reading.rawStatus, reading.val, opts.detAnalytesMap, opts.detGlobalNdSummary)
+    !hasDoc04DigitalContentTrace(
+      opts.doc04Flat,
+      canon,
+      reading.rawStatus,
+      reading.val,
+      opts.detAnalytesMap,
+      opts.detGlobalNdSummary
+    )
   ) {
     return false;
   }
@@ -115,7 +204,17 @@ export function reconcileLabAnalytesFromGemini(params: {
   geminiExplicitKeys: Set<CanonicalAnalyteKey>;
   geminiFoundLabEvidence: boolean;
 } {
-  const { labCandidateSource, detAnalytesMap, doc04, doc04Id, doc04Name, doc04Flat, doc04IsScanned, nonDoc04Names, detGlobalNdSummary } = params;
+  const {
+    labCandidateSource,
+    detAnalytesMap,
+    doc04,
+    doc04Id,
+    doc04Name,
+    doc04Flat,
+    doc04IsScanned,
+    nonDoc04Names,
+    detGlobalNdSummary,
+  } = params;
   const mergedAnalytesMap: Record<CanonicalAnalyteKey, number> = { ...detAnalytesMap };
   const geminiExplicitKeys = new Set<CanonicalAnalyteKey>();
   let geminiFoundLabEvidence = false;
@@ -125,7 +224,16 @@ export function reconcileLabAnalytesFromGemini(params: {
   for (const item of labCandidateSource?.labAnalytesUgKg ?? []) {
     const found = applySingleGeminiLabItem(
       item,
-      { doc04Id, doc04Base, nonDoc04Names, doc04IsScanned, checkDigitalTrace, doc04Flat, detAnalytesMap, detGlobalNdSummary },
+      {
+        doc04Id,
+        doc04Base,
+        nonDoc04Names,
+        doc04IsScanned,
+        checkDigitalTrace,
+        doc04Flat,
+        detAnalytesMap,
+        detGlobalNdSummary,
+      },
       mergedAnalytesMap,
       geminiExplicitKeys
     );
@@ -156,7 +264,10 @@ export function buildFinalLabAnalytes(
       key: "chloramphenicol",
       name: "Chloramphenicol",
       measuredUgKg: mergedAnalytesMap.chloramphenicol,
-      explicitlyPrinted: detExplicit("chloramphenicol") || geminiExplicitKeys.has("chloramphenicol") || mergedAnalytesMap.chloramphenicol > 0,
+      explicitlyPrinted:
+        detExplicit("chloramphenicol") ||
+        geminiExplicitKeys.has("chloramphenicol") ||
+        mergedAnalytesMap.chloramphenicol > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },
@@ -164,7 +275,11 @@ export function buildFinalLabAnalytes(
       key: "aoz",
       name: "Nitrofurans (AOZ/AMOZ/AHD/SEM)",
       measuredUgKg: mergedAnalytesMap.nitrofurans,
-      explicitlyPrinted: detExplicit("aoz") || geminiExplicitKeys.has("nitrofurans") || geminiExplicitKeys.has("aoz") || mergedAnalytesMap.nitrofurans > 0,
+      explicitlyPrinted:
+        detExplicit("aoz") ||
+        geminiExplicitKeys.has("nitrofurans") ||
+        geminiExplicitKeys.has("aoz") ||
+        mergedAnalytesMap.nitrofurans > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },
@@ -172,7 +287,10 @@ export function buildFinalLabAnalytes(
       key: "malachite_green",
       name: "Malachite Green / LMG",
       measuredUgKg: mergedAnalytesMap.malachite_green,
-      explicitlyPrinted: detExplicit("malachite_green") || geminiExplicitKeys.has("malachite_green") || mergedAnalytesMap.malachite_green > 0,
+      explicitlyPrinted:
+        detExplicit("malachite_green") ||
+        geminiExplicitKeys.has("malachite_green") ||
+        mergedAnalytesMap.malachite_green > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },
@@ -180,7 +298,10 @@ export function buildFinalLabAnalytes(
       key: "oxytetracycline",
       name: "Oxytetracycline",
       measuredUgKg: mergedAnalytesMap.oxytetracycline,
-      explicitlyPrinted: detExplicit("oxytetracycline") || geminiExplicitKeys.has("oxytetracycline") || mergedAnalytesMap.oxytetracycline > 0,
+      explicitlyPrinted:
+        detExplicit("oxytetracycline") ||
+        geminiExplicitKeys.has("oxytetracycline") ||
+        mergedAnalytesMap.oxytetracycline > 0,
       sourceFile: doc04Name,
       pageCitation: `${doc04Name} · Lab Residue Table`,
     },

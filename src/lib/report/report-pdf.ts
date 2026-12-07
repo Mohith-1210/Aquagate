@@ -1,10 +1,12 @@
 /** @module report — Agent 4 compliance trace builder, SHA-256 tamper seal, and dynamic jsPDF certificate generation. */
 import type { jsPDF as JsPdfDoc } from "jspdf";
 import { buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
+type QualityManagerBrief = ReturnType<typeof buildQualityManagerBrief>;
 import {
   computeClientSha256Hex,
   createPdfLayoutContext,
   sanitizePdfText,
+  type PdfRenderContext,
   type QaSignOffAttestation,
 } from "@/lib/report/report-pdf-helpers";
 import {
@@ -13,21 +15,53 @@ import {
 } from "@/lib/report/report-pdf-sections";
 import type { AuditRunResult } from "@/types/audit";
 
-/**
- * Generates an executive, zero-overflow Pre-Harvest Compliance Certificate PDF with
- * aligned 4-market MRL tables, Quality Manager findings, destination routing,
- * Human QA Sign-Off Attestation, and SHA-256 Integrity Seal.
- * Uses dynamic `import("jspdf")` so `jspdf` is only loaded on demand.
- */
-export async function buildAuditPdfDocument(
-  audit: AuditRunResult,
-  qaSignOff?: QaSignOffAttestation
-): Promise<JsPdfDoc> {
-  const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const ctx = createPdfLayoutContext(doc, audit);
+interface RenderedFinding {
+  severity: "critical" | "warning" | "ok";
+  tLines: string[];
+  dLines: string[];
+  h: number;
+}
+
+function buildWrappedFindingPieces(
+  doc: JsPdfDoc,
+  findings: QualityManagerBrief["findings"],
+  boxInnerWidth: number,
+  availCardInnerH: number
+): RenderedFinding[] {
+  const pieces: RenderedFinding[] = [];
+  for (const f of findings) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    const tLines = doc.splitTextToSize(sanitizePdfText(`• ${f.title}`), boxInnerWidth) as string[];
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.8);
+    const dLines = doc.splitTextToSize(sanitizePdfText(f.detail), boxInnerWidth - 3) as string[];
+    const h = tLines.length * 3.8 + dLines.length * 3.7 + 2.5;
+    if (h <= availCardInnerH) {
+      pieces.push({ severity: f.severity, tLines, dLines, h });
+      continue;
+    }
+    const maxFirst = Math.max(2, Math.floor((availCardInnerH - tLines.length * 3.8 - 2.5) / 3.7));
+    const maxCont = Math.max(2, Math.floor((availCardInnerH - 3.8 - 2.5) / 3.7));
+    let idx = 0;
+    while (idx < dLines.length) {
+      const sliceLines = dLines.slice(idx, idx + (idx === 0 ? maxFirst : maxCont));
+      const sliceT = idx === 0 ? tLines : [`${tLines[0] ?? "• Finding"} (cont.)`];
+      pieces.push({
+        severity: f.severity,
+        tLines: sliceT,
+        dLines: sliceLines,
+        h: sliceT.length * 3.8 + sliceLines.length * 3.7 + 2.5,
+      });
+      idx += sliceLines.length;
+    }
+  }
+  return pieces;
+}
+
+function renderFindingsSection(ctx: PdfRenderContext, findings: QualityManagerBrief["findings"]): void {
   const {
-    pageWidth,
+    doc,
     margin,
     contentWidth,
     boxLeftPad,
@@ -36,74 +70,21 @@ export async function buildAuditPdfDocument(
     contHeaderBarH,
     ensureSpace,
   } = ctx;
-
-  const verdictLabel =
-    audit.verdictLabel ??
-    (audit.verdictStatus === "Export Ready"
-      ? "CLEARED FOR EXPORT"
-      : audit.verdictStatus === "Partially Eligible"
-        ? "DELAY HARVEST"
-        : "EXPORT BLOCKED");
-
-  renderPdfHeaderMetadataAndBanner(ctx, audit, verdictLabel);
-  const { capVal, nitroVal, mgVal, otcVal } = renderPdfResidueAndIntegrityTables(ctx, audit);
-
-  // 1) WHAT WAS FOUND
-  const qmBrief = buildQualityManagerBrief(audit);
   ctx.addY(6.5);
   const availCardInnerH = Math.max(24, maxBodyBottomY - (contHeaderBarH + 6) - 12);
-  interface RenderedFinding {
-    severity: "critical" | "warning" | "ok";
-    tLines: string[];
-    dLines: string[];
-    h: number;
-  }
-
-  const rawFindings: RenderedFinding[] = qmBrief.findings.map((f) => {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    const tLines = doc.splitTextToSize(sanitizePdfText(`• ${f.title}`), boxInnerWidth) as string[];
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.8);
-    const dLines = doc.splitTextToSize(sanitizePdfText(f.detail), boxInnerWidth - 3) as string[];
-    return { severity: f.severity, tLines, dLines, h: tLines.length * 3.8 + dLines.length * 3.7 + 2.5 };
-  });
-
-  const findingPieces: RenderedFinding[] = [];
-  for (const item of rawFindings) {
-    if (item.h <= availCardInnerH) {
-      findingPieces.push(item);
-      continue;
-    }
-    const maxDetailFirst = Math.max(2, Math.floor((availCardInnerH - item.tLines.length * 3.8 - 2.5) / 3.7));
-    const maxDetailCont = Math.max(2, Math.floor((availCardInnerH - 3.8 - 2.5) / 3.7));
-    let idx = 0;
-    while (idx < item.dLines.length) {
-      const sliceLines = item.dLines.slice(idx, idx + (idx === 0 ? maxDetailFirst : maxDetailCont));
-      const tLines = idx === 0 ? item.tLines : [`${item.tLines[0] ?? "• Finding"} (cont.)`];
-      findingPieces.push({
-        severity: item.severity,
-        tLines,
-        dLines: sliceLines,
-        h: tLines.length * 3.8 + sliceLines.length * 3.7 + 2.5,
-      });
-      idx += sliceLines.length;
-    }
-  }
+  const pieces = buildWrappedFindingPieces(doc, findings, boxInnerWidth, availCardInnerH);
 
   let fIdx = 0;
-  let isFirstFindingCard = true;
-  while (fIdx < findingPieces.length) {
-    const firstPiece = findingPieces.at(fIdx);
-    if (!firstPiece) break;
-    ensureSpace(11 + firstPiece.h);
+  let isFirst = true;
+  while (fIdx < pieces.length) {
+    const first = pieces.at(fIdx);
+    if (!first) break;
+    ensureSpace(11 + first.h);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.2);
     doc.setTextColor(38, 26, 20);
     doc.text(
-      isFirstFindingCard
-        ? "1. What Was Found (Quality Manager Audit Findings)"
-        : "1. What Was Found (Continued)",
+      isFirst ? "1. What Was Found (Quality Manager Audit Findings)" : "1. What Was Found (Continued)",
       margin,
       ctx.getY()
     );
@@ -112,10 +93,9 @@ export async function buildAuditPdfDocument(
     const availInner = maxBodyBottomY - ctx.getY() - 8;
     const cardItems: RenderedFinding[] = [];
     let usedInner = 0;
-    while (fIdx < findingPieces.length) {
-      const next = findingPieces.at(fIdx);
-      if (!next) break;
-      if (cardItems.length > 0 && usedInner + next.h > availInner) break;
+    while (fIdx < pieces.length) {
+      const next = pieces.at(fIdx);
+      if (!next || (cardItems.length > 0 && usedInner + next.h > availInner)) break;
       cardItems.push(next);
       usedInner += next.h;
       fIdx++;
@@ -141,32 +121,34 @@ export async function buildAuditPdfDocument(
       doc.text(item.dLines, margin + boxLeftPad + 3, fy);
       fy += item.dLines.length * 3.7 + 2.5;
     }
-    ctx.addY(cardH + (fIdx < findingPieces.length ? 4 : 0));
-    isFirstFindingCard = false;
+    ctx.addY(cardH + (fIdx < pieces.length ? 4 : 0));
+    isFirst = false;
   }
+}
 
-  // 2) DESTINATION GUIDANCE
+function renderDestinationSection(
+  ctx: PdfRenderContext,
+  destination: QualityManagerBrief["destination"]
+): void {
+  const { doc, margin, contentWidth, boxLeftPad, boxInnerWidth, ensureSpace } = ctx;
   ctx.addY(5.5);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.6);
   const destHeadlineLines = doc.splitTextToSize(
-    sanitizePdfText(qmBrief.destination.headline),
+    sanitizePdfText(destination.headline),
     boxInnerWidth
   ) as string[];
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.9);
   const eligLines = doc.splitTextToSize(
-    sanitizePdfText(`Eligible Now: ${qmBrief.destination.eligibleMarketsLabel}`),
+    sanitizePdfText(`Eligible Now: ${destination.eligibleMarketsLabel}`),
     boxInnerWidth
   ) as string[];
   const blockLines = doc.splitTextToSize(
-    sanitizePdfText(`Blocked / Held: ${qmBrief.destination.blockedMarketsLabel}`),
+    sanitizePdfText(`Blocked / Held: ${destination.blockedMarketsLabel}`),
     boxInnerWidth
   ) as string[];
-  const expLines = doc.splitTextToSize(
-    sanitizePdfText(qmBrief.destination.explanation),
-    boxInnerWidth
-  ) as string[];
+  const expLines = doc.splitTextToSize(sanitizePdfText(destination.explanation), boxInnerWidth) as string[];
   const destCardH =
     6 +
     destHeadlineLines.length * 4.2 +
@@ -183,9 +165,9 @@ export async function buildAuditPdfDocument(
   ctx.addY(3.2);
 
   const destTone =
-    qmBrief.destination.caseType === "cleared_all"
+    destination.caseType === "cleared_all"
       ? { bg: [231, 242, 238] as const, border: [46, 111, 94] as const, head: [26, 71, 59] as const }
-      : qmBrief.destination.caseType === "partial_split"
+      : destination.caseType === "partial_split"
         ? { bg: [251, 241, 225] as const, border: [200, 132, 32] as const, head: [110, 70, 10] as const }
         : { bg: [251, 234, 232] as const, border: [182, 58, 46] as const, head: [122, 32, 23] as const };
 
@@ -208,12 +190,18 @@ export async function buildAuditPdfDocument(
   doc.setFont("helvetica", "normal");
   doc.text(expLines, margin + boxLeftPad, dy);
   ctx.addY(destCardH + 5.5);
+}
 
-  // 3) REQUIRED NEXT STEPS
+function renderNextStepsAndSignOff(
+  ctx: PdfRenderContext,
+  nextSteps: string[],
+  qaSignOff?: QaSignOffAttestation
+): void {
+  const { doc, margin, contentWidth, boxLeftPad, boxInnerWidth, ensureSpace } = ctx;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  const stepWrapped = qmBrief.nextSteps.map(
-    (step, idx) => doc.splitTextToSize(sanitizePdfText(`${idx + 1}. ${step}`), boxInnerWidth) as string[]
+  const stepWrapped = nextSteps.map(
+    (s, i) => doc.splitTextToSize(sanitizePdfText(`${i + 1}. ${s}`), boxInnerWidth) as string[]
   );
   const stepsH = 6 + stepWrapped.reduce((acc, lines) => acc + lines.length * 3.9 + 1.5, 0) + 3;
   ensureSpace(stepsH + 7);
@@ -235,7 +223,6 @@ export async function buildAuditPdfDocument(
   }
   ctx.addY(stepsH + 5);
 
-  // 4) HUMAN-IN-THE-LOOP QUALITY MANAGER QA SIGN-OFF & ADVISORY BOUNDARY
   const trimmedReviewer = qaSignOff?.reviewerName?.trim() ?? "";
   const isCountersigned = Boolean(qaSignOff?.attested && trimmedReviewer.length > 0);
   const reviewer = trimmedReviewer || "Pending Licensed Quality Manager Signature";
@@ -265,8 +252,15 @@ export async function buildAuditPdfDocument(
   doc.setTextColor(107, 87, 75);
   doc.text(signLines, margin + boxLeftPad, ctx.getY() + 9.2);
   ctx.addY(signBoxH + 5);
+}
 
-  // SHA-256 INTEGRITY SEAL BOX
+async function renderSealAndFooters(
+  ctx: PdfRenderContext,
+  audit: AuditRunResult,
+  verdictLabel: string,
+  residues: { capVal: number; nitroVal: number; mgVal: number; otcVal: number }
+): Promise<void> {
+  const { doc, pageWidth, margin, contentWidth, boxLeftPad, maxBodyBottomY, ensureSpace } = ctx;
   const sealBoxH = 14;
   if (ctx.getY() > 282 - sealBoxH) ensureSpace(maxBodyBottomY + 1);
   const sealY = Math.max(ctx.getY(), 263);
@@ -278,10 +272,10 @@ export async function buildAuditPdfDocument(
         lotId: audit.lotId,
         farmId: audit.farmId,
         verdictLabel,
-        cap: capVal,
-        nitro: nitroVal,
-        mg: mgVal,
-        otc: otcVal,
+        cap: residues.capVal,
+        nitro: residues.nitroVal,
+        mg: residues.mgVal,
+        otc: residues.otcVal,
         ephtAgeDays: audit.extracted.ePhtAgeDays,
       })
     ));
@@ -312,6 +306,37 @@ export async function buildAuditPdfDocument(
       { align: "right" }
     );
   }
+}
+
+/**
+ * Generates an executive, zero-overflow Pre-Harvest Compliance Certificate PDF with
+ * aligned 4-market MRL tables, Quality Manager findings, destination routing,
+ * Human QA Sign-Off Attestation, and SHA-256 Integrity Seal.
+ * Uses dynamic `import("jspdf")` so `jspdf` is only loaded on demand.
+ */
+export async function buildAuditPdfDocument(
+  audit: AuditRunResult,
+  qaSignOff?: QaSignOffAttestation
+): Promise<JsPdfDoc> {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const ctx = createPdfLayoutContext(doc, audit);
+
+  const verdictLabel =
+    audit.verdictLabel ??
+    (audit.verdictStatus === "Export Ready"
+      ? "CLEARED FOR EXPORT"
+      : audit.verdictStatus === "Partially Eligible"
+        ? "DELAY HARVEST"
+        : "EXPORT BLOCKED");
+
+  renderPdfHeaderMetadataAndBanner(ctx, audit, verdictLabel);
+  const residues = renderPdfResidueAndIntegrityTables(ctx, audit);
+  const qmBrief = buildQualityManagerBrief(audit);
+  renderFindingsSection(ctx, qmBrief.findings);
+  renderDestinationSection(ctx, qmBrief.destination);
+  renderNextStepsAndSignOff(ctx, qmBrief.nextSteps, qaSignOff);
+  await renderSealAndFooters(ctx, audit, verdictLabel, residues);
   return doc;
 }
 

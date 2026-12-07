@@ -46,8 +46,12 @@ function resolveHarvestDateWithTrace(
   const detHarvest = det.hasExplicitHarvestDate ? det.extracted.harvestDate : "";
   const rawGeminiHarvest = normalizeDateToIso(gemini?.harvestDate ?? undefined);
   const needsDigitalTrace = Boolean(harvestDoc?.isDigitalText);
-  const traceOk = !needsDigitalTrace || !rawGeminiHarvest || hasDigitalFieldDateTrace(harvestFlat, PLANNED_HARVEST_DATE_LABEL_RX, rawGeminiHarvest);
-  const geminiHarvest = rawGeminiHarvest && gemini?.harvestDateKind === "planned" && traceOk ? rawGeminiHarvest : "";
+  const traceOk =
+    !needsDigitalTrace ||
+    !rawGeminiHarvest ||
+    hasDigitalFieldDateTrace(harvestFlat, PLANNED_HARVEST_DATE_LABEL_RX, rawGeminiHarvest);
+  const geminiHarvest =
+    rawGeminiHarvest && gemini?.harvestDateKind === "planned" && traceOk ? rawGeminiHarvest : "";
 
   const resolvedHarvestDate = detHarvest || geminiHarvest || "";
   return {
@@ -80,9 +84,24 @@ function resolveEphtIssueAndSampleDates(params: {
   resolvedHarvestDate: string;
   harvestDateVerified: boolean;
 }) {
-  const { det, gemini, geminiDoc04Isolated, doc04, doc04Flat, doc04IsScanned, resolvedHarvestDate, harvestDateVerified } = params;
+  const {
+    det,
+    gemini,
+    geminiDoc04Isolated,
+    doc04,
+    doc04Flat,
+    doc04IsScanned,
+    resolvedHarvestDate,
+    harvestDateVerified,
+  } = params;
   const doc04Source = doc04IsScanned ? geminiDoc04Isolated : gemini;
-  const geminiIssue = verifyDoc04FieldDate(doc04Source?.ephtIssueDate, ISSUE_DATE_LABEL_RX, doc04, doc04Flat, doc04IsScanned);
+  const geminiIssue = verifyDoc04FieldDate(
+    doc04Source?.ephtIssueDate,
+    ISSUE_DATE_LABEL_RX,
+    doc04,
+    doc04Flat,
+    doc04IsScanned
+  );
   const detIssue = det.hasExplicitIssueDate ? det.extracted.ephtIssueDate : "";
   const ephtIssueDate = detIssue || geminiIssue || "";
   const ephtIssueDateVerified = harvestDateVerified && Boolean(ephtIssueDate);
@@ -102,7 +121,11 @@ function resolveExtractionTonnage(det: DeterministicDossierResult, gemini: Gemin
     Number.isFinite(geminiMass) &&
     geminiMass > 0;
   return {
-    tonnageMt: det.extracted.tonnageVerified ? det.extracted.tonnageMt : geminiMassValid ? geminiMass : det.extracted.tonnageMt,
+    tonnageMt: det.extracted.tonnageVerified
+      ? det.extracted.tonnageMt
+      : geminiMassValid
+        ? geminiMass
+        : det.extracted.tonnageMt,
     tonnageVerified: det.extracted.tonnageVerified || geminiMassValid,
   };
 }
@@ -129,8 +152,14 @@ function resolveCoreLotFields(det: DeterministicDossierResult, gemini: GeminiPar
     farmId: pickPrimaryField(det.extracted.farmId, "UNSPECIFIED-FARM-ID", gemini?.farmId),
     pondNumber: pondRaw !== "Pond P-01" || !gemini?.pondNumber ? pondRaw : gemini.pondNumber,
     species: gemini?.species || det.extracted.species,
-    gpsCoordinates: pickPrimaryField(det.extracted.gpsCoordinates, "Verified on CAA Certificate", gemini?.gpsCoordinates),
-    hatchery: !det.extracted.hatchery.startsWith("CAA / SHAPHARI") ? det.extracted.hatchery : gemini?.hatchery || det.extracted.hatchery,
+    gpsCoordinates: pickPrimaryField(
+      det.extracted.gpsCoordinates,
+      "Verified on CAA Certificate",
+      gemini?.gpsCoordinates
+    ),
+    hatchery: !det.extracted.hatchery.startsWith("CAA / SHAPHARI")
+      ? det.extracted.hatchery
+      : gemini?.hatchery || det.extracted.hatchery,
     stockingDate: normalizeDateToIso(gemini?.stockingDate ?? undefined) || det.extracted.stockingDate,
   };
 }
@@ -152,7 +181,9 @@ function resolveLabCertificateMeta(
   return {
     ephtCertId: det.extracted.ephtCertId ?? doc04Meta?.ephtCertId ?? gemini?.ephtCertId ?? undefined,
     testingLab: det.extracted.testingLab ?? doc04Meta?.testingLab ?? gemini?.testingLab ?? undefined,
-    pageCitations: gemini?.pageCitations?.length ? gemini.pageCitations.slice(0, 6) : det.extracted.pageCitations,
+    pageCitations: gemini?.pageCitations?.length
+      ? gemini.pageCitations.slice(0, 6)
+      : det.extracted.pageCitations,
   };
 }
 
@@ -169,15 +200,51 @@ function assembleFinalExtractedLot(params: {
   geminiExplicitKeys: Set<CanonicalAnalyteKey>;
   anyScannedNeeded: boolean;
 }): ExtractedLotData {
-  const { det, gemini, geminiDoc04Isolated, tier1Docs, doc04, doc04Name, doc04Flat, doc04IsScanned, mergedAnalytesMap, geminiExplicitKeys, anyScannedNeeded } = params;
+  const {
+    det,
+    gemini,
+    geminiDoc04Isolated,
+    tier1Docs,
+    doc04,
+    doc04Name,
+    doc04Flat,
+    doc04IsScanned,
+    mergedAnalytesMap,
+    geminiExplicitKeys,
+    anyScannedNeeded,
+  } = params;
   const harvestDoc = tier1Docs.find((d) => d.docType === "harvest_slip");
-  const { resolvedHarvestDate, harvestDateVerified, harvestDate } = resolveHarvestDateWithTrace(det, gemini, harvestDoc);
-  const ephtDates = resolveEphtIssueAndSampleDates({ det, gemini, geminiDoc04Isolated, doc04, doc04Flat, doc04IsScanned, resolvedHarvestDate, harvestDateVerified });
+  const { resolvedHarvestDate, harvestDateVerified, harvestDate } = resolveHarvestDateWithTrace(
+    det,
+    gemini,
+    harvestDoc
+  );
+  const ephtDates = resolveEphtIssueAndSampleDates({
+    det,
+    gemini,
+    geminiDoc04Isolated,
+    doc04,
+    doc04Flat,
+    doc04IsScanned,
+    resolvedHarvestDate,
+    harvestDateVerified,
+  });
 
   const inputDoc = tier1Docs.find((d) => d.docType === "input_log");
-  const inputsArr = reconcileInputUsages({ detInputs: det.extracted.inputsUsed, gemini, harvestDate, harvestDateVerified, inputDocIsDigital: inputDoc?.isDigitalText !== false });
+  const inputsArr = reconcileInputUsages({
+    detInputs: det.extracted.inputsUsed,
+    gemini,
+    harvestDate,
+    harvestDateVerified,
+    inputDocIsDigital: inputDoc?.isDigitalText !== false,
+  });
   const claimsList = reconcileDocumentClaims(det.extracted.documentClaims, tier1Docs, gemini);
-  const labAnalytesUgKg = buildFinalLabAnalytes(mergedAnalytesMap, det.extracted.labAnalytesUgKg, geminiExplicitKeys, doc04Name);
+  const labAnalytesUgKg = buildFinalLabAnalytes(
+    mergedAnalytesMap,
+    det.extracted.labAnalytesUgKg,
+    geminiExplicitKeys,
+    doc04Name
+  );
   const { tonnageMt, tonnageVerified } = resolveExtractionTonnage(det, gemini);
   const doc04Meta = doc04IsScanned ? geminiDoc04Isolated : gemini;
 
@@ -238,26 +305,40 @@ export async function extractStructuredDossier3Tier(
 
   const tier1Docs: Tier1ExtractedDoc[] = await Promise.all(
     entries.map(async (entry) => {
-      const { text, totalPages, isDigitalText } = await extractDocumentTextTier1(entry.buffer, entry.mimeType);
+      const { text, totalPages, isDigitalText } = await extractDocumentTextTier1(
+        entry.buffer,
+        entry.mimeType
+      );
       return { ...entry, extractedText: sanitizePreservingLines(text, 16000), totalPages, isDigitalText };
     })
   );
 
   const doc04 = tier1Docs.find((d) => d.docType === "mpeda_epht");
   const doc04Name = doc04?.file.name ?? "04_MPEDA_ePHT_Lab_Report.pdf";
-  const det = parseLotDossierDeterministic(tier1Docs.map((d) => ({ docType: d.docType, fileName: d.file.name, text: d.extractedText })));
+  const det = parseLotDossierDeterministic(
+    tier1Docs.map((d) => ({ docType: d.docType, fileName: d.file.name, text: d.extractedText }))
+  );
 
   const doc04IsScanned = Boolean(doc04 && !doc04.isDigitalText);
   if (doc04IsScanned && !apiKey) {
-    return { ok: false, status: 422, error: `Could not extract lab residue values from ${doc04Name} (scanned/image PDF requires Gemini OCR).` };
+    return {
+      ok: false,
+      status: 422,
+      error: `Could not extract lab residue values from ${doc04Name} (scanned/image PDF requires Gemini OCR).`,
+    };
   }
 
   const [gemini, geminiDoc04Isolated] = await runGeminiOcrTier(tier1Docs, doc04, doc04IsScanned, apiKey);
   const doc04Idx = tier1Docs.findIndex((d) => d.docType === "mpeda_epht");
   const doc04Id = doc04Idx >= 0 ? `doc-${doc04Idx + 1}` : "doc-4";
-  const nonDoc04Names = new Set(tier1Docs.filter((d) => d.docType !== "mpeda_epht").map((d) => d.file.name.trim().toLowerCase()));
+  const nonDoc04Names = new Set(
+    tier1Docs.filter((d) => d.docType !== "mpeda_epht").map((d) => d.file.name.trim().toLowerCase())
+  );
   const doc04Flat = doc04 ? normalizeExtractedText(doc04.extractedText).flatText : "";
-  const detGlobalNdSummary = /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(doc04Flat);
+  const detGlobalNdSummary =
+    /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(
+      doc04Flat
+    );
 
   const { mergedAnalytesMap, geminiExplicitKeys, geminiFoundLabEvidence } = reconcileLabAnalytesFromGemini({
     labCandidateSource: doc04IsScanned ? geminiDoc04Isolated : gemini,

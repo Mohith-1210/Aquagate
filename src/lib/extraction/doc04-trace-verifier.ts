@@ -153,14 +153,18 @@ function hasNdEvidenceNearMatch(
 
   const beforeRaw = doc04Flat.slice(Math.max(0, start - 36), start);
   const boundMatches = Array.from(
-    beforeRaw.matchAll(/(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi)
+    beforeRaw.matchAll(
+      /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
+    )
   );
   const lastBound = boundMatches.at(-1);
   const sameRowBefore =
     lastBound && typeof lastBound.index === "number"
       ? beforeRaw.slice(lastBound.index + lastBound[0].length)
       : beforeRaw;
-  const ndBeforeToken = sameRowBefore.match(/\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i);
+  const ndBeforeToken = sameRowBefore.match(
+    /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i
+  );
   if (!ndBeforeToken || typeof ndBeforeToken.index !== "number") return false;
 
   const prefixBeforeNd = sameRowBefore.slice(0, ndBeforeToken.index);
@@ -168,7 +172,10 @@ function hasNdEvidenceNearMatch(
   const strippedNitro = isNitroKey(canon)
     ? betweenNdAndAnalyte.replace(/\b(?:nitrofurans?|aoz|amoz|ahd|sem)\b/gi, "")
     : betweenNdAndAnalyte;
-  return /^[:\s(\/,&-]*$/.test(strippedNitro) && !DIGITAL_DOC04_ANALYTE_SPECS.some((s) => s.testRx.test(prefixBeforeNd));
+  return (
+    /^[:\s(\/,&-]*$/.test(strippedNitro) &&
+    !DIGITAL_DOC04_ANALYTE_SPECS.some((s) => s.testRx.test(prefixBeforeNd))
+  );
 }
 
 function hasNumericEvidenceNearMatch(
@@ -230,7 +237,9 @@ export function hasDoc04DigitalContentTrace(
   if (status === "nd" || (val === 0 && status !== "numeric")) {
     if (readAnalyteRecord(detAnalytesMap, canon) > 0) return false;
     if (!hasAnalyteMention) return detGlobalNdOk;
-    const foundNd = analyteMatches.some((m) => hasNdEvidenceNearMatch(doc04Flat, m, canon, otherAnalyteSpecs));
+    const foundNd = analyteMatches.some((m) =>
+      hasNdEvidenceNearMatch(doc04Flat, m, canon, otherAnalyteSpecs)
+    );
     return foundNd || detGlobalNdOk;
   }
 

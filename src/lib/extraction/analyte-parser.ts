@@ -265,7 +265,14 @@ function processSingleAnalyteHit(
 
   const ndMatch = methodTrimmed.match(ND_RESULT_RX);
   if (ndMatch) {
-    recordNdAnalyteMatch(spec.key, match[0], resultWindow, ndMatch[0].trim(), detailMap, explicitlyPrintedKeys);
+    recordNdAnalyteMatch(
+      spec.key,
+      match[0],
+      resultWindow,
+      ndMatch[0].trim(),
+      detailMap,
+      explicitlyPrintedKeys
+    );
     return;
   }
 
@@ -309,7 +316,11 @@ function applyRemarkMatchesAndFinalize(
   );
   if (maxNitroMetabolite > (valMap.get("nitrofurans") ?? 0)) {
     valMap.set("nitrofurans", maxNitroMetabolite);
-    detailMap.set("nitrofurans", { value: maxNitroMetabolite, detected: maxNitroMetabolite > 0, raw: `${maxNitroMetabolite} µg/kg` });
+    detailMap.set("nitrofurans", {
+      value: maxNitroMetabolite,
+      detected: maxNitroMetabolite > 0,
+      raw: `${maxNitroMetabolite} µg/kg`,
+    });
   }
   if (explicitlyPrintedKeys.has("nitrofurans") && detailMap.get("nitrofurans")?.raw === "MISSING") {
     detailMap.set("nitrofurans", { value: maxNitroMetabolite, detected: maxNitroMetabolite > 0, raw: "ND" });
@@ -321,7 +332,15 @@ function applyRemarkMatchesAndFinalize(
       flatText
     );
   if (!globalNdSummary) return;
-  for (const k of ["chloramphenicol", "nitrofurans", "aoz", "amoz", "ahd", "sem", "malachite_green"] as const) {
+  for (const k of [
+    "chloramphenicol",
+    "nitrofurans",
+    "aoz",
+    "amoz",
+    "ahd",
+    "sem",
+    "malachite_green",
+  ] as const) {
     explicitlyPrintedKeys.add(k);
     detailMap.set(k, { value: 0, detected: false, raw: "ND" });
   }

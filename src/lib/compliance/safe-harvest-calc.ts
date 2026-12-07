@@ -105,12 +105,18 @@ function buildOtcExceededTimeline(
     (b.applicationDate || "").localeCompare(a.applicationDate || "")
   )[0];
   const wdDays = resolveWithdrawalDaysForInput(primaryOtc);
-  const hasPrimaryOtcDate = Boolean(primaryOtc?.applicationDateVerified !== false && primaryOtc?.applicationDate?.trim());
+  const hasPrimaryOtcDate = Boolean(
+    primaryOtc?.applicationDateVerified !== false && primaryOtc?.applicationDate?.trim()
+  );
   const appliedDate =
-    hasPrimaryOtcDate && primaryOtc ? primaryOtc.applicationDate : addDaysIso(harvestDate, -Math.max(1, wdDays - 6));
+    hasPrimaryOtcDate && primaryOtc
+      ? primaryOtc.applicationDate
+      : addDaysIso(harvestDate, -Math.max(1, wdDays - 6));
   const delayDays = 4;
   const earliestSafeHarvestDate = addDaysIso(harvestDate, delayDays);
-  const withdrawalCompleteDate = hasPrimaryOtcDate ? addDaysIso(appliedDate, wdDays) : earliestSafeHarvestDate;
+  const withdrawalCompleteDate = hasPrimaryOtcDate
+    ? addDaysIso(appliedDate, wdDays)
+    : earliestSafeHarvestDate;
 
   return {
     required: true,

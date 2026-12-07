@@ -56,7 +56,10 @@ function evaluateHoldConditionFlags(audit: AuditRunResult, ctx: QmBriefContext, 
     ].every(Boolean);
 
   const noMarketPassedWithoutHold =
-    allCoreResiduesPrinted && !audit.safeHarvestTimeline?.required && ctx.otcFail.length === 0 && passingCount === 0;
+    allCoreResiduesPrinted &&
+    !audit.safeHarvestTimeline?.required &&
+    ctx.otcFail.length === 0 &&
+    passingCount === 0;
   const needsEphtOrRecordHold = [
     hasEphtHold,
     !ctx.harvestDateVerified,
@@ -106,7 +109,9 @@ function buildBannedDestinationResult(audit: AuditRunResult, ctx: QmBriefContext
 
 function buildClearedDestinationResult(audit: AuditRunResult, ctx: QmBriefContext) {
   const weightClause =
-    audit.extracted.tonnageVerified === true ? ` for ${formatTonnageMt(audit.extracted.tonnageMt, true)}` : "";
+    audit.extracted.tonnageVerified === true
+      ? ` for ${formatTonnageMt(audit.extracted.tonnageMt, true)}`
+      : "";
   return {
     destination: {
       caseType: "cleared_all" as const,
@@ -144,7 +149,10 @@ function buildAllMarketsHoldResult(audit: AuditRunResult, ctx: QmBriefContext) {
   const delayDays = t.daysShort;
   const safeDate = formatDateHuman(t.earliestSafeHarvestDate);
   const bookingText = formatDateHuman(t.earliestEphtBookingDate);
-  const collectDate = t.withdrawalCompleteDate > t.earliestSafeHarvestDate ? t.withdrawalCompleteDate : t.earliestSafeHarvestDate;
+  const collectDate =
+    t.withdrawalCompleteDate > t.earliestSafeHarvestDate
+      ? t.withdrawalCompleteDate
+      : t.earliestSafeHarvestDate;
   const collectText = formatDateHuman(collectDate);
   const heldList = audit.markets.map((m) => m.name).join(", ");
 
@@ -152,13 +160,16 @@ function buildAllMarketsHoldResult(audit: AuditRunResult, ctx: QmBriefContext) {
   if (ctx.hasVerifiedDocWithdrawal) {
     explanation = `Doc 03 confirms the ${t.withdrawalDays}-day ${t.drugName} withdrawal period does not complete until ${formatDateHuman(t.withdrawalCompleteDate)}. Shipment to all markets must hold ${delayDays} days until ${safeDate} and pass a post-withdrawal laboratory retest + fresh MPEDA e-PHT before export.`;
   } else if (ctx.hasInferredTimelineEstimate) {
-    explanation = !ctx.appDateVerified && ctx.wdVerified
-      ? `Doc 03 references ${t.drugName} with a printed ${t.withdrawalDays}-day withdrawal period, but the application date could not be extracted. Using a conservative estimated baseline, hold all markets ~${delayDays} days until ${safeDate} (or confirm the exact dosing date) and pass a post-withdrawal laboratory retest before dispatch.`
-      : `Doc 03 references ${t.drugName} without complete date or withdrawal-period fields. Using conservative estimated defaults (${t.withdrawalDays}-day withdrawal), hold all markets ~${delayDays} days until ${safeDate} (or confirm exact Doc 03 dosing dates) and pass a post-withdrawal laboratory retest before dispatch.`;
+    explanation =
+      !ctx.appDateVerified && ctx.wdVerified
+        ? `Doc 03 references ${t.drugName} with a printed ${t.withdrawalDays}-day withdrawal period, but the application date could not be extracted. Using a conservative estimated baseline, hold all markets ~${delayDays} days until ${safeDate} (or confirm the exact dosing date) and pass a post-withdrawal laboratory retest before dispatch.`
+        : `Doc 03 references ${t.drugName} without complete date or withdrawal-period fields. Using conservative estimated defaults (${t.withdrawalDays}-day withdrawal), hold all markets ~${delayDays} days until ${safeDate} (or confirm exact Doc 03 dosing dates) and pass a post-withdrawal laboratory retest before dispatch.`;
   }
 
   const wdStep = ctx.hasVerifiedDocWithdrawal
-    ? [`Complete the mandatory ${t.withdrawalDays}-day ${t.drugName} withdrawal ending ${formatDateHuman(t.withdrawalCompleteDate)}.`]
+    ? [
+        `Complete the mandatory ${t.withdrawalDays}-day ${t.drugName} withdrawal ending ${formatDateHuman(t.withdrawalCompleteDate)}.`,
+      ]
     : ctx.hasInferredTimelineEstimate
       ? [
           !ctx.appDateVerified && ctx.wdVerified
@@ -224,11 +235,7 @@ function formatSplitHeadline(
     : `Split-Market Eligibility (Planned ${ctx.harvestText}): ${passNames.join(" & ")} Clear · Hold ${blockNames.join(" & ")}`;
 }
 
-function formatSplitLeadStep(
-  audit: AuditRunResult,
-  ctx: QmBriefContext,
-  passNames: string[]
-): string {
+function formatSplitLeadStep(audit: AuditRunResult, ctx: QmBriefContext, passNames: string[]): string {
   if (passNames.length === 0) {
     return `Hold harvest nets for ${audit.extracted.pondNumber} (${audit.lotId}) until a passing lab retest verifies permitted residues below MRL limits.`;
   }
@@ -246,7 +253,9 @@ function formatSplitTimelineSteps(
 ): string[] {
   const t = audit.safeHarvestTimeline;
   if (!t?.required) {
-    return [`Segregate export cartons and health certificates exclusively for approved destinations (${passNames.join(", ")}).`];
+    return [
+      `Segregate export cartons and health certificates exclusively for approved destinations (${passNames.join(", ")}).`,
+    ];
   }
   const blockList = blockNames.join(", ");
   let firstStep = `Hold blocked ${blockList} buyer orders ~${t.daysShort} days until ${safeDate} based on Doc 04 residue levels (no matching Doc 03 ${t.drugName} log extracted) and await clean laboratory MRL clearance.`;
@@ -310,7 +319,10 @@ function shouldHoldAllMarketsForWithdrawal(
   const t = audit.safeHarvestTimeline;
   if (!t?.required) return false;
   if (t.activeTreatmentWithdrawalHold === true || blockedCount === 0) return true;
-  return t.activeTreatmentWithdrawalHold === undefined && (ctx.hasVerifiedDocWithdrawal || ctx.hasInferredTimelineEstimate);
+  return (
+    t.activeTreatmentWithdrawalHold === undefined &&
+    (ctx.hasVerifiedDocWithdrawal || ctx.hasInferredTimelineEstimate)
+  );
 }
 
 /** Computes clear Quality Manager export routing (`Where Can This Lot Be Exported?`) and action steps. */
@@ -327,7 +339,11 @@ export function buildQmDestinationAndSteps(
   if (holdFlags.needsEphtOrRecordHold || !holdFlags.allCoreResiduesPrinted) {
     return buildHoldDestinationResult(audit, ctx, holdFlags);
   }
-  if (passing.length === 4 && audit.verdictStatus === "Export Ready" && !audit.safeHarvestTimeline?.required) {
+  if (
+    passing.length === 4 &&
+    audit.verdictStatus === "Export Ready" &&
+    !audit.safeHarvestTimeline?.required
+  ) {
     return buildClearedDestinationResult(audit, ctx);
   }
   if (shouldHoldAllMarketsForWithdrawal(audit, ctx, blocked.length) && audit.safeHarvestTimeline) {
