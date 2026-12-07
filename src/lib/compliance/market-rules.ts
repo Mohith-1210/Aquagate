@@ -39,6 +39,34 @@ export interface MarketThresholdSpec {
   requiresEpht20d: boolean;
 }
 
+interface MarketRuleEvalInput {
+  capVal: number;
+  nitroVal: number;
+  mgVal: number;
+  enroVal: number;
+  otcVal: number;
+  caaBannedDetected: boolean;
+  bannedFindings: BannedFindingRecord[];
+  ephtValid: boolean;
+  ephtIssueVerified: boolean;
+  ephtAgeDays: number;
+  ephtMaxDays: number;
+  harvestDateVerified: boolean;
+  hasEphtIssueStr: boolean;
+  corePanelComplete: boolean;
+}
+
+interface MarketBreachRecord {
+  rule: string;
+  analyte: string;
+  measured: number;
+  limit: number;
+  citation: string;
+  reason: string;
+  isZeroTol: boolean;
+  unit: "µg/kg" | "days" | "conflict";
+}
+
 export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
   {
     code: "USA",
@@ -98,75 +126,37 @@ export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
 export const CAA_ORDER_CITATION =
   "CAA Order dated June 3, 2026 (S.O. 1158(E) & S.O. 4338(E) — 75 Prohibited Antimicrobials)";
 
-/** Evaluates a single market configuration deterministically against lab readings & dossier checks. */
-export function evaluateSingleMarketRule(
-  cfg: MarketThresholdSpec,
-  ctx: {
-    capVal: number;
-    nitroVal: number;
-    mgVal: number;
-    enroVal: number;
-    otcVal: number;
-    caaBannedDetected: boolean;
-    bannedFindings: BannedFindingRecord[];
-    ephtValid: boolean;
-    ephtIssueVerified: boolean;
-    ephtAgeDays: number;
-    ephtMaxDays: number;
-    harvestDateVerified: boolean;
-    hasEphtIssueStr: boolean;
-    corePanelComplete: boolean;
-  }
-): EvaluatedMarketDecision {
-  const breaches: Array<{
-    rule: string;
-    analyte: string;
-    measured: number;
-    limit: number;
-    citation: string;
-    reason: string;
-    isZeroTol: boolean;
-    unit: "µg/kg" | "days" | "conflict";
-  }> = [];
+function formatZeroOrRpaBreach(
+  val: number,
+  limit: number,
+  analyte: string,
+  marketCode: MarketCode,
+  ruleZero: string,
+  ruleRpa: string,
+  citation: string
+): MarketBreachRecord | null {
+  if (val <= limit) return null;
+  const isZero = limit === 0;
+  const limitText = isZero ? "0.00 ND" : `${limit.toFixed(2)} µg/kg`;
+  return {
+    rule: isZero ? ruleZero : ruleRpa,
+    analyte,
+    measured: val,
+    limit,
+    citation,
+    reason: `${analyte} ${val.toFixed(2)} µg/kg exceeds ${marketCode} limit (${limitText})`,
+    isZeroTol: isZero,
+    unit: "µg/kg",
+  };
+}
 
-  if (ctx.capVal > cfg.capLimit) {
-    breaches.push({
-      rule: cfg.capLimit === 0 ? "ZERO_TOLERANCE_CAP" : "EU_RPA_CAP_EXCEEDED",
-      analyte: "Chloramphenicol",
-      measured: ctx.capVal,
-      limit: cfg.capLimit,
-      citation: cfg.capCitation,
-      reason: `Chloramphenicol ${ctx.capVal.toFixed(2)} µg/kg exceeds ${cfg.code} limit (${cfg.capLimit === 0 ? "0.00 ND" : `${cfg.capLimit.toFixed(2)} µg/kg`})`,
-      isZeroTol: cfg.capLimit === 0,
-      unit: "µg/kg",
-    });
-  }
-
-  if (ctx.nitroVal > cfg.nitroLimit) {
-    breaches.push({
-      rule: cfg.nitroLimit === 0 ? "ZERO_TOLERANCE_NITROFURAN" : "EU_RPA_NITROFURAN_EXCEEDED",
-      analyte: "Nitrofurans",
-      measured: ctx.nitroVal,
-      limit: cfg.nitroLimit,
-      citation: cfg.nitroCitation,
-      reason: `Nitrofurans ${ctx.nitroVal.toFixed(2)} µg/kg exceeds ${cfg.code} limit (${cfg.nitroLimit === 0 ? "0.00 ND" : `${cfg.nitroLimit.toFixed(2)} µg/kg`})`,
-      isZeroTol: cfg.nitroLimit === 0,
-      unit: "µg/kg",
-    });
-  }
-
-  if (ctx.mgVal > cfg.mgLimit) {
-    breaches.push({
-      rule: cfg.mgLimit === 0 ? "ZERO_TOLERANCE_MG" : "EU_RPA_MG_EXCEEDED",
-      analyte: "Malachite Green",
-      measured: ctx.mgVal,
-      limit: cfg.mgLimit,
-      citation: cfg.mgCitation,
-      reason: `Malachite Green ${ctx.mgVal.toFixed(2)} µg/kg exceeds ${cfg.code} limit (${cfg.mgLimit === 0 ? "0.00 ND" : `${cfg.mgLimit.toFixed(2)} µg/kg`})`,
-      isZeroTol: cfg.mgLimit === 0,
-      unit: "µg/kg",
-    });
-  }
+function collectResidueBreaches(cfg: MarketThresholdSpec, ctx: MarketRuleEvalInput): MarketBreachRecord[] {
+  const checks = [
+    formatZeroOrRpaBreach(ctx.capVal, cfg.capLimit, "Chloramphenicol", cfg.code, "ZERO_TOLERANCE_CAP", "EU_RPA_CAP_EXCEEDED", cfg.capCitation),
+    formatZeroOrRpaBreach(ctx.nitroVal, cfg.nitroLimit, "Nitrofurans", cfg.code, "ZERO_TOLERANCE_NITROFURAN", "EU_RPA_NITROFURAN_EXCEEDED", cfg.nitroCitation),
+    formatZeroOrRpaBreach(ctx.mgVal, cfg.mgLimit, "Malachite Green", cfg.code, "ZERO_TOLERANCE_MG", "EU_RPA_MG_EXCEEDED", cfg.mgCitation),
+  ];
+  const breaches = checks.filter((b): b is MarketBreachRecord => b !== null);
 
   if (ctx.enroVal > 0) {
     breaches.push({
@@ -207,29 +197,40 @@ export function evaluateSingleMarketRule(
       unit: "µg/kg",
     });
   }
+  return breaches;
+}
 
+function resolveEphtFailureReason(ctx: MarketRuleEvalInput): string {
+  if (!ctx.ephtIssueVerified) {
+    if (!ctx.harvestDateVerified && ctx.hasEphtIssueStr) {
+      return "Planned harvest date missing or unverified in Doc 05 — e-PHT window unverifiable";
+    }
+    return !ctx.harvestDateVerified
+      ? "Planned harvest date (Doc 05) and e-PHT issue date (Doc 04) missing or unverified"
+      : "MPEDA e-PHT issue date missing or unverified in Doc 04";
+  }
+  return ctx.ephtAgeDays < 0
+    ? `MPEDA e-PHT issue date follows planned harvest by ${Math.abs(ctx.ephtAgeDays)}d (chronology conflict)`
+    : `MPEDA e-PHT issued ${ctx.ephtAgeDays}d before harvest (exceeds ${ctx.ephtMaxDays}d cap)`;
+}
+
+function appendPolicyBreaches(
+  cfg: MarketThresholdSpec,
+  ctx: MarketRuleEvalInput,
+  breaches: MarketBreachRecord[]
+): void {
   if (cfg.requiresEpht20d && !ctx.ephtValid) {
-    const negativeAge = ctx.ephtIssueVerified && ctx.ephtAgeDays < 0;
     breaches.push({
       rule: "EPHT_EXPIRED",
       analyte: "e-PHT Validity",
       measured: ctx.ephtIssueVerified ? ctx.ephtAgeDays : 0,
       limit: ctx.ephtMaxDays,
       citation: "Commission Reg. (EU) 2023/411 & MPEDA SHAPHARI 20-Day Validity Cap",
-      reason: !ctx.ephtIssueVerified
-        ? !ctx.harvestDateVerified && ctx.hasEphtIssueStr
-          ? "Planned harvest date missing or unverified in Doc 05 — e-PHT window unverifiable"
-          : !ctx.harvestDateVerified
-            ? "Planned harvest date (Doc 05) and e-PHT issue date (Doc 04) missing or unverified"
-            : "MPEDA e-PHT issue date missing or unverified in Doc 04"
-        : negativeAge
-          ? `MPEDA e-PHT issue date follows planned harvest by ${Math.abs(ctx.ephtAgeDays)}d (chronology conflict)`
-          : `MPEDA e-PHT issued ${ctx.ephtAgeDays}d before harvest (exceeds ${ctx.ephtMaxDays}d cap)`,
+      reason: resolveEphtFailureReason(ctx),
       isZeroTol: false,
       unit: "days",
     });
   }
-
   if (!ctx.corePanelComplete) {
     breaches.push({
       rule: "INCOMPLETE_RESIDUE_PANEL",
@@ -242,100 +243,111 @@ export function evaluateSingleMarketRule(
       unit: "conflict",
     });
   }
+}
 
-  const primary = breaches[0];
-  if (primary) {
-    const measuredDisplay =
-      primary.unit === "conflict"
-        ? "Incomplete Panel"
-        : primary.unit === "days"
-          ? ctx.ephtIssueVerified
-            ? `${primary.measured}d age`
-            : "Unverified"
-          : `${primary.measured.toFixed(primary.measured >= 10 ? 1 : 2)} µg/kg`;
-    const limitDisplay =
-      primary.unit === "conflict"
-        ? "All 4 Core"
-        : primary.unit === "days"
-          ? `≤ ${primary.limit}d`
-          : primary.limit === 0
-            ? "0.00 (ND)"
-            : primary.limit < 1
-              ? `RPA ${primary.limit.toFixed(2)}`
-              : `MRL ${primary.limit.toFixed(0)}`;
-
-    const isPermittedOtcHoldOnly =
-      !ctx.caaBannedDetected && breaches.every((b) => b.rule === "MRL_OTC_EXCEEDED");
-    const uiStatus: MarketVerdictCard["status"] = isPermittedOtcHoldOnly ? "Delay" : "Fail";
-    const uiTone: MarketVerdictCard["tone"] = isPermittedOtcHoldOnly ? "ochre" : "crimson";
-    const hasIncompletePanelBreach = breaches.some((b) => b.rule === "INCOMPLETE_RESIDUE_PANEL");
-    const combinedReason =
-      primary.rule === "MRL_OTC_EXCEEDED" && hasIncompletePanelBreach
-        ? `${primary.reason}; incomplete Doc 04 panel (missing core target analytes)`
-        : primary.reason;
-    const isConflictCountCard = primary.unit === "conflict";
-
+function formatPrimaryBreachDisplays(primary: MarketBreachRecord, ephtIssueVerified: boolean) {
+  if (primary.unit === "conflict") return { measuredDisplay: "Incomplete Panel", limitDisplay: "All 4 Core" };
+  if (primary.unit === "days") {
     return {
-      code: cfg.code,
-      displayName: cfg.displayName,
-      status: "FAIL",
-      failingRule: primary.rule,
-      extractedValueUgKg: isConflictCountCard || primary.unit === "days" ? undefined : primary.measured,
-      thresholdValueUgKg: isConflictCountCard || primary.unit === "days" ? undefined : primary.limit,
-      measuredDisplay,
-      limitDisplay,
-      legalCitation: primary.citation,
-      reason: combinedReason,
-      card: {
-        name: cfg.displayName,
-        code: cfg.code,
-        status: uiStatus,
-        tone: uiTone,
-        measured: measuredDisplay,
-        limit: limitDisplay,
-        reason: combinedReason,
-        failingRule: primary.rule,
-        legalCitation: primary.citation,
-        ...(isConflictCountCard || primary.unit === "days"
-          ? {}
-          : { extractedValueUgKg: primary.measured, thresholdValueUgKg: primary.limit }),
-        thresholdBar: {
-          analyte: primary.analyte,
-          measuredValue: primary.measured,
-          limitValue: primary.limit,
-          unit: primary.unit,
-          isZeroTolerance: primary.isZeroTol,
-          unavailable:
-            primary.unit === "conflict" ||
-            (primary.unit === "days" && (!ctx.ephtIssueVerified || ctx.ephtAgeDays < 0)),
-        },
-      },
+      measuredDisplay: ephtIssueVerified ? `${primary.measured}d age` : "Unverified",
+      limitDisplay: `≤ ${primary.limit}d`,
     };
   }
+  const decimals = primary.measured >= 10 ? 1 : 2;
+  const limitDisplay =
+    primary.limit === 0 ? "0.00 (ND)" : primary.limit < 1 ? `RPA ${primary.limit.toFixed(2)}` : `MRL ${primary.limit.toFixed(0)}`;
+  return { measuredDisplay: `${primary.measured.toFixed(decimals)} µg/kg`, limitDisplay };
+}
 
-  const showOtc = ctx.otcVal > 0;
-  const measuredDisplay = showOtc ? `${ctx.otcVal.toFixed(1)} µg/kg` : "0.00 µg/kg (ND)";
-  const limitDisplay = showOtc
-    ? cfg.code === "USA"
-      ? `TTL ${cfg.otcLimit.toFixed(0)}`
-      : `MRL ${cfg.otcLimit.toFixed(0)}`
-    : cfg.capLimit === 0
-      ? "0.00 (ND)"
-      : `RPA ${cfg.capLimit.toFixed(2)}`;
-  const citation = showOtc ? cfg.otcCitation : cfg.capCitation;
-  const reason = showOtc
-    ? cfg.code === "USA"
-      ? `Oxytetracycline ${ctx.otcVal.toFixed(1)} µg/kg within FDA CP 7304.018 screening TTL (${cfg.otcLimit} µg/kg) — verify shrimp import tolerance`
-      : `Oxytetracycline ${ctx.otcVal.toFixed(1)} µg/kg within ${cfg.code} MRL (${cfg.otcLimit} µg/kg)`
-    : `Core CAA banned classes ND & ${cfg.code} limits met`;
+function buildFailedMarketDecision(
+  cfg: MarketThresholdSpec,
+  ctx: MarketRuleEvalInput,
+  breaches: MarketBreachRecord[],
+  primary: MarketBreachRecord
+): EvaluatedMarketDecision {
+  const { measuredDisplay, limitDisplay } = formatPrimaryBreachDisplays(primary, ctx.ephtIssueVerified);
+  const isPermittedOtcHoldOnly = !ctx.caaBannedDetected && breaches.every((b) => b.rule === "MRL_OTC_EXCEEDED");
+  const uiStatus: MarketVerdictCard["status"] = isPermittedOtcHoldOnly ? "Delay" : "Fail";
+  const uiTone: MarketVerdictCard["tone"] = isPermittedOtcHoldOnly ? "ochre" : "crimson";
+  const hasIncompletePanelBreach = breaches.some((b) => b.rule === "INCOMPLETE_RESIDUE_PANEL");
+  const combinedReason =
+    primary.rule === "MRL_OTC_EXCEEDED" && hasIncompletePanelBreach
+      ? `${primary.reason}; incomplete Doc 04 panel (missing core target analytes)`
+      : primary.reason;
+  const omitNumericFields = primary.unit === "conflict" || primary.unit === "days";
+
+  return {
+    code: cfg.code,
+    displayName: cfg.displayName,
+    status: "FAIL",
+    failingRule: primary.rule,
+    extractedValueUgKg: omitNumericFields ? undefined : primary.measured,
+    thresholdValueUgKg: omitNumericFields ? undefined : primary.limit,
+    measuredDisplay,
+    limitDisplay,
+    legalCitation: primary.citation,
+    reason: combinedReason,
+    card: {
+      name: cfg.displayName,
+      code: cfg.code,
+      status: uiStatus,
+      tone: uiTone,
+      measured: measuredDisplay,
+      limit: limitDisplay,
+      reason: combinedReason,
+      failingRule: primary.rule,
+      legalCitation: primary.citation,
+      ...(omitNumericFields ? {} : { extractedValueUgKg: primary.measured, thresholdValueUgKg: primary.limit }),
+      thresholdBar: {
+        analyte: primary.analyte,
+        measuredValue: primary.measured,
+        limitValue: primary.limit,
+        unit: primary.unit,
+        isZeroTolerance: primary.isZeroTol,
+        unavailable:
+          primary.unit === "conflict" ||
+          (primary.unit === "days" && (!ctx.ephtIssueVerified || ctx.ephtAgeDays < 0)),
+      },
+    },
+  };
+}
+
+function formatPassDisplayAndReason(cfg: MarketThresholdSpec, otcVal: number) {
+  if (otcVal > 0) {
+    const labelKind = cfg.code === "USA" ? "TTL" : "MRL";
+    return {
+      measuredDisplay: `${otcVal.toFixed(1)} µg/kg`,
+      limitDisplay: `${labelKind} ${cfg.otcLimit.toFixed(0)}`,
+      citation: cfg.otcCitation,
+      reason:
+        cfg.code === "USA"
+          ? `Oxytetracycline ${otcVal.toFixed(1)} µg/kg within FDA CP 7304.018 screening TTL (${cfg.otcLimit} µg/kg) — verify shrimp import tolerance`
+          : `Oxytetracycline ${otcVal.toFixed(1)} µg/kg within ${cfg.code} MRL (${cfg.otcLimit} µg/kg)`,
+    };
+  }
+  const capZero = cfg.capLimit === 0;
+  return {
+    measuredDisplay: "0.00 µg/kg (ND)",
+    limitDisplay: capZero ? "0.00 (ND)" : `RPA ${cfg.capLimit.toFixed(2)}`,
+    citation: cfg.capCitation,
+    reason: `Core CAA banned classes ND & ${cfg.code} limits met`,
+  };
+}
+
+function buildPassedMarketDecision(cfg: MarketThresholdSpec, otcVal: number): EvaluatedMarketDecision {
+  const showOtc = otcVal > 0;
+  const { measuredDisplay, limitDisplay, citation, reason } = formatPassDisplayAndReason(cfg, otcVal);
+  const capZero = cfg.capLimit === 0;
+  const measuredVal = showOtc ? otcVal : 0;
+  const thresholdVal = showOtc ? cfg.otcLimit : cfg.capLimit;
 
   return {
     code: cfg.code,
     displayName: cfg.displayName,
     status: "PASS",
     failingRule: null,
-    extractedValueUgKg: showOtc ? ctx.otcVal : 0,
-    thresholdValueUgKg: showOtc ? cfg.otcLimit : cfg.capLimit,
+    extractedValueUgKg: measuredVal,
+    thresholdValueUgKg: thresholdVal,
     measuredDisplay,
     limitDisplay,
     legalCitation: citation,
@@ -349,15 +361,27 @@ export function evaluateSingleMarketRule(
       limit: limitDisplay,
       reason,
       legalCitation: citation,
-      extractedValueUgKg: showOtc ? ctx.otcVal : 0,
-      thresholdValueUgKg: showOtc ? cfg.otcLimit : cfg.capLimit,
+      extractedValueUgKg: measuredVal,
+      thresholdValueUgKg: thresholdVal,
       thresholdBar: {
         analyte: showOtc ? "Oxytetracycline" : "CAP Screen",
-        measuredValue: showOtc ? ctx.otcVal : 0,
-        limitValue: showOtc ? cfg.otcLimit : cfg.capLimit === 0 ? 0.3 : cfg.capLimit,
+        measuredValue: measuredVal,
+        limitValue: showOtc ? cfg.otcLimit : capZero ? 0.3 : cfg.capLimit,
         unit: "µg/kg",
-        isZeroTolerance: !showOtc && cfg.capLimit === 0,
+        isZeroTolerance: !showOtc && capZero,
       },
     },
   };
+}
+
+/** Evaluates a single market configuration deterministically against lab readings & dossier checks. */
+export function evaluateSingleMarketRule(
+  cfg: MarketThresholdSpec,
+  ctx: MarketRuleEvalInput
+): EvaluatedMarketDecision {
+  const breaches = collectResidueBreaches(cfg, ctx);
+  appendPolicyBreaches(cfg, ctx, breaches);
+  const primary = breaches[0];
+  if (primary) return buildFailedMarketDecision(cfg, ctx, breaches, primary);
+  return buildPassedMarketDecision(cfg, ctx.otcVal);
 }
