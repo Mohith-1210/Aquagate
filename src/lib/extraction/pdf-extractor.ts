@@ -26,13 +26,18 @@ import {
   reconcileLabAnalytesFromGemini,
 } from "@/lib/extraction/pdf-dossier-reconciler";
 import {
+  buildDossierCacheKey,
+  getCachedExtractionOutcome,
+  setCachedExtractionOutcome,
+} from "@/lib/extraction/extraction-cache";
+import {
+  extractAllDocsTier1Concurrent,
   extractDocumentTextTier1,
   type ExtractedDocBufferEntry,
   type ThreeTierExtractionFailure,
   type ThreeTierExtractionOutcome,
   type Tier1ExtractedDoc,
 } from "@/lib/extraction/pdf-text-tier1";
-import { sanitizePreservingLines } from "@/lib/security/security";
 import type { ExtractedLotData } from "@/types/audit";
 
 export { extractDocumentTextTier1, type ExtractedDocBufferEntry };
@@ -307,6 +312,30 @@ async function runGeminiOcrTier(
   return [gemini, geminiDoc04Isolated];
 }
 
+function validateSingleEphtEntry(entries: ExtractedDocBufferEntry[]): ThreeTierExtractionFailure | null {
+  const ephtEntries = entries.filter((d) => d.docType === "mpeda_epht");
+  if (ephtEntries.length <= 1) return null;
+  return {
+    ok: false,
+    status: 422,
+    error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${ephtEntries.map((d) => d.file.name).join(" and ")}). Upload a single authoritative e-PHT report per lot.`,
+  };
+}
+
+function buildDoc04VerificationMeta(tier1Docs: Tier1ExtractedDoc[], doc04: Tier1ExtractedDoc | undefined) {
+  const doc04Idx = tier1Docs.findIndex((d) => d.docType === "mpeda_epht");
+  const doc04Id = doc04Idx >= 0 ? `doc-${doc04Idx + 1}` : "doc-4";
+  const nonDoc04Names = new Set(
+    tier1Docs.filter((d) => d.docType !== "mpeda_epht").map((d) => d.file.name.trim().toLowerCase())
+  );
+  const doc04Flat = doc04 ? normalizeExtractedText(doc04.extractedText).flatText : "";
+  const detGlobalNdSummary =
+    /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(
+      doc04Flat
+    );
+  return { doc04Id, nonDoc04Names, doc04Flat, detGlobalNdSummary };
+}
+
 /**
  * Runs the 3-tier extraction pipeline (`unpdf` -> Gemini 2.5 Flash + deterministic cross-verification -> isolated OCR),
  * enforcing Zero-Fabrication on Document 04 (returns HTTP 422 if no lab residue values can be verified).
@@ -315,25 +344,14 @@ export async function extractStructuredDossier3Tier(
   entries: ExtractedDocBufferEntry[],
   apiKey: string
 ): Promise<ThreeTierExtractionOutcome | ThreeTierExtractionFailure> {
-  const ephtEntries = entries.filter((d) => d.docType === "mpeda_epht");
-  if (ephtEntries.length > 1) {
-    return {
-      ok: false,
-      status: 422,
-      error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${ephtEntries.map((d) => d.file.name).join(" and ")}). Upload a single authoritative e-PHT report per lot.`,
-    };
-  }
+  const ephtError = validateSingleEphtEntry(entries);
+  if (ephtError) return ephtError;
 
-  const tier1Docs: Tier1ExtractedDoc[] = await Promise.all(
-    entries.map(async (entry) => {
-      const { text, totalPages, isDigitalText } = await extractDocumentTextTier1(
-        entry.buffer,
-        entry.mimeType
-      );
-      return { ...entry, extractedText: sanitizePreservingLines(text, 16000), totalPages, isDigitalText };
-    })
-  );
+  const cacheKey = buildDossierCacheKey(entries, Boolean(apiKey));
+  const cachedOutcome = getCachedExtractionOutcome(cacheKey, entries);
+  if (cachedOutcome) return cachedOutcome;
 
+  const tier1Docs = await extractAllDocsTier1Concurrent(entries);
   const doc04 = tier1Docs.find((d) => d.docType === "mpeda_epht");
   const doc04Name = doc04?.file.name ?? "04_MPEDA_ePHT_Lab_Report.pdf";
   const det = parseLotDossierDeterministic(
@@ -350,16 +368,10 @@ export async function extractStructuredDossier3Tier(
   }
 
   const [gemini, geminiDoc04Isolated] = await runGeminiOcrTier(tier1Docs, doc04, doc04IsScanned, apiKey);
-  const doc04Idx = tier1Docs.findIndex((d) => d.docType === "mpeda_epht");
-  const doc04Id = doc04Idx >= 0 ? `doc-${doc04Idx + 1}` : "doc-4";
-  const nonDoc04Names = new Set(
-    tier1Docs.filter((d) => d.docType !== "mpeda_epht").map((d) => d.file.name.trim().toLowerCase())
+  const { doc04Id, nonDoc04Names, doc04Flat, detGlobalNdSummary } = buildDoc04VerificationMeta(
+    tier1Docs,
+    doc04
   );
-  const doc04Flat = doc04 ? normalizeExtractedText(doc04.extractedText).flatText : "";
-  const detGlobalNdSummary =
-    /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(
-      doc04Flat
-    );
 
   const { mergedAnalytesMap, geminiExplicitKeys, geminiFoundLabEvidence, disagreements } =
     reconcileLabAnalytesFromGemini({
@@ -393,5 +405,14 @@ export async function extractStructuredDossier3Tier(
     disagreements,
     fallbackNote: buildFallbackNote(apiKey, gemini, geminiDoc04Isolated),
   });
-  return { ok: true, extracted, tier1Docs, analytesMap: mergedAnalytesMap };
+  const outcome: ThreeTierExtractionOutcome = {
+    ok: true,
+    extracted,
+    tier1Docs,
+    analytesMap: mergedAnalytesMap,
+  };
+  if (!apiKey || Boolean(gemini || geminiDoc04Isolated)) {
+    setCachedExtractionOutcome(cacheKey, outcome);
+  }
+  return outcome;
 }

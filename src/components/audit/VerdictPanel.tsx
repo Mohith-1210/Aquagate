@@ -6,7 +6,6 @@ import { AppIcon } from "@/components/AppIcon";
 import { SafeHarvestTimelineCard } from "@/components/audit/SafeHarvestTimelineCard";
 import { VerdictMarketCards } from "@/components/audit/VerdictMarketCards";
 import { buildQualityManagerBrief, formatTonnageMt } from "@/lib/guidance/qm-guidance";
-import { downloadAuditPdfReport } from "@/lib/report/report-pdf";
 import type { AuditRunResult, FdaRefusalsContext } from "@/types/audit";
 
 const HEADER_TONE = {
@@ -342,11 +341,13 @@ export function VerdictPanel({
         <button
           type="button"
           onClick={() => {
-            void downloadAuditPdfReport(activeAudit, {
-              reviewerName: qaReviewerName.trim() || undefined,
-              attested: qaAttested,
-              attestedAt: qaAttestedAt,
-            });
+            void import("@/lib/report/report-pdf").then(({ downloadAuditPdfReport }) =>
+              downloadAuditPdfReport(activeAudit, {
+                reviewerName: qaReviewerName.trim() || undefined,
+                attested: qaAttested,
+                attestedAt: qaAttestedAt,
+              })
+            );
           }}
           className="inline-flex items-center justify-center gap-gutter-sm px-6 py-2.5 rounded-full bg-espresso text-on-espresso hover:bg-espresso-hover transition-colors duration-state-change ease-out cursor-pointer"
         >

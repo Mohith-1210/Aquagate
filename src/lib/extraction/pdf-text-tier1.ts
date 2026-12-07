@@ -1,5 +1,6 @@
 import { extractText } from "unpdf";
 import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
+import { sanitizePreservingLines } from "@/lib/security/security";
 import type { ExtractedLotData, MandatoryDocKey } from "@/types/audit";
 
 export interface ExtractedDocBufferEntry {
@@ -89,4 +90,33 @@ export async function extractDocumentTextTier1(
 
   // Image files (PNG/JPEG) always route through Tier 3 multimodal OCR
   return { text: "", totalPages: 1, isDigitalText: false };
+}
+
+/**
+ * Concurrently executes Tier-1 extraction across all uploaded dossier entries via `Promise.allSettled`
+ * so an unexpected failure on one document degrades cleanly rather than aborting sibling documents.
+ */
+export async function extractAllDocsTier1Concurrent(
+  entries: ExtractedDocBufferEntry[]
+): Promise<Tier1ExtractedDoc[]> {
+  const settled = await Promise.allSettled(
+    entries.map((entry) => extractDocumentTextTier1(entry.buffer, entry.mimeType))
+  );
+  return entries.map((entry, idx) => {
+    const item = settled.at(idx);
+    if (item?.status === "fulfilled") {
+      return {
+        ...entry,
+        extractedText: sanitizePreservingLines(item.value.text, 16000),
+        totalPages: item.value.totalPages,
+        isDigitalText: item.value.isDigitalText,
+      };
+    }
+    return {
+      ...entry,
+      extractedText: "",
+      totalPages: 0,
+      isDigitalText: false,
+    };
+  });
 }

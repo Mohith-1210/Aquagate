@@ -263,12 +263,14 @@ export function safeErrorResponse(
 }
 
 /**
- * Executes an async operation with a hard AbortSignal timeout and at most 1 retry (never unbounded).
+ * Executes an async operation with a hard AbortSignal timeout, bounded retry budget,
+ * and jittered exponential backoff before retrying transient failures.
  */
 export async function withTimeoutAndSingleRetry<T>(
   operation: (signal: AbortSignal) => Promise<T>,
   timeoutMs = 25000,
-  maxRetries = 1
+  maxRetries = 1,
+  baseBackoffMs = 200
 ): Promise<T> {
   let attempt = 0;
   let lastErr: unknown;
@@ -285,6 +287,10 @@ export async function withTimeoutAndSingleRetry<T>(
       lastErr = err;
       attempt += 1;
       if (attempt > maxRetries) break;
+      if (baseBackoffMs > 0) {
+        const delayMs = baseBackoffMs * 2 ** (attempt - 1) + Math.floor(Math.random() * 40);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
     }
   }
 
