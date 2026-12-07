@@ -1,12 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/verify-audit.ts"],
-  "project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts"],
   "ignoreDependencies": [
-    "@tailwindcss/turbopack",
     "@axe-core/cli",
-    "eslint-config-next",
-    "eslint-plugin-security",
     "tailwindcss"
   ]
 }

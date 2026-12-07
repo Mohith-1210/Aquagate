@@ -19,7 +19,7 @@ export type CanonicalAnalyteKey =
   | "ciprofloxacin"
   | "sulfonamides";
 
-export interface AnalyteParseDetail {
+interface AnalyteParseDetail {
   value: number;
   detected: boolean;
   raw: string;
@@ -530,7 +530,7 @@ export function canonicalizeInputSubstanceName(raw: string): string {
 }
 
 /** Extracts medication/chemical logs (supporting wrapped table dates & product aliases) from Doc 03. */
-export function parseInputLogEntries(
+function parseInputLogEntries(
   rawText: string,
   sourceFile: string,
   harvestDateIso?: string,
@@ -693,7 +693,7 @@ export function parseInputLogEntries(
 }
 
 /** Extracts farm, pond, lot, species, and date metadata from a single document cleanly across table wraps. */
-export function parseSingleDocumentMetadata(
+function parseSingleDocumentMetadata(
   rawText: string,
   docType: MandatoryDocKey,
   fileName: string

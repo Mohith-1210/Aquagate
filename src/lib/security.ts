@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/logger";
 
-export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_FILES_PER_REQUEST = 5;
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -77,7 +77,7 @@ export function sanitizeFilename(name: string): string {
   return (cleaned || "document").slice(0, 140);
 }
 
-export type ValidatedMime = "application/pdf" | "image/png" | "image/jpeg";
+type ValidatedMime = "application/pdf" | "image/png" | "image/jpeg";
 
 export interface FileValidationOutcome {
   ok: boolean;
@@ -189,7 +189,7 @@ export function validateUploadedFile(file: File, buffer: Buffer): FileValidation
 /**
  * Strict CORS origin check using ALLOWED_ORIGIN env var (never "*").
  */
-export function getAllowedOrigins(request: Request): string[] {
+function getAllowedOrigins(request: Request): string[] {
   const allowed = new Set<string>();
 
   const configured = (process.env.ALLOWED_ORIGIN ?? "")

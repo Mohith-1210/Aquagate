@@ -7,7 +7,7 @@ import { SeamlessPondBackdrop } from "@/components/SeamlessPondBackdrop";
 import { SidebarShrimpMark } from "@/components/SidebarShrimpMark";
 
 /** Primary application navigation routes highlighted in {@link AppShell}. */
-export type NavSection = "audit" | "guidelines" | "history";
+type NavSection = "audit" | "guidelines" | "history";
 
 interface AppShellProps {
   activeNav: NavSection;

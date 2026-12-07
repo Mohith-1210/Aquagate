@@ -48,7 +48,7 @@ export const MANDATORY_DOCS: MandatoryDocSpec[] = [
 
 export const MANDATORY_DOC_KEYS: MandatoryDocKey[] = MANDATORY_DOCS.map((d) => d.key);
 
-export const DOC_KEY_LABELS: Record<MandatoryDocKey, string> = {
+const DOC_KEY_LABELS: Record<MandatoryDocKey, string> = {
   caa_farm_id: "CAA Farm ID Certificate",
   hatchery_cert: "Hatchery Seed Certificate",
   input_log: "Farm Input & Medicine Log",

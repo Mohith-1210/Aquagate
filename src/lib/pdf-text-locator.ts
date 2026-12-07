@@ -1,5 +1,5 @@
 /** Positioned text token box computed in PDF canvas CSS pixels. */
-export interface PdfWordBox {
+interface PdfWordBox {
   str: string;
   left: number;
   top: number;

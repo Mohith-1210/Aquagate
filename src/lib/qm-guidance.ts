@@ -2,13 +2,13 @@ import { isCoreResiduePanelComplete } from "@/lib/compliance-engine";
 import { addDaysIso, diffCalendarDays } from "@/lib/deterministic-parser";
 import type { AuditRunResult } from "@/types/audit";
 
-export interface QmFindingItem {
+interface QmFindingItem {
   title: string;
   detail: string;
   severity: "critical" | "warning" | "ok";
 }
 
-export interface QmDestinationGuidance {
+interface QmDestinationGuidance {
   caseType: "cleared_all" | "partial_split" | "hold_recertify" | "blocked_permanent";
   headline: string;
   eligibleMarketsLabel: string;

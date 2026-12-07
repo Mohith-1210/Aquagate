@@ -3,9 +3,9 @@ import type { CanonicalAnalyteKey } from "@/lib/deterministic-parser";
 import type { ExtractedLotData, MarketVerdictCard } from "@/types/audit";
 
 export type MarketCode = "USA" | "EU" | "Japan" | "China";
-export type BinaryMarketStatus = "PASS" | "FAIL";
+type BinaryMarketStatus = "PASS" | "FAIL";
 
-export interface EvaluatedMarketDecision {
+interface EvaluatedMarketDecision {
   code: MarketCode;
   displayName: string;
   status: BinaryMarketStatus;
@@ -19,7 +19,7 @@ export interface EvaluatedMarketDecision {
   card: MarketVerdictCard;
 }
 
-export interface BannedFindingRecord {
+interface BannedFindingRecord {
   key: string;
   name: string;
   measuredUgKg: number;

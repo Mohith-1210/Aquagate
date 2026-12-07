@@ -1,14 +1,11 @@
 import { extractDocumentTextTier1 } from "@/lib/pdf-extractor";
 import {
-  MANDATORY_DOCS,
   MANDATORY_DOC_KEYS,
   assignOptimalOneToOneSlots,
-  type MandatoryDocSpec,
 } from "@/lib/doc_taxonomy";
 import type { ClassifiedDocType, ClassifyFileResult, MandatoryDocKey } from "@/types/audit";
 
-export { MANDATORY_DOCS, MANDATORY_DOC_KEYS, assignOptimalOneToOneSlots };
-export type { MandatoryDocSpec };
+export { MANDATORY_DOC_KEYS, assignOptimalOneToOneSlots };
 
 /**
  * Extracts real Unicode readable text from uploaded PDFs via unpdf (or UTF-8 for plain text).
@@ -118,7 +115,7 @@ const WEIGHTED_CLASSIFICATION_RULES: Array<{
   },
 ];
 
-export interface DocumentScoreEvaluation {
+interface DocumentScoreEvaluation {
   scores: Record<MandatoryDocKey, number>;
   matchedTags: Record<MandatoryDocKey, string[]>;
   topKey: MandatoryDocKey;
@@ -129,7 +126,7 @@ export interface DocumentScoreEvaluation {
  * Evaluates a file across all 5 mandatory categories giving 3x weight to the
  * filename and first 600 characters (document header/title) vs 1x for body text.
  */
-export function scoreDocumentAcrossCategories(
+function scoreDocumentAcrossCategories(
   fileName: string,
   textContent: string
 ): DocumentScoreEvaluation {

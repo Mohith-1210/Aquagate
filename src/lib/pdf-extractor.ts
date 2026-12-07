@@ -30,7 +30,7 @@ export interface ExtractedDocBufferEntry {
   docType: MandatoryDocKey;
 }
 
-export interface Tier1ExtractedDoc extends ExtractedDocBufferEntry {
+interface Tier1ExtractedDoc extends ExtractedDocBufferEntry {
   extractedText: string;
   totalPages: number;
   isDigitalText: boolean;

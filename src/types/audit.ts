@@ -6,9 +6,6 @@ export type MandatoryDocKey =
   | "mpeda_epht"
   | "harvest_slip";
 
-/** Canonical semantic alias for {@link MandatoryDocKey}. */
-export type DocumentSlot = MandatoryDocKey;
-
 /** Possible slot assignment outcomes including unrecognized uploads. */
 export type ClassifiedDocType = MandatoryDocKey | "unrecognized";
 
@@ -50,9 +47,6 @@ export interface ExtractedAnalyte {
   sourceFile?: string;
   pageCitation: string;
 }
-
-/** Semantic alias for {@link ExtractedAnalyte}. */
-export type ResidueFinding = ExtractedAnalyte;
 
 export interface DocumentClaimRecord {
   docType: MandatoryDocKey;
@@ -100,9 +94,6 @@ export interface ExtractedLotData {
     | "gemini-2.5-flash-ocr"
     | "deterministic-parser";
 }
-
-/** Semantic alias for {@link ExtractedLotData}. */
-export type ExtractedDossier = ExtractedLotData;
 
 export interface IntegrityConflict {
   field: string;
@@ -167,9 +158,6 @@ export interface MarketVerdictCard {
   thresholdBar?: MarketThresholdBarData;
 }
 
-/** Semantic alias for {@link MarketVerdictCard}. */
-export type MarketDecision = MarketVerdictCard;
-
 export interface FdaRefusalEntry {
   importAlert: string;
   product: string;
@@ -186,9 +174,6 @@ export interface FdaRefusalsContext {
   activeAlerts: string[];
   recentRefusals: FdaRefusalEntry[];
 }
-
-/** Semantic alias for {@link AuditVerdictStatus}. */
-export type ComplianceVerdict = AuditVerdictStatus;
 
 /** Full persisted pre-harvest audit verdict payload including 4-agent traces and market routing. */
 export interface AuditRunResult {
@@ -217,9 +202,6 @@ export interface AuditRunResult {
   sha256Seal?: string;
   fdaContext?: FdaRefusalsContext;
 }
-
-/** Semantic alias for {@link AuditRunResult}. */
-export type AuditResult = AuditRunResult;
 
 export interface IncompleteDossierResponse {
   incompleteDossier: true;

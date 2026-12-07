@@ -1,5 +1,5 @@
 /** Supported severity levels for AquaGate structured operational JSON logs. */
-export type LogLevel = "info" | "warn" | "error";
+type LogLevel = "info" | "warn" | "error";
 
 const SENSITIVE_KEY_RX =
   /^(api[_-]?key|gemini[_-]?api[_-]?key|authorization|token|bearer|secret|password|aadhaar|phone|mobile|email|farmer[_-]?name|owner[_-]?name|proprietor[_-]?name|gps|gps[_-]?coordinates|latitude|longitude)$/i;
@@ -57,7 +57,7 @@ export function redactSensitiveData(value: unknown, depth = 0): unknown {
 }
 
 /** Writes a single-line JSON structured log entry after PII redaction. */
-export function writeStructuredLog(
+function writeStructuredLog(
   level: LogLevel,
   params: {
     route: string;
