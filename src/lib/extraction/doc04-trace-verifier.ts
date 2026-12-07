@@ -110,6 +110,103 @@ function isLimitOrNdMatch(rowText: string, idx: number, matchLen: number): boole
   return false;
 }
 
+const ND_TOKEN_RX =
+  /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|below\s+loq|nd|absent|nil|negative|bql|blq)\b|<\s*(?:\d+\.\d+|\d+)|(?<![.\d])(?:0\.0+|0)\s*(?:µg|ug|mg|ppb|ppm)?\s*\/\s*kg\b/i;
+const MEASURED_CONC_RX =
+  /(?<![<=\d.])(?:[1-9]\d*\.\d+|[1-9]\d*|0\.[1-9]\d*)\s*(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b/gi;
+const MEASURED_UNIT_RX =
+  /(?<![<≤.\d])(\d+\.\d+|\d+)\s*(?:(µg|ug|mcg)\s*\/\s*kg\b|(ppb)\b|(mg)\s*\/\s*kg\b|(ppm)\b)/gi;
+const ROW_BOUNDARY_RX = /(?:[;|)\r\n]|\b(?:non-compliant|compliant|pass|fail)\b)/gi;
+
+function findNextOtherIndex(slice: string, otherAnalyteSpecs: DigitalAnalyteSpec[]): number {
+  let earliest = -1;
+  for (const other of otherAnalyteSpecs) {
+    const hit = other.testRx.exec(slice);
+    if (hit && hit.index > 3 && (earliest < 0 || hit.index < earliest)) {
+      earliest = hit.index;
+    }
+  }
+  return earliest;
+}
+
+function hasNdEvidenceNearMatch(
+  doc04Flat: string,
+  match: RegExpMatchArray,
+  canon: CanonicalAnalyteKey,
+  otherAnalyteSpecs: DigitalAnalyteSpec[]
+): boolean {
+  const start = match.index ?? 0;
+  let after = doc04Flat.slice(start + match[0].length, start + match[0].length + 75);
+  const nextOtherIdx = findNextOtherIndex(after, otherAnalyteSpecs);
+  if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
+
+  const ndAfter = after.match(ND_TOKEN_RX);
+  if (ndAfter && typeof ndAfter.index === "number") {
+    const beforeNd = after.slice(0, ndAfter.index);
+    const hasPriorConc = Array.from(beforeNd.matchAll(MEASURED_CONC_RX)).some((cm) => {
+      const cIdx = cm.index ?? 0;
+      const lead = beforeNd.slice(Math.max(0, cIdx - 18), cIdx);
+      return !/\b(?:mrl|rpa|limit|max|std|standard|threshold|lod|loq)\s*[:(]?\s*$/i.test(lead);
+    });
+    if (!hasPriorConc && !/\/\s*$/i.test(beforeNd.trimEnd())) return true;
+  }
+
+  const beforeRaw = doc04Flat.slice(Math.max(0, start - 36), start);
+  const boundMatches = Array.from(
+    beforeRaw.matchAll(/(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi)
+  );
+  const lastBound = boundMatches.at(-1);
+  const sameRowBefore =
+    lastBound && typeof lastBound.index === "number"
+      ? beforeRaw.slice(lastBound.index + lastBound[0].length)
+      : beforeRaw;
+  const ndBeforeToken = sameRowBefore.match(/\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i);
+  if (!ndBeforeToken || typeof ndBeforeToken.index !== "number") return false;
+
+  const prefixBeforeNd = sameRowBefore.slice(0, ndBeforeToken.index);
+  const betweenNdAndAnalyte = sameRowBefore.slice(ndBeforeToken.index + ndBeforeToken[0].length);
+  const strippedNitro = isNitroKey(canon)
+    ? betweenNdAndAnalyte.replace(/\b(?:nitrofurans?|aoz|amoz|ahd|sem)\b/gi, "")
+    : betweenNdAndAnalyte;
+  return /^[:\s(\/,&-]*$/.test(strippedNitro) && !DIGITAL_DOC04_ANALYTE_SPECS.some((s) => s.testRx.test(prefixBeforeNd));
+}
+
+function hasNumericEvidenceNearMatch(
+  doc04Flat: string,
+  match: RegExpMatchArray,
+  val: number,
+  tolerance: number,
+  otherAnalyteSpecs: DigitalAnalyteSpec[]
+): boolean {
+  const start = match.index ?? 0;
+  const winStart = Math.max(0, start - 20);
+  let after = doc04Flat.slice(start + match[0].length, start + match[0].length + 75);
+  const nextOtherIdx = findNextOtherIndex(after, otherAnalyteSpecs);
+  if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
+  const before = doc04Flat.slice(winStart, start);
+  const localRow = `${before} ${after}`;
+
+  for (const hit of localRow.matchAll(MEASURED_UNIT_RX)) {
+    const hitIdx = hit.index ?? 0;
+    if (isLimitOrNdMatch(localRow, hitIdx, hit[0].length)) continue;
+    if (hitIdx < before.length) {
+      const absHitStart = winStart + hitIdx;
+      const precedeCtx = doc04Flat.slice(Math.max(0, absHitStart - 60), absHitStart);
+      const lastBound = Array.from(precedeCtx.matchAll(ROW_BOUNDARY_RX)).at(-1);
+      const afterBound =
+        lastBound && typeof lastBound.index === "number"
+          ? precedeCtx.slice(lastBound.index + lastBound[0].length)
+          : precedeCtx;
+      if (otherAnalyteSpecs.some((s) => s.testRx.test(afterBound))) continue;
+    }
+    const numVal = Number(hit[1]);
+    if (!Number.isFinite(numVal)) continue;
+    const normalizedUgKg = hit[4] || hit[5] ? numVal * 1000 : numVal;
+    if (Math.abs(normalizedUgKg - val) <= tolerance) return true;
+  }
+  return false;
+}
+
 /** Verifies that a model-reported reading on a digital Doc 04 genuinely traces to Doc 04's own extracted text. */
 export function hasDoc04DigitalContentTrace(
   doc04Flat: string,
@@ -128,102 +225,20 @@ export function hasDoc04DigitalContentTrace(
   const otherAnalyteSpecs = DIGITAL_DOC04_ANALYTE_SPECS.filter(
     (s) => s.key !== canon && !(isNitroKey(canon) && s.isNitro)
   );
-  const findNextOtherIndex = (slice: string): number => {
-    let earliest = -1;
-    for (const other of otherAnalyteSpecs) {
-      const hit = other.testRx.exec(slice);
-      if (hit && typeof hit.index === "number" && hit.index > 3) {
-        if (earliest < 0 || hit.index < earliest) earliest = hit.index;
-      }
-    }
-    return earliest;
-  };
   const analyteMatches = Array.from(doc04Flat.matchAll(spec.globalRx));
 
   if (status === "nd" || (val === 0 && status !== "numeric")) {
     if (readAnalyteRecord(detAnalytesMap, canon) > 0) return false;
     if (!hasAnalyteMention) return detGlobalNdOk;
-    const ndTokenRx =
-      /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|below\s+loq|nd|absent|nil|negative|bql|blq)\b|<\s*(?:\d+\.\d+|\d+)|(?<![.\d])(?:0\.0+|0)\s*(?:µg|ug|mg|ppb|ppm)?\s*\/\s*kg\b/i;
-    const measuredConcRx =
-      /(?<![<=\d.])(?:[1-9]\d*\.\d+|[1-9]\d*|0\.[1-9]\d*)\s*(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b/gi;
-    for (const m of analyteMatches) {
-      const start = m.index ?? 0;
-      let after = doc04Flat.slice(start + m[0].length, start + m[0].length + 75);
-      const nextOtherIdx = findNextOtherIndex(after);
-      if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
-      const ndAfter = after.match(ndTokenRx);
-      if (ndAfter && typeof ndAfter.index === "number") {
-        const beforeNd = after.slice(0, ndAfter.index);
-        const hasPriorMeasuredConc = Array.from(beforeNd.matchAll(measuredConcRx)).some((cm) => {
-          const cIdx = cm.index ?? 0;
-          const lead = beforeNd.slice(Math.max(0, cIdx - 18), cIdx);
-          return !/\b(?:mrl|rpa|limit|max|std|standard|threshold|lod|loq)\s*[:(]?\s*$/i.test(lead);
-        });
-        if (!hasPriorMeasuredConc && !/\/\s*$/i.test(beforeNd.trimEnd())) return true;
-      }
-      const beforeRaw = doc04Flat.slice(Math.max(0, start - 36), start);
-      const boundMatches = Array.from(
-        beforeRaw.matchAll(
-          /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
-        )
-      );
-      const lastBound = boundMatches.at(-1);
-      const sameRowBefore =
-        lastBound && typeof lastBound.index === "number"
-          ? beforeRaw.slice(lastBound.index + lastBound[0].length)
-          : beforeRaw;
-      const ndBeforeToken = sameRowBefore.match(
-        /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i
-      );
-      if (ndBeforeToken && typeof ndBeforeToken.index === "number") {
-        const prefixBeforeNd = sameRowBefore.slice(0, ndBeforeToken.index);
-        const betweenNdAndAnalyte = sameRowBefore.slice(ndBeforeToken.index + ndBeforeToken[0].length);
-        const strippedNitro = isNitroKey(canon)
-          ? betweenNdAndAnalyte.replace(/\b(?:nitrofurans?|aoz|amoz|ahd|sem)\b/gi, "")
-          : betweenNdAndAnalyte;
-        const validConnector = /^[:\s(\/,&-]*$/.test(strippedNitro);
-        const anyAnalyteBefore = DIGITAL_DOC04_ANALYTE_SPECS.some((s) => s.testRx.test(prefixBeforeNd));
-        if (!anyAnalyteBefore && validConnector) return true;
-      }
-    }
-    return detGlobalNdOk;
+    const foundNd = analyteMatches.some((m) => hasNdEvidenceNearMatch(doc04Flat, m, canon, otherAnalyteSpecs));
+    return foundNd || detGlobalNdOk;
   }
 
   if (!hasAnalyteMention) return false;
-  const measuredUnitRx =
-    /(?<![<≤.\d])(\d+\.\d+|\d+)\s*(?:(µg|ug|mcg)\s*\/\s*kg\b|(ppb)\b|(mg)\s*\/\s*kg\b|(ppm)\b)/gi;
   const tolerance = Math.max(1e-6, val * 1e-4);
-  const rowBoundaryRx = /(?:[;|)\r\n]|\b(?:non-compliant|compliant|pass|fail)\b)/gi;
-
-  for (const m of analyteMatches) {
-    const start = m.index ?? 0;
-    const winStart = Math.max(0, start - 20);
-    let after = doc04Flat.slice(start + m[0].length, start + m[0].length + 75);
-    const nextOtherIdx = findNextOtherIndex(after);
-    if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
-    const before = doc04Flat.slice(winStart, start);
-    const localRow = `${before} ${after}`;
-    for (const hit of localRow.matchAll(measuredUnitRx)) {
-      const hitIdx = hit.index ?? 0;
-      if (isLimitOrNdMatch(localRow, hitIdx, hit[0].length)) continue;
-      if (hitIdx < before.length) {
-        const absHitStart = winStart + hitIdx;
-        const precedeCtx = doc04Flat.slice(Math.max(0, absHitStart - 60), absHitStart);
-        const lastBound = Array.from(precedeCtx.matchAll(rowBoundaryRx)).at(-1);
-        const afterBound =
-          lastBound && typeof lastBound.index === "number"
-            ? precedeCtx.slice(lastBound.index + lastBound[0].length)
-            : precedeCtx;
-        if (otherAnalyteSpecs.some((s) => s.testRx.test(afterBound))) continue;
-      }
-      const numVal = Number(hit[1]);
-      if (!Number.isFinite(numVal)) continue;
-      const normalizedUgKg = hit[4] || hit[5] ? numVal * 1000 : numVal;
-      if (Math.abs(normalizedUgKg - val) <= tolerance) return true;
-    }
-  }
-  return false;
+  return analyteMatches.some((m) =>
+    hasNumericEvidenceNearMatch(doc04Flat, m, val, tolerance, otherAnalyteSpecs)
+  );
 }
 
 function parseFieldSingleDateIso(rawSegment: string): string | undefined {

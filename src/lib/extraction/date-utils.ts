@@ -42,44 +42,31 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
   return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
 }
 
+function formatValidatedIso(yStr: string, mStr: string, dStr: string): string | undefined {
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  return isValidCalendarDate(y, m, d)
+    ? `${yStr}-${mStr.padStart(2, "0")}-${dStr.padStart(2, "0")}`
+    : undefined;
+}
+
 /** Safe ISO date normalizer returning `YYYY-MM-DD` only for valid calendar dates. */
 export function normalizeDateToIso(raw: string | undefined | null): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
 
   const iso = trimmed.match(/(?<!\d)(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/);
-  if (iso && iso[1] && iso[2] && iso[3]) {
-    const y = Number(iso[1]);
-    const m = Number(iso[2]);
-    const d = Number(iso[3]);
-    return isValidCalendarDate(y, m, d)
-      ? `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`
-      : undefined;
-  }
+  if (iso?.[1] && iso[2] && iso[3]) return formatValidatedIso(iso[1], iso[2], iso[3]);
 
   const dmy = trimmed.match(/(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](20\d{2})(?!\d)/);
-  if (dmy && dmy[1] && dmy[2] && dmy[3]) {
-    const d = Number(dmy[1]);
-    const m = Number(dmy[2]);
-    const y = Number(dmy[3]);
-    return isValidCalendarDate(y, m, d)
-      ? `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`
-      : undefined;
-  }
+  if (dmy?.[1] && dmy[2] && dmy[3]) return formatValidatedIso(dmy[3], dmy[2], dmy[1]);
 
   const textMonth = trimmed.match(/(?<!\d)(\d{1,2})[\s,-]+([A-Za-z]{3,9})[\s,-]+(20\d{2})(?!\d)/);
-  if (textMonth && textMonth[1] && textMonth[2] && textMonth[3]) {
+  if (textMonth?.[1] && textMonth[2] && textMonth[3]) {
     const mon = MONTH_MAP.get(textMonth[2].slice(0, 3).toLowerCase());
-    if (mon) {
-      const d = Number(textMonth[1]);
-      const m = Number(mon);
-      const y = Number(textMonth[3]);
-      return isValidCalendarDate(y, m, d)
-        ? `${textMonth[3]}-${mon}-${textMonth[1].padStart(2, "0")}`
-        : undefined;
-    }
+    if (mon) return formatValidatedIso(textMonth[3], mon, textMonth[1]);
   }
-
   return undefined;
 }
 

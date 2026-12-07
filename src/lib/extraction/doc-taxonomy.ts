@@ -77,6 +77,125 @@ function getDocKeyLabel(key: MandatoryDocKey): string {
 /** Minimum heuristic score required for an alternate slot candidate to be eligible. */
 const MIN_SLOT_EVIDENCE_SCORE = 3;
 
+interface DpTransition {
+  score: number;
+  count: number;
+  parentMask: number;
+  chosenSlot: number;
+}
+
+function confidenceMargin(confidence: ClassifyFileResult["confidence"]): number {
+  if (confidence === "high") return 25;
+  return confidence === "medium" ? 15 : 8;
+}
+
+function buildEffectiveScoreVector(item: ClassifyFileResult): Map<MandatoryDocKey, number> {
+  const scoreLookup = new Map<string, number>(Object.entries(item.scores ?? {}));
+  const base = new Map<MandatoryDocKey, number>(
+    MANDATORY_DOC_KEYS.map((key) => [key, scoreLookup.get(key) ?? 0])
+  );
+  if (item.method === "gemini-2.5-flash" && item.docType !== "unrecognized") {
+    const maxAlt = Math.max(
+      0,
+      ...MANDATORY_DOC_KEYS.filter((k) => k !== item.docType).map((k) => base.get(k) ?? 0)
+    );
+    base.set(
+      item.docType,
+      Math.max(base.get(item.docType) ?? 0, maxAlt + confidenceMargin(item.confidence))
+    );
+  } else if (item.docType !== "unrecognized" && !item.scores) {
+    base.set(item.docType, confidenceMargin(item.confidence));
+  }
+  return base;
+}
+
+function upsertDpTransition(
+  nextStates: Map<number, DpTransition>,
+  nextMask: number,
+  candidate: DpTransition
+): void {
+  const existing = nextStates.get(nextMask);
+  const isBetter =
+    !existing ||
+    candidate.score > existing.score ||
+    (candidate.score === existing.score && candidate.count > existing.count);
+  if (isBetter) nextStates.set(nextMask, candidate);
+}
+
+function advanceSlotDpStep(
+  prevStates: Map<number, { score: number; count: number }>,
+  vec: Map<MandatoryDocKey, number>,
+  slotPool: MandatoryDocKey[]
+) {
+  const nextStates = new Map<number, DpTransition>();
+  for (const [mask, prevState] of prevStates.entries()) {
+    upsertDpTransition(nextStates, mask, {
+      score: prevState.score,
+      count: prevState.count,
+      parentMask: mask,
+      chosenSlot: -1,
+    });
+    for (let s = 0; s < slotPool.length; s++) {
+      if ((mask & (1 << s)) !== 0) continue;
+      const slotKey = slotPool.at(s)!;
+      const weight = vec.get(slotKey) ?? 0;
+      if (weight < MIN_SLOT_EVIDENCE_SCORE) continue;
+      upsertDpTransition(nextStates, mask | (1 << s), {
+        score: prevState.score + weight,
+        count: prevState.count + 1,
+        parentMask: mask,
+        chosenSlot: s,
+      });
+    }
+  }
+  const compactNext = new Map<number, { score: number; count: number }>();
+  const traceRow = new Map<number, { parentMask: number; chosenSlot: number }>();
+  for (const [maskKey, st] of nextStates.entries()) {
+    compactNext.set(maskKey, { score: st.score, count: st.count });
+    traceRow.set(maskKey, { parentMask: st.parentMask, chosenSlot: st.chosenSlot });
+  }
+  return { compactNext, traceRow };
+}
+
+function solveOneToOneAssignment(
+  effectiveVectors: Array<Map<MandatoryDocKey, number>>,
+  recognizedIndices: number[],
+  slotPool: MandatoryDocKey[]
+): Map<number, MandatoryDocKey | null> {
+  let prevStates = new Map<number, { score: number; count: number }>([[0, { score: 0, count: 0 }]]);
+  const transitionsTable: Array<Map<number, { parentMask: number; chosenSlot: number }>> = [];
+
+  for (const vec of effectiveVectors) {
+    const step = advanceSlotDpStep(prevStates, vec, slotPool);
+    prevStates = step.compactNext;
+    transitionsTable.push(step.traceRow);
+  }
+
+  let bestMask = 0;
+  let bestScore = -1;
+  let bestCount = -1;
+  for (let mask = 0; mask < 1 << slotPool.length; mask++) {
+    const st = prevStates.get(mask);
+    if (!st) continue;
+    if (st.score > bestScore || (st.score === bestScore && st.count > bestCount)) {
+      bestScore = st.score;
+      bestCount = st.count;
+      bestMask = mask;
+    }
+  }
+
+  const assignmentByDocIdx = new Map<number, MandatoryDocKey | null>();
+  let traceMask = bestMask;
+  for (let i = recognizedIndices.length - 1; i >= 0; i--) {
+    const tr = transitionsTable.at(i)?.get(traceMask);
+    const slotIdx = tr?.chosenSlot ?? -1;
+    const assignedKey = slotIdx >= 0 ? (slotPool.at(slotIdx) ?? null) : null;
+    assignmentByDocIdx.set(recognizedIndices.at(i)!, assignedKey);
+    traceMask = tr && tr.parentMask >= 0 ? tr.parentMask : 0;
+  }
+  return assignmentByDocIdx;
+}
+
 /**
  * Computes the globally optimal 1-to-1 assignment of recognized files to unoccupied
  * mandatory slots using bounded O(N * 2^K) bitmask DP (at most 32 states for 5 slots),
@@ -87,24 +206,15 @@ export function assignOptimalOneToOneSlots(
   items: ClassifyFileResult[],
   alreadyOccupiedSlots?: Set<MandatoryDocKey>
 ): ClassifyFileResult[] {
-  const recognizedIndices: number[] = [];
-  items.forEach((item, idx) => {
-    const scores = item.scores;
-    const maxScore = scores ? Math.max(...Object.values(scores)) : 0;
-    const isExplicitGeminiRejection = item.method === "gemini-2.5-flash" && item.docType === "unrecognized";
-    if (
-      !isExplicitGeminiRejection &&
-      (item.docType !== "unrecognized" || maxScore >= MIN_SLOT_EVIDENCE_SCORE)
-    ) {
-      recognizedIndices.push(idx);
-    }
-  });
+  const recognizedIndices = items
+    .map((item, idx) => {
+      const maxScore = item.scores ? Math.max(...Object.values(item.scores)) : 0;
+      const isGeminiReject = item.method === "gemini-2.5-flash" && item.docType === "unrecognized";
+      return !isGeminiReject && (item.docType !== "unrecognized" || maxScore >= MIN_SLOT_EVIDENCE_SCORE) ? idx : -1;
+    })
+    .filter((idx) => idx >= 0);
 
-  if (recognizedIndices.length === 0) {
-    return items;
-  }
-
-  // Strictly restrict assignment to still-available slots; never reopen already-occupied slots
+  if (recognizedIndices.length === 0) return items;
   const slotPool = MANDATORY_DOC_KEYS.filter((k) => !alreadyOccupiedSlots?.has(k));
 
   if (slotPool.length === 0) {
@@ -121,128 +231,9 @@ export function assignOptimalOneToOneSlots(
     );
   }
 
-  // Build effective scoring vectors WITHOUT mutating orig.scores (which stays raw evidence)
-  const effectiveVectors: Array<Map<MandatoryDocKey, number>> = recognizedIndices.map((idx) => {
-    const item = items.at(idx)!;
-    const base = new Map<MandatoryDocKey, number>([
-      ["caa_farm_id", item.scores?.caa_farm_id ?? 0],
-      ["hatchery_cert", item.scores?.hatchery_cert ?? 0],
-      ["input_log", item.scores?.input_log ?? 0],
-      ["mpeda_epht", item.scores?.mpeda_epht ?? 0],
-      ["harvest_slip", item.scores?.harvest_slip ?? 0],
-    ]);
+  const effectiveVectors = recognizedIndices.map((idx) => buildEffectiveScoreVector(items.at(idx)!));
+  const assignmentByDocIdx = solveOneToOneAssignment(effectiveVectors, recognizedIndices, slotPool);
 
-    if (item.method === "gemini-2.5-flash" && item.docType !== "unrecognized") {
-      // Guarantee Gemini's primary category beats secondary header keywords when uncollided,
-      // while allowing genuine multi-file collisions to resolve via qualified alternates.
-      const maxAlt = Math.max(
-        0,
-        ...MANDATORY_DOC_KEYS.filter((k) => k !== item.docType).map((k) => base.get(k) ?? 0)
-      );
-      const margin = item.confidence === "high" ? 25 : item.confidence === "medium" ? 15 : 8;
-      base.set(item.docType, Math.max(base.get(item.docType) ?? 0, maxAlt + margin));
-    } else if (item.docType !== "unrecognized" && !item.scores) {
-      base.set(item.docType, item.confidence === "high" ? 25 : item.confidence === "medium" ? 15 : 8);
-    }
-    return base;
-  });
-
-  // Bitmask DP over K <= 5 slots (at most 32 states per document — O(M * 32 * 5))
-  const m = recognizedIndices.length;
-  const k = slotPool.length;
-  const numMasks = 1 << k;
-
-  interface DpTransition {
-    score: number;
-    count: number;
-    parentMask: number;
-    chosenSlot: number;
-  }
-
-  let prevStates = new Map<number, { score: number; count: number }>([[0, { score: 0, count: 0 }]]);
-  const transitionsTable: Array<Map<number, { parentMask: number; chosenSlot: number }>> = [];
-
-  for (let i = 0; i < m; i++) {
-    const nextStates = new Map<number, DpTransition>();
-    const vec = effectiveVectors.at(i)!;
-
-    for (const [mask, prevState] of prevStates.entries()) {
-      // Option 1: Leave file i unassigned (stay in same mask)
-      const existingSame = nextStates.get(mask);
-      if (
-        !existingSame ||
-        prevState.score > existingSame.score ||
-        (prevState.score === existingSame.score && prevState.count > existingSame.count)
-      ) {
-        nextStates.set(mask, {
-          score: prevState.score,
-          count: prevState.count,
-          parentMask: mask,
-          chosenSlot: -1,
-        });
-      }
-
-      // Option 2: Assign file i to unoccupied slot s meeting minimum evidence threshold
-      for (let s = 0; s < k; s++) {
-        if ((mask & (1 << s)) !== 0) continue;
-        const slotKey = slotPool.at(s)!;
-        const weight = vec.get(slotKey) ?? 0;
-        if (weight < MIN_SLOT_EVIDENCE_SCORE) continue;
-
-        const nextMask = mask | (1 << s);
-        const candScore = prevState.score + weight;
-        const candCount = prevState.count + 1;
-        const existingNext = nextStates.get(nextMask);
-        if (
-          !existingNext ||
-          candScore > existingNext.score ||
-          (candScore === existingNext.score && candCount > existingNext.count)
-        ) {
-          nextStates.set(nextMask, {
-            score: candScore,
-            count: candCount,
-            parentMask: mask,
-            chosenSlot: s,
-          });
-        }
-      }
-    }
-
-    const compactNext = new Map<number, { score: number; count: number }>();
-    const traceRow = new Map<number, { parentMask: number; chosenSlot: number }>();
-    for (const [maskKey, st] of nextStates.entries()) {
-      compactNext.set(maskKey, { score: st.score, count: st.count });
-      traceRow.set(maskKey, { parentMask: st.parentMask, chosenSlot: st.chosenSlot });
-    }
-    prevStates = compactNext;
-    transitionsTable.push(traceRow);
-  }
-
-  let bestMask = 0;
-  let bestScore = -1;
-  let bestCount = -1;
-  for (let mask = 0; mask < numMasks; mask++) {
-    const st = prevStates.get(mask);
-    if (!st) continue;
-    if (st.score > bestScore || (st.score === bestScore && st.count > bestCount)) {
-      bestScore = st.score;
-      bestCount = st.count;
-      bestMask = mask;
-    }
-  }
-
-  const assignmentByDocIdx = new Map<number, MandatoryDocKey | null>();
-  let traceMask = bestMask;
-  for (let i = m - 1; i >= 0; i--) {
-    const tr = transitionsTable.at(i)?.get(traceMask);
-    const slotIdx = tr?.chosenSlot ?? -1;
-    const assignedKey = slotIdx >= 0 ? (slotPool.at(slotIdx) ?? null) : null;
-    const targetDocIdx = recognizedIndices.at(i)!;
-    assignmentByDocIdx.set(targetDocIdx, assignedKey);
-    traceMask = tr && tr.parentMask >= 0 ? tr.parentMask : 0;
-  }
-
-  // Keep raw orig.scores pristine so subsequent folder passes never double-count Gemini bonuses
   return items.map((orig, idx) => {
     if (!assignmentByDocIdx.has(idx)) return orig;
     const assignedSlot = assignmentByDocIdx.get(idx);
@@ -257,8 +248,7 @@ export function assignOptimalOneToOneSlots(
     return {
       ...orig,
       docType: assignedSlot,
-      reason:
-        orig.docType === assignedSlot ? orig.reason : `Assigned 1-to-1 to ${getDocKeyLabel(assignedSlot)}`,
+      reason: orig.docType === assignedSlot ? orig.reason : `Assigned 1-to-1 to ${getDocKeyLabel(assignedSlot)}`,
     };
   });
 }

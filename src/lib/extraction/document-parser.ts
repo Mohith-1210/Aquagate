@@ -128,6 +128,33 @@ interface DocumentScoreEvaluation {
   topScore: number;
 }
 
+function scoreSingleRuleSignals(
+  signals: WeightedSignal[],
+  headerSegment: string,
+  bodySegment: string,
+  trimmedText: string
+): { score: number; tags: string[] } {
+  let score = 0;
+  let hasQualifyingSignal = false;
+  const tags: string[] = [];
+
+  for (const sig of signals) {
+    let matched = false;
+    if (sig.pattern.test(headerSegment)) {
+      score += sig.weight * 3;
+      matched = true;
+    } else if (sig.pattern.test(bodySegment) || (trimmedText && sig.pattern.test(trimmedText))) {
+      score += sig.weight;
+      matched = true;
+    }
+    if (matched) {
+      tags.push(sig.tag);
+      if (sig.qualifies !== false) hasQualifyingSignal = true;
+    }
+  }
+  return hasQualifyingSignal ? { score, tags } : { score: 0, tags: [] };
+}
+
 /**
  * Evaluates a file across all 5 mandatory categories giving 3x weight to the
  * filename and first 600 characters (document header/title) vs 1x for body text.
@@ -138,45 +165,13 @@ function scoreDocumentAcrossCategories(fileName: string, textContent: string): D
   const headerSegment = `${normalizedName}\n${trimmedText.slice(0, 600)}`;
   const bodySegment = trimmedText.slice(600);
 
-  const scores = new Map<MandatoryDocKey, number>([
-    ["caa_farm_id", 0],
-    ["hatchery_cert", 0],
-    ["input_log", 0],
-    ["mpeda_epht", 0],
-    ["harvest_slip", 0],
-  ]);
-  const matchedTags = new Map<MandatoryDocKey, string[]>([
-    ["caa_farm_id", []],
-    ["hatchery_cert", []],
-    ["input_log", []],
-    ["mpeda_epht", []],
-    ["harvest_slip", []],
-  ]);
+  const scores = new Map<MandatoryDocKey, number>();
+  const matchedTags = new Map<MandatoryDocKey, string[]>();
 
   for (const rule of WEIGHTED_CLASSIFICATION_RULES) {
-    let score = 0;
-    let hasQualifyingSignal = false;
-    const tags: string[] = [];
-    for (const sig of rule.signals) {
-      let matched = false;
-      if (sig.pattern.test(headerSegment)) {
-        score += sig.weight * 3;
-        tags.push(sig.tag);
-        matched = true;
-      } else if (
-        (bodySegment && sig.pattern.test(bodySegment)) ||
-        (trimmedText && sig.pattern.test(trimmedText))
-      ) {
-        score += sig.weight;
-        tags.push(sig.tag);
-        matched = true;
-      }
-      if (matched && sig.qualifies !== false) {
-        hasQualifyingSignal = true;
-      }
-    }
-    scores.set(rule.key, hasQualifyingSignal ? score : 0);
-    matchedTags.set(rule.key, hasQualifyingSignal ? tags : []);
+    const res = scoreSingleRuleSignals(rule.signals, headerSegment, bodySegment, trimmedText);
+    scores.set(rule.key, res.score);
+    matchedTags.set(rule.key, res.tags);
   }
 
   let topKey: MandatoryDocKey = "caa_farm_id";

@@ -202,6 +202,131 @@ function buildOutputBundle(
   return { analytes, details };
 }
 
+const REMARK_CANON_RULES: ReadonlyArray<[RegExp, CanonicalAnalyteKey]> = [
+  [/chloramphenicol/, "chloramphenicol"],
+  [/thiamphenicol/, "thiamphenicol"],
+  [/^aoz$/, "aoz"],
+  [/^amoz$/, "amoz"],
+  [/^ahd$/, "ahd"],
+  [/^sem$/, "sem"],
+  [/^dnsh$/, "dnsh"],
+  [/nitrofuran/, "nitrofurans"],
+  [/malachite/, "malachite_green"],
+  [/oxytetracycline/, "oxytetracycline"],
+  [/enrofloxacin/, "enrofloxacin"],
+  [/ciprofloxacin/, "ciprofloxacin"],
+];
+
+function mapRemarkAnalyteKey(rawName: string): CanonicalAnalyteKey | null {
+  const lower = rawName.toLowerCase();
+  return REMARK_CANON_RULES.find(([rx]) => rx.test(lower))?.[1] ?? null;
+}
+
+function recordNdAnalyteMatch(
+  specKey: CanonicalAnalyteKey,
+  matchedLabel: string,
+  resultWindow: string,
+  ndRaw: string,
+  detailMap: Map<CanonicalAnalyteKey, AnalyteParseDetail>,
+  explicitlyPrintedKeys: Set<CanonicalAnalyteKey>
+): void {
+  explicitlyPrintedKeys.add(specKey);
+  const curDetail = detailMap.get(specKey);
+  if (curDetail && !curDetail.detected && curDetail.raw === "MISSING") {
+    detailMap.set(specKey, { value: 0, detected: false, raw: ndRaw });
+  }
+  if (specKey !== "nitrofurans") return;
+
+  const immediateParen = /^\s*\(([^)\n]{1,36})\)/.exec(resultWindow);
+  const matchedHeader = `${matchedLabel} ${immediateParen?.[1] ?? ""}`.toLowerCase();
+  for (const subKey of ["aoz", "amoz", "ahd", "sem"] as const) {
+    if (matchedHeader.includes(subKey) && !detailMap.get(subKey)?.detected) {
+      explicitlyPrintedKeys.add(subKey);
+      detailMap.set(subKey, { value: 0, detected: false, raw: ndRaw });
+    }
+  }
+}
+
+function processSingleAnalyteHit(
+  spec: (typeof ANALYTE_SPECS)[number],
+  flatText: string,
+  match: RegExpMatchArray,
+  valMap: Map<CanonicalAnalyteKey, number>,
+  detailMap: Map<CanonicalAnalyteKey, AnalyteParseDetail>,
+  explicitlyPrintedKeys: Set<CanonicalAnalyteKey>,
+  normalizationNotes: string[]
+): void {
+  if (match.index === undefined) return;
+  const tailSlice = flatText.slice(match.index + match[0].length, match.index + match[0].length + 110);
+  const limitCut = tailSlice.match(/\b(?:EU\s*RPA|Limit|MRL|Threshold|Regulatory)\b/i);
+  const resultWindow = limitCut?.index && limitCut.index > 0 ? tailSlice.slice(0, limitCut.index) : tailSlice;
+  const methodTrimmed = stripCrossColumnMethodPrefix(resultWindow);
+  if (resultWindow.length - methodTrimmed.length > 52) return;
+
+  const ndMatch = methodTrimmed.match(ND_RESULT_RX);
+  if (ndMatch) {
+    recordNdAnalyteMatch(spec.key, match[0], resultWindow, ndMatch[0].trim(), detailMap, explicitlyPrintedKeys);
+    return;
+  }
+
+  const numMatch = methodTrimmed.match(NUMERIC_RESULT_RX);
+  if (!numMatch?.[1]) return;
+  const rawVal = Number(numMatch[1]);
+  if (!Number.isFinite(rawVal)) return;
+  const { valueUgKg, convertedNote } = convertToUgKg(rawVal, numMatch[2]);
+  if (valueUgKg >= (valMap.get(spec.key) ?? 0)) {
+    valMap.set(spec.key, valueUgKg);
+    detailMap.set(spec.key, { value: valueUgKg, detected: valueUgKg > 0, raw: numMatch[0].trim() });
+  }
+  explicitlyPrintedKeys.add(spec.key);
+  if (convertedNote) normalizationNotes.push(`${spec.label}: ${convertedNote}`);
+}
+
+function applyRemarkMatchesAndFinalize(
+  flatText: string,
+  valMap: Map<CanonicalAnalyteKey, number>,
+  detailMap: Map<CanonicalAnalyteKey, AnalyteParseDetail>,
+  explicitlyPrintedKeys: Set<CanonicalAnalyteKey>
+): void {
+  const remarkRegex = new RegExp(
+    `detected\\s+(chloramphenicol|thiamphenicol|aoz|amoz|ahd|sem|dnsh|nitrofurans?|malachite\\s*green|oxytetracycline|enrofloxacin|ciprofloxacin)\\s+(?:at|level|of)?\\s*(\\d+(?:\\.\\d+)?)\\s*(${UNIT_REGEX_SRC})?`,
+    "gi"
+  );
+  for (const rm of flatText.matchAll(remarkRegex)) {
+    const rawNum = Number(rm[2]);
+    const canonKey = Number.isFinite(rawNum) && rm[1] ? mapRemarkAnalyteKey(rm[1]) : null;
+    if (!canonKey) continue;
+    const { valueUgKg } = convertToUgKg(rawNum, rm[3]);
+    if (valueUgKg >= (valMap.get(canonKey) ?? 0)) {
+      valMap.set(canonKey, valueUgKg);
+      detailMap.set(canonKey, { value: valueUgKg, detected: valueUgKg > 0, raw: rm[0] });
+    }
+    explicitlyPrintedKeys.add(canonKey);
+  }
+
+  const maxNitroMetabolite = Math.max(
+    ...(["nitrofurans", "aoz", "amoz", "ahd", "sem", "dnsh"] as const).map((k) => valMap.get(k) ?? 0)
+  );
+  if (maxNitroMetabolite > (valMap.get("nitrofurans") ?? 0)) {
+    valMap.set("nitrofurans", maxNitroMetabolite);
+    detailMap.set("nitrofurans", { value: maxNitroMetabolite, detected: maxNitroMetabolite > 0, raw: `${maxNitroMetabolite} µg/kg` });
+  }
+  if (explicitlyPrintedKeys.has("nitrofurans") && detailMap.get("nitrofurans")?.raw === "MISSING") {
+    detailMap.set("nitrofurans", { value: maxNitroMetabolite, detected: maxNitroMetabolite > 0, raw: "ND" });
+  }
+
+  if (explicitlyPrintedKeys.size > 0) return;
+  const globalNdSummary =
+    /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(
+      flatText
+    );
+  if (!globalNdSummary) return;
+  for (const k of ["chloramphenicol", "nitrofurans", "aoz", "amoz", "ahd", "sem", "malachite_green"] as const) {
+    explicitlyPrintedKeys.add(k);
+    detailMap.set(k, { value: 0, detected: false, raw: "ND" });
+  }
+}
+
 /**
  * Extracts residue readings resiliently across single-line and multi-line ReportLab table layouts
  * where method columns (`LC-MS/MS`) sit between analyte names and numeric/`ND` values.
@@ -224,140 +349,20 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
   }
 
   const { flatText } = normalizeExtractedText(rawText);
-
   for (const spec of ANALYTE_SPECS) {
     for (const match of flatText.matchAll(spec.pattern)) {
-      if (match.index === undefined) continue;
-      const tailStart = match.index + match[0].length;
-      const tailSlice = flatText.slice(tailStart, tailStart + 110);
-      const limitCut = tailSlice.match(/\b(?:EU\s*RPA|Limit|MRL|Threshold|Regulatory)\b/i);
-      const resultWindow =
-        limitCut && limitCut.index !== undefined && limitCut.index > 0
-          ? tailSlice.slice(0, limitCut.index)
-          : tailSlice;
-
-      const methodTrimmed = stripCrossColumnMethodPrefix(resultWindow);
-      if (resultWindow.length - methodTrimmed.length > 52) continue;
-
-      const ndMatch = methodTrimmed.match(ND_RESULT_RX);
-      if (ndMatch) {
-        explicitlyPrintedKeys.add(spec.key);
-        const curDetail = detailMap.get(spec.key);
-        if (curDetail && !curDetail.detected && curDetail.raw === "MISSING") {
-          detailMap.set(spec.key, { value: 0, detected: false, raw: ndMatch[0].trim() });
-        }
-        if (spec.key === "nitrofurans") {
-          const immediateParen = /^\s*\(([^)\n]{1,36})\)/.exec(resultWindow);
-          const matchedHeader = `${match[0]} ${immediateParen?.[1] ?? ""}`.toLowerCase();
-          for (const subKey of ["aoz", "amoz", "ahd", "sem"] as const) {
-            if (matchedHeader.includes(subKey) && !detailMap.get(subKey)?.detected) {
-              explicitlyPrintedKeys.add(subKey);
-              detailMap.set(subKey, { value: 0, detected: false, raw: ndMatch[0].trim() });
-            }
-          }
-        }
-        continue;
-      }
-
-      const numMatch = methodTrimmed.match(NUMERIC_RESULT_RX);
-      if (numMatch && numMatch[1]) {
-        const rawVal = Number(numMatch[1]);
-        if (Number.isFinite(rawVal)) {
-          const { valueUgKg, convertedNote } = convertToUgKg(rawVal, numMatch[2]);
-          if (valueUgKg >= (valMap.get(spec.key) ?? 0)) {
-            valMap.set(spec.key, valueUgKg);
-            detailMap.set(spec.key, { value: valueUgKg, detected: valueUgKg > 0, raw: numMatch[0].trim() });
-          }
-          explicitlyPrintedKeys.add(spec.key);
-          if (convertedNote) normalizationNotes.push(`${spec.label}: ${convertedNote}`);
-        }
-      }
-    }
-  }
-
-  const remarkRegex = new RegExp(
-    `detected\\s+(chloramphenicol|thiamphenicol|aoz|amoz|ahd|sem|dnsh|nitrofurans?|malachite\\s*green|oxytetracycline|enrofloxacin|ciprofloxacin)\\s+(?:at|level|of)?\\s*(\\d+(?:\\.\\d+)?)\\s*(${UNIT_REGEX_SRC})?`,
-    "gi"
-  );
-  for (const rm of flatText.matchAll(remarkRegex)) {
-    const rawName = (rm[1] ?? "").toLowerCase();
-    const rawNum = Number(rm[2]);
-    if (!Number.isFinite(rawNum)) continue;
-    const canonKey: CanonicalAnalyteKey | null = rawName.includes("chloramphenicol")
-      ? "chloramphenicol"
-      : rawName.includes("thiamphenicol")
-        ? "thiamphenicol"
-        : rawName === "aoz"
-          ? "aoz"
-          : rawName === "amoz"
-            ? "amoz"
-            : rawName === "ahd"
-              ? "ahd"
-              : rawName === "sem"
-                ? "sem"
-                : rawName === "dnsh"
-                  ? "dnsh"
-                  : rawName.includes("nitrofuran")
-                    ? "nitrofurans"
-                    : rawName.includes("malachite")
-                      ? "malachite_green"
-                      : rawName.includes("oxytetracycline")
-                        ? "oxytetracycline"
-                        : rawName.includes("enrofloxacin")
-                          ? "enrofloxacin"
-                          : rawName.includes("ciprofloxacin")
-                            ? "ciprofloxacin"
-                            : null;
-    if (canonKey) {
-      const { valueUgKg } = convertToUgKg(rawNum, rm[3]);
-      if (valueUgKg >= (valMap.get(canonKey) ?? 0)) {
-        valMap.set(canonKey, valueUgKg);
-        detailMap.set(canonKey, { value: valueUgKg, detected: valueUgKg > 0, raw: rm[0] });
-      }
-      explicitlyPrintedKeys.add(canonKey);
-    }
-  }
-
-  const maxNitroMetabolite = Math.max(
-    valMap.get("nitrofurans") ?? 0,
-    valMap.get("aoz") ?? 0,
-    valMap.get("amoz") ?? 0,
-    valMap.get("ahd") ?? 0,
-    valMap.get("sem") ?? 0,
-    valMap.get("dnsh") ?? 0
-  );
-  if (maxNitroMetabolite > (valMap.get("nitrofurans") ?? 0)) {
-    valMap.set("nitrofurans", maxNitroMetabolite);
-    detailMap.set("nitrofurans", {
-      value: maxNitroMetabolite,
-      detected: maxNitroMetabolite > 0,
-      raw: `${maxNitroMetabolite} µg/kg`,
-    });
-  }
-  if (explicitlyPrintedKeys.has("nitrofurans") && detailMap.get("nitrofurans")?.raw === "MISSING") {
-    detailMap.set("nitrofurans", { value: maxNitroMetabolite, detected: maxNitroMetabolite > 0, raw: "ND" });
-  }
-
-  if (explicitlyPrintedKeys.size === 0) {
-    const globalNdSummary =
-      /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(
-        flatText
+      processSingleAnalyteHit(
+        spec,
+        flatText,
+        match,
+        valMap,
+        detailMap,
+        explicitlyPrintedKeys,
+        normalizationNotes
       );
-    if (globalNdSummary) {
-      for (const k of [
-        "chloramphenicol",
-        "nitrofurans",
-        "aoz",
-        "amoz",
-        "ahd",
-        "sem",
-        "malachite_green",
-      ] as const) {
-        explicitlyPrintedKeys.add(k);
-        detailMap.set(k, { value: 0, detected: false, raw: "ND" });
-      }
     }
   }
+  applyRemarkMatchesAndFinalize(flatText, valMap, detailMap, explicitlyPrintedKeys);
 
   return {
     ...buildOutputBundle(valMap, detailMap),

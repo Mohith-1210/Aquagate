@@ -58,6 +58,63 @@ function normalizeForMatch(input: string): string {
   return input.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+function resolvePdfWordHeightPx(tx: number[], rawHeight: unknown, viewportScale: number): number {
+  const rawH = typeof rawHeight === "number" ? rawHeight : 0;
+  const rotScale = Math.hypot(tx[2] ?? 0, tx[3] ?? 1) || Math.hypot(tx[0] ?? 1, tx[1] ?? 0);
+  return Math.max(9, rotScale || rawH * viewportScale || 12);
+}
+
+function extractPdfWordBox(
+  raw: Record<string, unknown>,
+  viewportTransform: number[],
+  viewportScale: number,
+  utilTransform: (m1: number[], m2: number[]) => number[]
+): PdfWordBox | null {
+  if (typeof raw.str !== "string" || raw.str.trim().length === 0) return null;
+  if (!Array.isArray(raw.transform) || raw.transform.length < 6) return null;
+
+  const tx = utilTransform(viewportTransform, raw.transform as number[]);
+  const fontHeightPx = resolvePdfWordHeightPx(tx, raw.height, viewportScale);
+  const rawW = typeof raw.width === "number" ? raw.width : 0;
+  const scaledW = rawW * viewportScale;
+  const widthPx = Math.max(8, scaledW > 0 ? scaledW : raw.str.length * fontHeightPx * 0.48);
+  const baselineX = tx[4] ?? 0;
+  const baselineY = tx[5] ?? 0;
+
+  return {
+    str: raw.str,
+    left: baselineX,
+    top: baselineY - fontHeightPx * 0.86,
+    right: baselineX + widthPx,
+    bottom: baselineY + fontHeightPx * 0.22,
+    baselineY,
+    height: fontHeightPx * 1.08,
+  };
+}
+
+function appendWordToClusters(lines: PdfLineCluster[], word: PdfWordBox): void {
+  const prevLine = lines.at(-1);
+  const prevLast = prevLine?.spans.at(-1)?.word;
+  const sameBaseline =
+    Boolean(prevLine) && Math.abs(word.baselineY - (prevLine?.baselineY ?? 0)) <= Math.max(6, word.height * 0.48);
+  const reasonableGap = prevLast ? word.left - prevLast.right < 180 : true;
+
+  if (prevLine && sameBaseline && reasonableGap) {
+    const gapPx = prevLast ? word.left - prevLast.right : 0;
+    const needsSpace = gapPx > 2 && !prevLine.text.endsWith(" ") && !word.str.startsWith(" ");
+    const prefix = needsSpace ? " " : "";
+    const startChar = prevLine.text.length + prefix.length;
+    prevLine.text += prefix + word.str;
+    prevLine.spans.push({ word, startChar, endChar: startChar + word.str.length });
+    return;
+  }
+  lines.push({
+    text: word.str,
+    baselineY: word.baselineY,
+    spans: [{ word, startChar: 0, endChar: word.str.length }],
+  });
+}
+
 /**
  * Reconstructs visual text lines from raw `pdfjs-dist` text content items,
  * clustering adjacent tokens within shared baseline tolerances.
@@ -68,73 +125,17 @@ export function buildPdfLineClusters(
   viewportScale: number,
   utilTransform: (m1: number[], m2: number[]) => number[]
 ): PdfLineCluster[] {
-  const wordBoxes: PdfWordBox[] = [];
-
-  for (const raw of items) {
-    if (typeof raw.str !== "string" || raw.str.trim().length === 0) continue;
-    if (!Array.isArray(raw.transform) || raw.transform.length < 6) continue;
-
-    const tx = utilTransform(viewportTransform, raw.transform as number[]);
-    const tx0 = tx[0] ?? 1;
-    const tx1 = tx[1] ?? 0;
-    const tx2 = tx[2] ?? 0;
-    const tx3 = tx[3] ?? 1;
-    const baselineX = tx[4] ?? 0;
-    const baselineY = tx[5] ?? 0;
-    const rawH = typeof raw.height === "number" ? raw.height : 0;
-    const rawW = typeof raw.width === "number" ? raw.width : 0;
-    const fontHeightPx = Math.max(
-      9,
-      Math.hypot(tx2, tx3) || Math.hypot(tx0, tx1) || rawH * viewportScale || 12
-    );
-    const widthPx = Math.max(8, rawW * viewportScale || raw.str.length * fontHeightPx * 0.48);
-
-    wordBoxes.push({
-      str: raw.str,
-      left: baselineX,
-      top: baselineY - fontHeightPx * 0.86,
-      right: baselineX + widthPx,
-      bottom: baselineY + fontHeightPx * 0.22,
-      baselineY,
-      height: fontHeightPx * 1.08,
-    });
-  }
+  const wordBoxes = items
+    .map((raw) => extractPdfWordBox(raw, viewportTransform, viewportScale, utilTransform))
+    .filter((b): b is PdfWordBox => b !== null);
 
   wordBoxes.sort((a, b) => {
-    if (Math.abs(a.baselineY - b.baselineY) <= Math.max(5, Math.min(a.height, b.height) * 0.45)) {
-      return a.left - b.left;
-    }
-    return a.baselineY - b.baselineY;
+    const sameRow = Math.abs(a.baselineY - b.baselineY) <= Math.max(5, Math.min(a.height, b.height) * 0.45);
+    return sameRow ? a.left - b.left : a.baselineY - b.baselineY;
   });
 
   const lines: PdfLineCluster[] = [];
-  for (const word of wordBoxes) {
-    const prevLine = lines[lines.length - 1];
-    const prevLast = prevLine?.spans[prevLine.spans.length - 1]?.word;
-    const sameBaseline =
-      prevLine && Math.abs(word.baselineY - prevLine.baselineY) <= Math.max(6, word.height * 0.48);
-    const reasonableGap = prevLast ? word.left - prevLast.right < 180 : true;
-
-    if (prevLine && sameBaseline && reasonableGap) {
-      const gapPx = prevLast ? word.left - prevLast.right : 0;
-      const needsSpace = gapPx > 2 && !prevLine.text.endsWith(" ") && !word.str.startsWith(" ");
-      const prefix = needsSpace ? " " : "";
-      const startChar = prevLine.text.length + prefix.length;
-      prevLine.text += prefix + word.str;
-      prevLine.spans.push({
-        word,
-        startChar,
-        endChar: startChar + word.str.length,
-      });
-    } else {
-      lines.push({
-        text: word.str,
-        baselineY: word.baselineY,
-        spans: [{ word, startChar: 0, endChar: word.str.length }],
-      });
-    }
-  }
-
+  for (const word of wordBoxes) appendWordToClusters(lines, word);
   return lines;
 }
 
@@ -163,6 +164,66 @@ function findTokenAwareMatchIndex(haystack: string, needle: string): number {
   return -1;
 }
 
+function buildHighlightBoxFromLine(
+  pageData: ExtractedPdfPageData,
+  lineIdx: number,
+  cleanNeedle: string,
+  q: CandidateQuery,
+  numPages: number
+): LocatedHighlightBox | null {
+  const line = pageData.lines.at(lineIdx);
+  if (!line) return null;
+  const matchIdx = findTokenAwareMatchIndex(line.text.toLowerCase(), cleanNeedle);
+  if (matchIdx === -1) return null;
+  if (q.excludeLineRx?.test(line.text)) return null;
+
+  if (q.contextRx) {
+    const contextWindow = pageData.lines
+      .slice(Math.max(0, lineIdx - 3), lineIdx + 1)
+      .map((l) => l.text)
+      .join(" ");
+    if (!q.contextRx.test(contextWindow)) return null;
+  }
+
+  const matchEnd = matchIdx + cleanNeedle.length;
+  const matchedSpans = line.spans.filter((sp) => sp.endChar > matchIdx && sp.startChar < matchEnd);
+  if (matchedSpans.length === 0) return null;
+
+  let minLeft = Infinity;
+  let minTop = Infinity;
+  let maxRight = -Infinity;
+  let maxBottom = -Infinity;
+
+  for (const sp of matchedSpans) {
+    const totalLen = Math.max(1, sp.endChar - sp.startChar);
+    const fracStart = (Math.max(sp.startChar, matchIdx) - sp.startChar) / totalLen;
+    const fracEnd = (Math.min(sp.endChar, matchEnd) - sp.startChar) / totalLen;
+    const spanW = sp.word.right - sp.word.left;
+    minLeft = Math.min(minLeft, sp.word.left + spanW * fracStart);
+    minTop = Math.min(minTop, sp.word.top);
+    maxRight = Math.max(maxRight, sp.word.left + spanW * fracEnd);
+    maxBottom = Math.max(maxBottom, sp.word.bottom);
+  }
+  if (!Number.isFinite(minLeft) || !Number.isFinite(minTop)) return null;
+
+  const leftPx = Math.max(0, minLeft - 6);
+  const topPx = Math.max(0, minTop - 4);
+  const leftPct = Math.min(92, (leftPx / pageData.viewportWidth) * 100);
+  const topPct = Math.min(94, (topPx / pageData.viewportHeight) * 100);
+  return {
+    pageNumber: pageData.pageNumber,
+    numPages,
+    leftPct,
+    topPct,
+    widthPct: Math.min(100 - leftPct, (Math.max(24, maxRight - minLeft + 12) / pageData.viewportWidth) * 100),
+    heightPct: Math.min(100 - topPct, (Math.max(16, maxBottom - minTop + 8) / pageData.viewportHeight) * 100),
+    matchedText: line.text.slice(matchIdx, matchEnd).trim(),
+    queryUsed: q.term,
+    tagLabel: q.tagLabel,
+    tone: q.tone,
+  };
+}
+
 /**
  * Searches extracted PDF line clusters across pages for the highest-priority
  * candidate query and converts matching character spans into percentage coordinates.
@@ -180,74 +241,10 @@ export function locateBestTextBoxAcrossPages(
 
     for (const pageData of pages) {
       for (let lineIdx = 0; lineIdx < pageData.lines.length; lineIdx++) {
-        const line = pageData.lines.at(lineIdx);
-        if (!line) continue;
-        const lowerLine = line.text.toLowerCase();
-        const matchIdx = findTokenAwareMatchIndex(lowerLine, cleanNeedle);
-        if (matchIdx === -1) continue;
-
-        if (q.excludeLineRx && q.excludeLineRx.test(line.text)) continue;
-
-        if (q.contextRx) {
-          const contextWindow = pageData.lines
-            .slice(Math.max(0, lineIdx - 3), lineIdx + 1)
-            .map((l) => l.text)
-            .join(" ");
-          if (!q.contextRx.test(contextWindow)) continue;
-        }
-
-        const matchEnd = matchIdx + cleanNeedle.length;
-        const matchedSpans = line.spans.filter((sp) => sp.endChar > matchIdx && sp.startChar < matchEnd);
-        if (matchedSpans.length === 0) continue;
-
-        let minLeft = Infinity;
-        let minTop = Infinity;
-        let maxRight = -Infinity;
-        let maxBottom = -Infinity;
-
-        for (const sp of matchedSpans) {
-          const totalLen = Math.max(1, sp.endChar - sp.startChar);
-          const clampStart = Math.max(sp.startChar, matchIdx);
-          const clampEnd = Math.min(sp.endChar, matchEnd);
-          const fracStart = (clampStart - sp.startChar) / totalLen;
-          const fracEnd = (clampEnd - sp.startChar) / totalLen;
-          const spanW = sp.word.right - sp.word.left;
-
-          minLeft = Math.min(minLeft, sp.word.left + spanW * fracStart);
-          minTop = Math.min(minTop, sp.word.top);
-          maxRight = Math.max(maxRight, sp.word.left + spanW * fracEnd);
-          maxBottom = Math.max(maxBottom, sp.word.bottom);
-        }
-
-        if (!Number.isFinite(minLeft) || !Number.isFinite(minTop)) continue;
-
-        const padX = 6;
-        const padY = 4;
-        const leftPx = Math.max(0, minLeft - padX);
-        const topPx = Math.max(0, minTop - padY);
-        const widthPx = Math.max(24, maxRight - minLeft + padX * 2);
-        const heightPx = Math.max(16, maxBottom - minTop + padY * 2);
-
-        const leftPct = Math.min(92, (leftPx / pageData.viewportWidth) * 100);
-        const topPct = Math.min(94, (topPx / pageData.viewportHeight) * 100);
-        const widthPct = Math.min(100 - leftPct, (widthPx / pageData.viewportWidth) * 100);
-        const heightPct = Math.min(100 - topPct, (heightPx / pageData.viewportHeight) * 100);
-
-        return {
-          pageNumber: pageData.pageNumber,
-          numPages,
-          leftPct,
-          topPct,
-          widthPct,
-          heightPct,
-          matchedText: line.text.slice(matchIdx, matchEnd).trim(),
-          queryUsed: q.term,
-          tagLabel: q.tagLabel,
-          tone: q.tone,
-        };
+        const hit = buildHighlightBoxFromLine(pageData, lineIdx, cleanNeedle, q, numPages);
+        if (hit) return hit;
       }
     }
   }
-
   return null;
 }
