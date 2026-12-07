@@ -1,13 +1,13 @@
 # AquaGate — 2-Minute Jury & Quality Manager Live Walkthrough Script
 
-> **Zero-Dummy-Data Architecture:** AquaGate contains zero synthetic UI demo buttons, fake pre-filled records, or hardcoded sample rows in the web application itself. Use the three realistic 5-PDF pre-harvest sample folders under `samples/` for clean live drag-and-drop evaluation.
+> **Zero-Dummy-Data Architecture:** AquaGate contains zero synthetic UI demo buttons, fake pre-filled records, or hardcoded sample rows in the web application itself. Use the five realistic 5-PDF pre-harvest sample folders under `samples/` for clean live drag-and-drop evaluation.
 
 ---
 
 ## Pre-Flight Check (15 Seconds)
 
 1. Open `/` in Chrome (or deploy URL `https://aquagate-drab.vercel.app/`).
-2. Confirm warm coastal `#F1E9DE` canvas with the full-bleed `1080p` watercolor shrimp intro (`shrimp-intro.mp4` / `.webm`, Pause/Play control top-right, `Enter AquaGate →` button appearing cleanly).
+2. Confirm warm coastal `#F1E9DE` canvas with the seamless watercolor shrimp intro (`shrimp-intro.mp4` / `.webm`, `Enter AquaGate →` button appearing cleanly).
 3. Click **`Enter AquaGate →`** (or press `Enter`). Dismiss the one-time **Required Docs Guide** modal (`Escape` or button).
 
 ---

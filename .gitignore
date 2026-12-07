@@ -1,5 +1,3 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
 # dependencies
 /node_modules
 /.pnp
@@ -11,14 +9,11 @@
 !.yarn/versions
 
 # testing & coverage
-/coverage
 coverage/
-/playwright-report/
-/test-results/
-AGENTS.md
+playwright-report/
+test-results/
 
 # next.js & build artifacts
-/.next/
 .next/
 /out/
 /build
@@ -44,14 +39,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Antigravity, IDE agents & cloned skill tooling (never commit to repo)
-.agent/
-.agents/
+# IDE / local agent directories (never commit to repo)
 .claude/
 .cursor/
 .gemini/
-.gsd/
-ppt-master/
-PRD.md
-progress.txt
-.coderabbit-lessons.md
