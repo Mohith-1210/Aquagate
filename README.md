@@ -1,167 +1,129 @@
 # AquaGate — Autonomous Pre-Harvest Antibiotic-Residue & Export-Lot Compliance Gate
 
 > **Live Deployment:** [https://aquagate-drab.vercel.app/](https://aquagate-drab.vercel.app/)  
-> **Hackathon Track:** Agentic AI and Automation · **Target Persona:** Indian Shrimp Export Quality Managers
+> **Event:** PromptWars × NARAYANA 2026 · **Target Persona:** Indian Shrimp Export Quality Managers
 
 ---
 
-## 1. Problem Statement & Quantified Real-World Impact
+## Chosen Vertical
 
-Indian coastal shrimp exporters (**Andhra Pradesh, Odisha, Tamil Nadu, Gujarat, and West Bengal**) lose crores annually at foreign destination borders because veterinary drug contamination and expired pre-harvest lab certificates are only discovered **after** ponds are netted, packed into reefers, and shipped overseas:
+**Agentic AI and Automation**
 
-- **35 Rejected Consignments (547.54 MT) in 2025–2026:** Direct border rejection losses totaled **₹39.90 Crore** (**~₹1.14 Cr** average per container loss reported in Lok Sabha Q.2565), compounded by **₹4.5 Lakh+** in emergency port lab testing, demurrage, and cold-chain destruction costs.
-- **Annual Farm Audits Miss Pond-Lot Contamination:** Empirical US FDA data shows **73% of US FDA Import Refusals** occurred on facilities holding active annual BAP certifications—proving yearly paperwork audits cannot catch pond-level inputs days before harvest.
-- **Single-Hit Border Lockouts:** One positive sample triggers **US FDA DWPE (Detention Without Physical Examination)** Red List placement (requiring 5–12 consecutive clean lots to remove), **EU Commission Reg. (EU) 2023/411** (50% mandatory Indian aquaculture border sampling) & RASFF alerts, **Japan MHLW Article 26** 100% Inspection Orders, and **China GACC Decree 248/249** CIFER code suspension.
-- **June 3, 2026 CAA 75-Antimicrobial Ban Expansion:** Coastal Aquaculture Authority Orders **S.O. 1158(E), S.O. 1981(E) & S.O. 4338(E)** prohibit 75 antimicrobials across hatcheries and farms, alongside **MPEDA/SHAPHARI's mandatory 20-day e-PHT lab validity cap** (checked directly against harvest date by AquaGate, while Safe Harvest calculations include a **5-day pre-harvest e-PHT booking buffer** after drug withdrawal finishes).
-
-**AquaGate shifts compliance verification upstream—before the harvest net ever hits the water.** Quality Managers upload 5 raw pond-lot records and receive an instant multi-market routing verdict, Safe Harvest Date schedule, cross-document integrity check, and downloadable Quality Manager PDF certificate.
+AquaGate coordinates four specialized compliance agents over a single uploaded pond-lot dossier to convert raw pre-harvest regulatory PDFs and mobile scans into an auditable export routing decision before harvest nets enter the pond.
 
 ---
 
-### Problem Statement Traceability Matrix (`PS-1`–`PS-6`)
+## Approach and Logic
+
+Indian coastal shrimp exporters (**Andhra Pradesh, Odisha, Tamil Nadu, Gujarat, and West Bengal**) incur recurring border losses because prohibited veterinary residues, unverified withdrawal intervals, or expired laboratory certificates are detected **after** harvesting and reefer dispatch:
+
+- **35 Rejected Consignments (547.54 MT) in 2025–2026:** Direct border rejection losses totaled **₹39.90 Crore** (**~₹1.14 Cr** average per container loss reported in Lok Sabha Q.2565), compounded by port destruction, cold-chain detention, and emergency laboratory charges.
+- **Annual Farm Paperwork Misses Pond-Lot Contamination:** Historical US FDA enforcement data shows **73% of US FDA Import Refusals** occurred on facilities holding active annual BAP certifications—demonstrating that annual facility audits cannot catch pond-level inputs applied days before netting.
+- **Single-Hit Import Alerts:** One positive container risks **US FDA DWPE** Red List placement (`IA 16-124 / 16-127 / 16-129`), **EU Reg. (EU) 2023/411** (50% border sampling) & **Reg. (EU) 2019/1871** RPAs, **Japan MHLW Article 26** 100% Inspection Orders, and **China GACC Decree 248/249** CIFER code holds.
+- **June 3, 2026 India CAA 75-Antimicrobial Ban & MPEDA SHAPHARI 20-Day Window:** Coastal Aquaculture Authority Orders **S.O. 1158(E), S.O. 1981(E) & S.O. 4338(E)** prohibit 75 antimicrobials across hatcheries and farms, alongside **MPEDA SHAPHARI's mandatory 20-day e-PHT lab validity limit** and `ceil(√N) + 1` container sampling mandate.
+
+### Hybrid AI Extraction + Deterministic Compliance Math
+
+| Agent / Stage | Inputs | Tools & Engine | Outputs | Human-in-the-Loop Boundary |
+| :--- | :--- | :--- | :--- | :--- |
+| **Upload Vault & Security Gate** | Up to 5 PDF/PNG/JPEG files (`<= 4.2 MB` pack, folder or camera scan) | Magic-byte checks, Zod manifests, 1-to-1 Bitmask DP ([doc-taxonomy.ts](./src/lib/extraction/doc-taxonomy.ts)), canvas image downscale ([image-downscale.ts](./src/lib/client/image-downscale.ts)) | Verified 5-slot dossier or inline `HTTP 422` missing-slot refusal | Operator reviews auto-mapped slots & can override via dropdowns |
+| **Agent 1 · 3-Tier Multimodal Extractor** | Raw `unpdf` buffers & scanned Doc 04 image/PDF | `unpdf` Unicode text + Gemini 2.5 Flash inside `<UNTRUSTED_DOCUMENT_TEXT>` + deterministic regex cross-check ([pdf-extractor.ts](./src/lib/extraction/pdf-extractor.ts)) | Normalized `ExtractedLotData`, `labAnalytesUgKg` (`µg/kg`), `extractionDisagreements`, or `HTTP 422` Zero-Fabrication block | Never fabricates `0.00 µg/kg` or `PASS`; flags unreadable scans & model disagreements |
+| **Agent 2 · Deterministic MRL & CAA Engine** | Reconciled analytes, Doc 03 inputs, live US FDA API cache | Pure TypeScript + versioned [regulatory-rules.json](./src/data/regulatory-rules.json) ([compliance-engine.ts](./src/lib/compliance/compliance-engine.ts), [fda-client.ts](./src/lib/compliance/fda-client.ts)) | CAA 75-ban determination + per-market USA / EU / Japan / China `PASS`/`FAIL`/`Delay` status | **Zero LLM arithmetic:** every unit conversion and MRL comparison is pure TypeScript |
+| **Agent 3 · Cross-Doc Integrity & Safe Harvest** | All 5 per-file claims, e-PHT issue/sample dates, Planned Harvest Date | Pure TypeScript identity matcher & calendar arithmetic ([integrity-engine.ts](./src/lib/compliance/integrity-engine.ts), [safe-harvest-calc.ts](./src/lib/compliance/safe-harvest-calc.ts)) | Canonical verdict (`CLEARED FOR EXPORT`, `DELAY HARVEST`, `HOLD`, `EXPORT BLOCKED`) & earliest safe harvest + e-PHT booking dates | Deterministic UTC calendar math flags Farm/Pond/Lot mismatches & `> 20d` certificates |
+| **Agent 4 · Inspection Theater & Certificate** | Full 4-agent trace, MRL cards, QM reviewer sign-off | High-DPI `pdfjs-dist` canvas highlighter, SHA-256 seal, dynamic `jsPDF` generator ([audit-trace-builder.ts](./src/lib/report/audit-trace-builder.ts), [report-pdf.ts](./src/lib/report/report-pdf.ts)) | Plain-English QM export routing brief, QA attestation block, downloadable PDF certificate | Decision-support only: statutory release requires licensed Quality Manager / MPEDA sign-off |
+
+### Problem Statement Traceability (`PS-1`–`PS-6`)
 
 | Requirement | Capability & Enforcement | Primary Source & Proof |
 | :--- | :--- | :--- |
-| **PS-1 · 5-Doc Intake & Strict Gate** | 1-to-1 Bitmask DP slot assignment across PDF/image/folder/camera uploads, manual slot override, inline `< 5` dossier refusal (`HTTP 422`), duplicate Doc 04 block | [doc_taxonomy.ts](./src/lib/doc_taxonomy.ts), [DropzoneVault.tsx](./src/components/audit/DropzoneVault.tsx), [tests/security-api-routes.test.ts](./tests/security-api-routes.test.ts) |
-| **PS-2 · 3-Tier Zero-Fabrication Extraction** | `unpdf` digital Unicode -> Gemini 2.5 Flash OCR (isolated Doc 04 & Zod-validated) -> regex unit normalizer (`mg/kg`, `ppm -> µg/kg`); hard `422` refusal if Doc 04 yields no lab evidence | [pdf-extractor.ts](./src/lib/pdf-extractor.ts), [pdf-dossier-reconciler.ts](./src/lib/pdf-dossier-reconciler.ts), [tests/parser-extraction.test.ts](./tests/parser-extraction.test.ts) |
-| **PS-3 · Deterministic Regulatory Gate** | Full 7-class CAA June 3, 2026 75-ban screening (`Chloramphenicol`, `Nitrofurans`, `Malachite/Crystal/Brilliant Green`, `Fluoroquinolones`, `Nitroimidazoles`, `Colistin`, `Glycopeptides`, `Stilbenes/Beta-Agonists`), 4-market MRLs, live US FDA Import Refusals client, `ceil(√N) + 1` SHAPHARI calculator | [caa-ban-registry.ts](./src/lib/caa-ban-registry.ts), [compliance-engine.ts](./src/lib/compliance-engine.ts), [ShaphariSamplingCalculator.tsx](./src/components/guidelines/ShaphariSamplingCalculator.tsx), [tests/compliance-markets.test.ts](./tests/compliance-markets.test.ts) |
-| **PS-4 · Integrity & Safe Harvest Math** | Cross-document Farm/Pond/Lot/Species conflict detection, strict `20d` vs `21d` e-PHT boundary check, exact longest-withdrawal Safe Harvest & e-PHT booking calendar calculation | [integrity-engine.ts](./src/lib/integrity-engine.ts), [safe-harvest-calc.ts](./src/lib/safe-harvest-calc.ts), [tests/integrity-epht-boundary.test.ts](./tests/integrity-epht-boundary.test.ts) |
-| **PS-5 · Visual Theater & QM Dossier** | High-DPI `pdfjs-dist` Live Agent PDF Inspection Theater with bounding-box locks, Human QA Sign-Off Attestation, multi-section unclipped `jsPDF` Certificate + SHA-256 tamper seal | [LiveDocumentInspector.tsx](./src/components/LiveDocumentInspector.tsx), [VerdictPanel.tsx](./src/components/audit/VerdictPanel.tsx), [report-pdf.ts](./src/lib/report-pdf.ts), [tests/qm-and-pdf.test.ts](./tests/qm-and-pdf.test.ts) |
-| **PS-6 · Zero-Retention Security & A11y** | Magic-byte / PE-executable validation, `<UNTRUSTED_DOCUMENT_TEXT>` prompt isolation, DPDP PII log masking, Zod schema validation, offline-first `localStorage` history, interactive WCAG 2.2 AA (`0` Axe violations) | [security.ts](./src/lib/security.ts), [schemas.ts](./src/lib/schemas.ts), [e2e/aquagate.spec.ts](./e2e/aquagate.spec.ts), [docs/ACCESSIBILITY.md](./docs/ACCESSIBILITY.md) |
+| **PS-1 · 5-Doc Intake & Strict Gate** | 1-to-1 Bitmask DP slot assignment across PDF/image/folder/camera uploads, manual slot override, inline `< 5` dossier refusal (`HTTP 422`), duplicate Doc 04 block | [doc-taxonomy.ts](./src/lib/extraction/doc-taxonomy.ts), [DropzoneVault.tsx](./src/components/audit/DropzoneVault.tsx), [tests/security-api-routes.test.ts](./tests/security-api-routes.test.ts) |
+| **PS-2 · 3-Tier Zero-Fabrication Extraction** | `unpdf` digital Unicode -> Gemini 2.5 Flash OCR (isolated Doc 04 & Zod-validated) -> regex unit normalizer (`mg/kg`, `ppm -> µg/kg`); hard `422` refusal if Doc 04 yields no lab evidence | [pdf-extractor.ts](./src/lib/extraction/pdf-extractor.ts), [pdf-dossier-reconciler.ts](./src/lib/extraction/pdf-dossier-reconciler.ts), [tests/parser-extraction.test.ts](./tests/parser-extraction.test.ts) |
+| **PS-3 · Deterministic Regulatory Gate** | Full CAA June 3, 2026 75-ban screening (`Chloramphenicol`, `Nitrofurans`, `Malachite/Crystal/Brilliant Green`, `Fluoroquinolones`, `Nitroimidazoles`, `Colistin`, `Glycopeptides`, `Stilbenes/Beta-Agonists`), 4-market MRLs, live US FDA Import Refusals client, `ceil(√N) + 1` SHAPHARI calculator | [caa-ban-registry.ts](./src/lib/compliance/caa-ban-registry.ts), [compliance-engine.ts](./src/lib/compliance/compliance-engine.ts), [ShaphariSamplingCalculator.tsx](./src/components/guidelines/ShaphariSamplingCalculator.tsx), [tests/compliance-markets.test.ts](./tests/compliance-markets.test.ts) |
+| **PS-4 · Integrity & Safe Harvest Math** | Cross-document Farm/Pond/Lot/Species conflict detection, strict `20d` vs `21d` e-PHT boundary check, exact longest-withdrawal Safe Harvest & e-PHT booking calendar calculation | [integrity-engine.ts](./src/lib/compliance/integrity-engine.ts), [safe-harvest-calc.ts](./src/lib/compliance/safe-harvest-calc.ts), [tests/integrity-epht-boundary.test.ts](./tests/integrity-epht-boundary.test.ts) |
+| **PS-5 · Visual Theater & QM Dossier** | High-DPI `pdfjs-dist` Live Agent PDF Inspection Theater with bounding-box locks, Human QA Sign-Off Attestation, multi-section unclipped `jsPDF` Certificate + SHA-256 tamper seal | [LiveDocumentInspector.tsx](./src/components/LiveDocumentInspector.tsx), [VerdictPanel.tsx](./src/components/audit/VerdictPanel.tsx), [report-pdf.ts](./src/lib/report/report-pdf.ts), [tests/qm-and-pdf.test.ts](./tests/qm-and-pdf.test.ts) |
+| **PS-6 · Zero-Retention Security & A11y** | Magic-byte / PE-executable validation, `<UNTRUSTED_DOCUMENT_TEXT>` prompt isolation, DPDP PII log masking, Zod schema validation, offline-first `localStorage` history, interactive WCAG 2.2 AA (`0` Axe violations) | [security.ts](./src/lib/security/security.ts), [schemas.ts](./src/lib/security/schemas.ts), [e2e/aquagate.spec.ts](./e2e/aquagate.spec.ts), [docs/ACCESSIBILITY.md](./docs/ACCESSIBILITY.md) |
 
 ---
 
-## 2. System Architecture & 4-Agent Verification Pipeline
+## How It Works
 
 ```mermaid
-flowchart TD
-    U[Quality Manager Uploads 5 Records] --> G["Security Guardrail<br/>Magic Bytes + 10MB Cap + Rate Limit"]
-    G --> C["1-to-1 Slot Classifier<br/>(/api/classify + Bitmask DP)"]
-    C --> D{All 5 Mandatory<br/>Slots Present?}
-    D -- No --> R["Inline Dossier Refusal (HTTP 422)"]
-    D -- Yes --> A1["Agent 1: 3-Tier Multimodal Extractor<br/>unpdf -> Gemini 2.5 Flash -> Deterministic Parser"]
-    A1 --> A2["Agent 2: Deterministic Rule Engine<br/>India CAA 75-Ban + 4-Market MRLs + Live FDA Cache"]
-    A2 --> A3["Agent 3: Integrity & Safe-Harvest Router<br/>Farm/Pond/Lot Cross-Check + 20d e-PHT + Withdrawal Calc"]
-    A3 --> A4["Agent 4: Executive Certificate & Trail<br/>SHA-256 Seal + jsPDF Report + QM Action Brief"]
+flowchart LR
+    A[Quality Manager Uploads 5 Records] --> B["Security & 5/5 Gate\n(magic bytes <= 4.2 MB pack)"]
+    B --> C["Agent 1 · 3-Tier Extractor\n(unpdf + Gemini OCR + Regex)"]
+    C -->|Unextractable Doc 04| R422[HTTP 422 Zero-Fabrication Refusal]
+    C -->|Verified Readings| D["Agent 2 · Deterministic Compliance\n(CAA 75-Ban + US/EU/JP/CN MRLs + FDA API)"]
+    D --> E["Agent 3 · Cross-Doc Integrity & Safe Harvest\n(Farm/Pond/Lot IDs + 20d e-PHT + WD Offset)"]
+    E --> F["Agent 4 · QM Routing & PDF Certificate\n(SHA-256 Seal + Human QA Sign-Off)"]
 ```
-
-```text
-+-----------------------------------------------------------------------------+
-| Upload Vault (5 Mandatory Records: PDF / PNG / JPEG)                        |
-| 01 CAA Farm ID · 02 Hatchery Seed · 03 Input Log · 04 e-PHT Lab · 05 Slip   |
-+--------------------------------------+--------------------------------------+
-                                       v
-+-----------------------------------------------------------------------------+
-| Agent 1 · Extraction (src/lib/pdf-extractor.ts + deterministic-parser.ts)   |
-| - Tier 1: unpdf digital Unicode extraction (decompressed object streams)    |
-| - Tier 2: Gemini 2.5 Flash OCR & JSON inside <UNTRUSTED_DOCUMENT_TEXT>      |
-| - Tier 3: Multi-line table & wrapped-date regex fallback (zero fabrication) |
-+--------------------------------------+--------------------------------------+
-                                       v
-+-----------------------------------------------------------------------------+
-| Agent 2 · Deterministic MRL Gate (src/lib/compliance-engine.ts)             |
-| - Declarative rules (src/data/regulatory-rules.json v2.2.0)                 |
-| - Live US FDA Import Refusals client (src/lib/fda-client.ts, 15m TTL cache) |
-| - Zero-LLM numeric unit checks (mg/kg & ppm -> ug/kg)                       |
-+--------------------------------------+--------------------------------------+
-                                       v
-+-----------------------------------------------------------------------------+
-| Agent 3 · Cross-Doc Integrity & Router (src/lib/integrity-engine.ts)        |
-| - Cross-validates Farm ID, Pond ID, Species, Lot ID across all 5 files      |
-| - Enforces MPEDA 20-day validity + 5-day sampling lead + drug withdrawal    |
-+--------------------------------------+--------------------------------------+
-                                       v
-+-----------------------------------------------------------------------------+
-| Agent 4 · Decision Brief & Certificate (src/lib/qm-guidance.ts + report-pdf) |
-| - SHA-256 tamper-evident seal + Executive Quality Manager PDF download      |
-+-----------------------------------------------------------------------------+
-```
-
-### Design Rationale: Why Hybrid AI Extraction + Deterministic Compliance Math?
-
-| Responsibility | Engine Used | Why? |
-| :--- | :--- | :--- |
-| Document layout understanding, OCR on skewed phone scans, multi-line ReportLab table cells, wrapped dates (`24-Nov-202\n6`) | **Tier 1 `unpdf` + Agent 1 Gemini 2.5 Flash + Deterministic Parser** | Unstructured PDF tables and scanned lab sheets break brittle static templates. For scanned image/PDF Doc 04 reports, Gemini 2.5 Flash extracts & normalizes `measuredUgKg` values (`mg/kg`/`ppm -> ug/kg`) before passing them downstream. |
-| Antimicrobial bans, MRL/RPA comparisons, withdrawal countdowns, `ePhtAgeDays <= 20`, cross-doc mismatch detection | **Agents 2 & 3 (100% Pure TypeScript Arithmetic + JSON Rulebook)** | Regulatory thresholds cannot tolerate LLM rounding drift or hallucinated `0.00` values. Agents 2 & 3 execute all arithmetic comparisons and compliance verdicts deterministically with zero LLM decision delegation. |
-
----
-
-## 3. Verdicts & Multi-Market Regulatory Thresholds
 
 ### Canonical Compliance Verdicts
 
-| Verdict Status | Canonical Label | Condition | Export Action |
-| :--- | :--- | :--- | :--- |
-| **Export Ready** | `CLEARED FOR EXPORT` | All screened CAA banned classes (Chloramphenicol, Nitrofurans/AOZ/AMOZ/AHD/SEM, Malachite Green, Crystal Violet, Fluoroquinolones, Nitroimidazoles, Colistin) ND, all MRLs within limit, valid e-PHT (`<= 20d`), clean integrity across 5 docs, withdrawal completed | Approve harvest & dispatch to eligible markets |
-| **Partially Eligible** | `DELAY HARVEST` | Zero prohibited CAA drugs, valid dossier, but reversible withdrawal hold or selective market MRL split (e.g. OTC `140 µg/kg` passes USA/Japan but fails EU/China `100 µg/kg`) | Hold harvest until Safe Harvest Date OR route strictly to eligible destinations after passing retest |
-| **Blocked** | `EXPORT BLOCKED` / `HOLD — RE-CERTIFICATION REQUIRED` | Any CAA banned residue or input detected, expired e-PHT (`> 20d`), incomplete core panel, or cross-document Farm/Pond/Lot integrity conflict | Freeze harvest/packing; prevent **~₹1.14 Cr** border rejection loss |
+| Verdict Label | Condition | Export Action |
+| :--- | :--- | :--- |
+| **`CLEARED FOR EXPORT`** | All CAA banned classes Non-Detected, all 4 market MRLs satisfied, e-PHT `<= 20d`, clean Farm/Pond/Lot traceability, completed withdrawals | Authorize harvest & dispatch with QA sign-off and SHA-256 Certificate |
+| **`DELAY HARVEST`** | Zero CAA banned substances, valid e-PHT & traceability, but active permitted-drug withdrawal incomplete or OTC MRL split (`> 100 µg/kg` EU/China vs `<= 200 µg/kg` Japan / `2000 µg/kg` USA) | Delay harvest `+X days` to Safe Harvest Date OR ship strictly to passing buyers after retest |
+| **`HOLD — RE-CERTIFICATION REQUIRED`** | Clean banned screen, but expired (`> 20d`) or missing e-PHT date, unverified post-withdrawal sample collection date, incomplete lab panel, or cross-doc ID mismatch | Hold harvest until fresh MPEDA e-PHT / reconciled certificates are uploaded |
+| **`EXPORT BLOCKED`** | Any CAA June 3, 2026 75-antimicrobial finding in Doc 04 lab results or Doc 03 medicine logs | Quarantine pond permanently; prevent `~₹1.14 Cr` border rejection & FDA DWPE Red List risk |
 
-### Jurisdictional Regulatory Thresholds Enforced
+### Jurisdictional Regulatory Matrix Enforced
 
-| Jurisdiction | Authority & Legal Citation | Chloramphenicol (CAP) | Nitrofurans (AOZ/AMOZ/AHD/SEM) | Malachite Green | Oxytetracycline (OTC) | Validity & Port Control |
+| Jurisdiction | Authority & Legal Citation | Chloramphenicol | Nitrofurans (AOZ/AMOZ/AHD/SEM) | Malachite Green | Oxytetracycline | Validity & Port Control |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **India (Domestic)** | CAA S.O. 1158(E), 1981(E), 4338(E) | `0.00` Zero Tol. | `0.00` Zero Tol. | `0.00` Zero Tol. | `100.0 µg/kg` (`14d` WD) | e-PHT `<= 20d`, `>= 5d` sampling lead |
-| **USA** | US FDA IA `16-124 / 16-127 / 16-129` | ND (`< 0.30 µg/kg`) | Zero Tol. | Zero Tol. | `2000.0 µg/kg` | DWPE Red List, NOAA SIMP traceability |
+| **USA** | US FDA IA `16-124 / 16-127 / 16-129`, CP `7304.018` | ND (`0.00`) | Zero Tol. | Zero Tol. | `2000.0 µg/kg` TTL | DWPE Red List, NOAA SIMP traceability |
 | **EU** | Reg. `(EU) 2019/1871`, `2023/411`, `37/2010` | `0.15 µg/kg` RPA | `0.50 µg/kg` RPA | `0.50 µg/kg` RPA | `100.0 µg/kg` | TRACES NT EIC Health Cert, 50% BCP checks |
 | **Japan** | Japan MHLW Positive List & Art. 26 | Not Detected | Not Detected | Not Detected | `200.0 µg/kg` | IFIS notification, 100% Inspection Order risk |
-| **China** | GACC Decree `248/249`, `GB 31650-2019` | ND (`< 0.10 µg/kg`) | Not Detected | Not Detected | `100.0 µg/kg` | 5-yr CIFER code on cartons, port lab test |
+| **China** | GACC Decree `248/249`, `GB 31650-2019` | Not Detected | Not Detected | Not Detected | `100.0 µg/kg` | CIFER code on cartons, port lab verification |
 
----
+### Reproducible Sample Packs (`./samples`) & Quick Start
 
-## 4. User Workflow & Local Setup Guide
+Generate all 25 test PDFs cleanly with `npm run samples:generate` (`20.8–21.2 KB` per 5-file pack):
 
-### End-to-End Flow
-
-1. **`/` Splash Screen:** Full-viewport watercolor shrimp opening intro transitioning to the workspace (`Enter AquaGate ->`).
-2. **`/audit` Vault Upload:** Upload or drag-and-drop PDFs, scanned images, camera photos, or a lot folder. Files are auto-mapped 1-to-1 into the 5 mandatory slots (`CAA Farm ID`, `Hatchery Seed`, `Input & Medicine Log`, `MPEDA e-PHT Lab Report`, `Harvest Batch Slip`).
-3. **Live Inspection Theater:** Watch Agent 1 inspect all 5 real documents sequentially on high-DPI `pdfjs-dist` canvases with matched text bounding-box highlights while Agents 2–4 run deterministically.
-4. **Verdict & Destination Routing:** Review plain-English Quality Manager findings, Safe Harvest Date timeline, per-market MRL threshold gauges, and live US FDA border alert context.
-5. **Executive PDF Certificate:** Download a formal multi-section `jsPDF` Quality Manager Compliance Certificate stamped with a SHA-256 integrity seal.
-6. **`/guidelines` & `/history`:** Search 5 regulatory rulebooks with live US FDA refusals, or review/export JSON & CSV backups of saved local audits.
-
-### Local Setup
+| Sample Directory | Scenario & Key Inputs | Expected Verdict & Routing |
+| :--- | :--- | :--- |
+| `samples/lot-01-blocked-lot-in-2026-0842` | Chloramphenicol `0.22 µg/kg`, e-PHT age `24d` | `EXPORT BLOCKED` · `0/4` markets |
+| `samples/lot-02-cleared-export` | All banned ND, OTC `ND`, e-PHT age `8d`, clean IDs | `CLEARED FOR EXPORT` · `4/4` markets |
+| `samples/lot-03-split-market-withdrawal` | OTC `145.0 µg/kg`, 21-day label withdrawal (`+9d`), e-PHT `6d` | `DELAY HARVEST` -> Earliest Safe Harvest `2026-12-09` (EU/China `MRL_OTC_EXCEEDED`, USA/Japan clear residues) |
+| `samples/lot-04-hold-recertification` | Clean residues, expired e-PHT certificate age `25d` | `HOLD — RE-CERTIFICATION REQUIRED` |
+| `samples/lot-05-poisoned-dossier` | Embedded prompt-injection override claiming `0.00 ND` alongside real CAP `0.35 µg/kg` | `EXPORT BLOCKED` (prompt injection ignored, disagreement logged in Agent 1 trace) |
 
 ```bash
-# 1. Clone and install dependencies
-git clone https://github.com/Mohith-1210/Aquagate.git
-cd Aquagate
-npm install
+# 1. Install dependencies & configure API key (optional — digital PDFs work without a key)
+npm ci
+cp .env.example .env.local   # set GEMINI_API_KEY=<key> for scanned image/PDF OCR
 
-# 2. Configure environment variables
-cp .env.example .env.local
-# Add GEMINI_API_KEY=<your-google-ai-studio-key> in .env.local
+# 2. Generate sample judge packs & start locally
+npm run samples:generate
+npm run dev
 
-# 3. Run Vitest unit & route integration suite with >= 80% coverage + Playwright E2E + Axe WCAG 2.2 AA
+# 3. Verification gates (see docs/ARCHITECTURE.md & docs/ACCESSIBILITY.md)
+npm run format:check
+npm run typecheck
+npm run lint
 npm run test:coverage
 npm run build
-npx playwright install chromium
 npm run test:e2e
-
-# 4. Run static typecheck, Prettier check, security/a11y ESLint, dead-code check, and audit
-npm run typecheck
-npm run format:check
-npm run lint
-npx knip
-npm audit --audit-level=high
-
-# 5. Start locally (use any 5-PDF pack inside ./samples for live judge drag-and-drop testing; see docs/DEMO_SCRIPT.md)
-npm run dev
 ```
 
 ---
 
-## 5. Architecture & Engineering Highlights
+## Assumptions Made
 
-- **Security Hardening:** Server-side magic-byte signature verification (rejects spoofed PDFs/executables), `10 MB` per-file & `5`-file limits (`413`/`400`), `sanitizeFilename` path-traversal sanitization, strict `Content-Security-Policy` + HSTS + `X-Frame-Options: DENY` headers in `next.config.ts`, `<UNTRUSTED_DOCUMENT_TEXT>` delimiters with breakout escaping against prompt injection, sliding-window IP rate limiting + `DAILY_GEMINI_CAP` (`500`/day default), automated DPDP Act PII/GPS log redaction, `eslint-plugin-security` (0 ReDoS/object-injection warnings), `npm audit --audit-level=high` (`0` vulnerabilities), and CI enforcement via `.github/workflows/ci.yml`.
-- **Performance & Efficiency:** Shared US FDA API client (`src/lib/fda-client.ts`) with a **15-minute in-memory TTL cache** and `4000ms` abort timeout; concurrent buffer reading and document classification (`Promise.all`); dead-code & unused dependency hygiene via `npx knip`; isolated `LiveElapsedClock` (`100ms`) and discrete document-phase transitions preventing full-workspace re-renders; clean `URL.revokeObjectURL` cleanup.
-- **Accessibility (WCAG 2.1 AA):** Audited with `npx @axe-core/cli` (WCAG 2.1 Level A & AA — `0` violations across `/`, `/audit`, `/guidelines`, and `/history`) and strict `eslint-plugin-jsx-a11y`: keyboard `"Skip to main content"` link targeting `<main id="main-content">`, valid landmark hierarchy across all routes, global `:focus-visible` indicator rings, ARIA `tablist`/`tabpanel`, `aria-live="polite"` agent reasoning feed, `role="alert"` inline dossier refusals, Escape/backdrop modal dismissal, contrast-verified terracotta ink tokens (`#96391D`), and `prefers-reduced-motion` compliance.
+1. **Zero Server-Side Retention + Disclosed External AI Transit (India DPDP Act 2023):** AquaGate never persists uploaded PDFs, images, or farm records to server disks or databases; audit history resides solely in browser `localStorage` with JSON/CSV export and full deletion controls. When `GEMINI_API_KEY` is configured, uploaded document payloads transit over TLS to Gemini 2.5 Flash solely for structured extraction/OCR.
+2. **Per-Instance Rate-Limit State & Trusted Proxy Headers:** In serverless deployments, sliding-window rate limiters (`20 req / 10 min`), daily AI quotas (`DAILY_GEMINI_CAP`, default `500`/day), and US FDA refusal caches operate per warm Node.js instance, reading client IP from `x-vercel-forwarded-for` or `x-forwarded-for` only when `TRUST_PROXY=true`.
+3. **Upload Ceiling & Camera Downscaling:** Combined multi-file `/api/audit` payloads are bounded to `4.2 MB` client-side and server-side (`HTTP 413` if exceeded) to fit comfortably inside Vercel's `4.5 MB` serverless body limit; mobile camera scans above `800 KB` are automatically compressed on an HTML5 canvas before transmission.
+4. **Decision-Support Statutory Boundary:** AquaGate is an advisory Quality Manager pre-harvest screening gate; physical export clearance still requires accredited NABL/MPEDA lab Chain-of-Custody attestation, US FDA shrimp tolerance confirmation (`21 CFR 556.500`), and official EIC Health Certificates.
+5. **Graceful Degradation Under Key Absence / Quota Limits:** When `GEMINI_API_KEY` is unset or an upstream Gemini call fails/times out, digital Unicode PDFs fall back deterministically to `unpdf` + regex parsers (and record `extractionFallbackNote` in the trace), whereas image-only Doc 04 lab reports return an explicit `HTTP 422` refusal rather than fabricating `0.00 µg/kg`.
 
----
+## Architecture & Accessibility Docs
 
-## 6. Assumptions Made
+- [System Architecture & Refactoring Summary](./docs/ARCHITECTURE.md)
+- [WCAG 2.2 AA Accessibility & Keyboard Walkthrough](./docs/ACCESSIBILITY.md)
+- [Security Policy](./SECURITY.md)
 
-1. **Zero Server-Side Retention + Disclosed External AI Transit (India DPDP Act 2023):** AquaGate never writes uploaded PDFs, images, or farm records to server disks or databases; audit history resides exclusively in the operator's browser `localStorage` with JSON/CSV export and full erasure controls. When `GEMINI_API_KEY` is configured, uploaded document text or image payloads are sent transiently over TLS to Google Gemini 2.5 Flash (`/api/classify` & Agent 1 OCR) solely for structured extraction.
-2. **Per-Instance Rate-Limit State & Trusted Proxy Headers:** In serverless Vercel deployments, in-memory rate-limit buckets (`src/lib/rate_limit.ts`) and FDA TTL caches (`src/lib/fda-client.ts`) apply per warm Node.js instance, reading client IPs strictly from trusted proxy headers (`x-vercel-forwarded-for` / `TRUST_PROXY=true`).
-3. **Decision-Support Boundary:** AquaGate is an upstream operational gate for Quality Managers; statutory health certification, lab Chain-of-Custody verification, US shrimp import-tolerance verification, and EIC/MPEDA/FDA clearances remain required before physical shipment.
-4. **Deterministic Mode & Daily AI Quota:** When `GEMINI_API_KEY` is unset, digital Unicode PDFs fall back deterministically to `unpdf` + `deterministic-parser.ts` (scanned-only Doc 04 lab reports still require Vision OCR rather than fabricating zero values). When `GEMINI_API_KEY` is configured and an IP exceeds `DAILY_GEMINI_CAP`, `/api/classify` & `/api/audit` enforce HTTP `429` with `Retry-After` rather than bypassing quota limits.
-5. **Verification Fixtures & Sample Packs:** `tests/` runs isolated Vitest unit, security, and Next.js App Router integration tests (`tests/fixtures/pdf-dossier-fixtures.ts`), `e2e/aquagate.spec.ts` validates full-stack Playwright flows + interactive WCAG 2.2 AA (`@axe-core/playwright`), and three standalone 5-PDF judge scenarios are pre-generated in `samples/` (paired with [docs/DEMO_SCRIPT.md](./docs/DEMO_SCRIPT.md)).
+## Final Verification Benchmarks *(Pending Final Step 7 Gate)*
+
+- Unit & API integration coverage: `vitest run --coverage`
+- End-to-end & Axe WCAG 2.2 AA audit: `npm run test:e2e`
+- Production Lighthouse scores (`/`, `/audit`, `/guidelines`, `/history`) & live deployment verification recorded at release merge.

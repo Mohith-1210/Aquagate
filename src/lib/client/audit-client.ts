@@ -1,5 +1,6 @@
 /** @module client — Browser-only upload batching, folder intake helpers, and validated localStorage history persistence. */
 import type { UploadedDocumentItem } from "@/lib/client/directory-upload";
+import { MAX_CLIENT_DOSSIER_BYTES, downscaleCameraImageIfNeeded } from "@/lib/client/image-downscale";
 import { assignOptimalOneToOneSlots } from "@/lib/extraction/doc-taxonomy";
 import type {
   AuditRunResult,
@@ -72,14 +73,23 @@ export type DossierAuditOutcome =
 export async function submitDossierAuditRequest(
   docsToSubmit: UploadedDocumentItem[]
 ): Promise<DossierAuditOutcome> {
+  const preparedFiles = await Promise.all(docsToSubmit.map((doc) => downscaleCameraImageIfNeeded(doc.file)));
+  const totalBytes = preparedFiles.reduce((acc, f) => acc + f.size, 0);
+  if (totalBytes > MAX_CLIENT_DOSSIER_BYTES) {
+    throw new Error(
+      `Combined dossier upload (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) exceeds the 4.2 MB upload limit. Upload compressed PDFs or clear extra large scans.`
+    );
+  }
+
   const fd = new FormData();
   const slotOrder: string[] = [];
   const manifestMap = new Map<string, string>();
-  for (const doc of docsToSubmit) {
-    fd.append("files", doc.file);
+  docsToSubmit.forEach((doc, idx) => {
+    const uploadFile = preparedFiles.at(idx) ?? doc.file;
+    fd.append("files", uploadFile);
     slotOrder.push(doc.docType);
-    manifestMap.set(doc.name, doc.docType);
-  }
+    manifestMap.set(uploadFile.name, doc.docType);
+  });
   fd.append("slotOrder", JSON.stringify(slotOrder));
   fd.append("slotManifest", JSON.stringify(Object.fromEntries(manifestMap)));
 

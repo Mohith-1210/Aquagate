@@ -143,6 +143,65 @@ function extractGeminiItemCanonKey(item: GeminiLabItem): CanonicalAnalyteKey | n
   return normalizeGeminiKey(rawKey);
 }
 
+function detectAnalyteDisagreement(
+  canon: CanonicalAnalyteKey,
+  detVal: number,
+  reading: { hasFiniteVal: boolean; val: number; rawStatus?: string }
+): string | null {
+  if (detVal > 0 && (reading.val < detVal * 0.99 || reading.rawStatus === "nd")) {
+    return `Doc 04 ${canon}: Deterministic parser read ${detVal.toFixed(2)} µg/kg while Gemini reported ${reading.val.toFixed(2)} µg/kg (${reading.rawStatus ?? "numeric"}) — retained stricter ${detVal.toFixed(2)} µg/kg`;
+  }
+  if (detVal === 0 && reading.val > 0) {
+    return `Doc 04 ${canon}: Gemini reported ${reading.val.toFixed(2)} µg/kg vs deterministic 0.00 µg/kg — flagged for QA review`;
+  }
+  return null;
+}
+
+function recordAnalyteDisagreement(
+  canon: CanonicalAnalyteKey,
+  detAnalytesMap: Record<CanonicalAnalyteKey, number>,
+  reading: { hasFiniteVal: boolean; val: number; rawStatus?: string },
+  disagreements: string[]
+): void {
+  const detVal = new Map<string, number>(Object.entries(detAnalytesMap)).get(canon) ?? 0;
+  const conflictMsg = detectAnalyteDisagreement(canon, detVal, reading);
+  if (conflictMsg && !disagreements.includes(conflictMsg)) disagreements.push(conflictMsg);
+}
+
+function passesDoc04ContentGates(
+  item: GeminiLabItem,
+  canon: CanonicalAnalyteKey,
+  reading: { val: number; rawStatus?: string },
+  opts: {
+    doc04Id: string;
+    doc04Base: string;
+    nonDoc04Names: Set<string>;
+    doc04IsScanned: boolean;
+    checkDigitalTrace: boolean;
+    doc04Flat: string;
+    detAnalytesMap: Record<CanonicalAnalyteKey, number>;
+    detGlobalNdSummary: boolean;
+  }
+): boolean {
+  if (
+    !opts.doc04IsScanned &&
+    !itemMatchesDoc04Boundary(item, opts.doc04Id, opts.doc04Base, opts.nonDoc04Names)
+  ) {
+    return false;
+  }
+  return (
+    !opts.checkDigitalTrace ||
+    hasDoc04DigitalContentTrace(
+      opts.doc04Flat,
+      canon,
+      reading.rawStatus,
+      reading.val,
+      opts.detAnalytesMap,
+      opts.detGlobalNdSummary
+    )
+  );
+}
+
 function applySingleGeminiLabItem(
   item: GeminiLabItem,
   opts: {
@@ -156,31 +215,16 @@ function applySingleGeminiLabItem(
     detGlobalNdSummary: boolean;
   },
   mergedAnalytesMap: Record<CanonicalAnalyteKey, number>,
-  geminiExplicitKeys: Set<CanonicalAnalyteKey>
+  geminiExplicitKeys: Set<CanonicalAnalyteKey>,
+  disagreements: string[]
 ): boolean {
   const canon = extractGeminiItemCanonKey(item);
   if (!canon) return false;
-  if (
-    !opts.doc04IsScanned &&
-    !itemMatchesDoc04Boundary(item, opts.doc04Id, opts.doc04Base, opts.nonDoc04Names)
-  )
-    return false;
-
   const reading = parseValidatedReadingValue(item);
   if (!reading) return false;
-  if (
-    opts.checkDigitalTrace &&
-    !hasDoc04DigitalContentTrace(
-      opts.doc04Flat,
-      canon,
-      reading.rawStatus,
-      reading.val,
-      opts.detAnalytesMap,
-      opts.detGlobalNdSummary
-    )
-  ) {
-    return false;
-  }
+
+  recordAnalyteDisagreement(canon, opts.detAnalytesMap, reading, disagreements);
+  if (!passesDoc04ContentGates(item, canon, reading, opts)) return false;
 
   if (reading.hasFiniteVal) updateMaxAnalyteRecord(mergedAnalytesMap, canon, reading.val);
   const isExplicit = item.explicitlyPrinted === true && (reading.hasFiniteVal || reading.rawStatus === "nd");
@@ -203,6 +247,7 @@ export function reconcileLabAnalytesFromGemini(params: {
   mergedAnalytesMap: Record<CanonicalAnalyteKey, number>;
   geminiExplicitKeys: Set<CanonicalAnalyteKey>;
   geminiFoundLabEvidence: boolean;
+  disagreements: string[];
 } {
   const {
     labCandidateSource,
@@ -217,6 +262,7 @@ export function reconcileLabAnalytesFromGemini(params: {
   } = params;
   const mergedAnalytesMap: Record<CanonicalAnalyteKey, number> = { ...detAnalytesMap };
   const geminiExplicitKeys = new Set<CanonicalAnalyteKey>();
+  const disagreements: string[] = [];
   let geminiFoundLabEvidence = false;
   const doc04Base = doc04Name.trim().toLowerCase();
   const checkDigitalTrace = !doc04IsScanned && Boolean(doc04?.isDigitalText);
@@ -235,7 +281,8 @@ export function reconcileLabAnalytesFromGemini(params: {
         detGlobalNdSummary,
       },
       mergedAnalytesMap,
-      geminiExplicitKeys
+      geminiExplicitKeys,
+      disagreements
     );
     if (found) geminiFoundLabEvidence = true;
   }
@@ -248,7 +295,7 @@ export function reconcileLabAnalytesFromGemini(params: {
     mergedAnalytesMap.sem
   );
 
-  return { mergedAnalytesMap, geminiExplicitKeys, geminiFoundLabEvidence };
+  return { mergedAnalytesMap, geminiExplicitKeys, geminiFoundLabEvidence, disagreements };
 }
 
 /** Builds normalized `ExtractedAnalyte[]` output rows from reconciled values. */

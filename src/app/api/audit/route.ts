@@ -15,6 +15,7 @@ import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit
 import { SlotManifestSchema, SlotOrderSchema } from "@/lib/security/schemas";
 import {
   MAX_FILES_PER_REQUEST,
+  MAX_TOTAL_DOSSIER_BYTES,
   checkCorsOrigin,
   corsOptionsResponse,
   createRequestId,
@@ -26,6 +27,8 @@ import {
   withCorsHeaders,
 } from "@/lib/security/security";
 import type { IncompleteDossierResponse, MandatoryDocKey } from "@/types/audit";
+
+export const maxDuration = 30;
 
 export function OPTIONS(request: Request) {
   return corsOptionsResponse(request);
@@ -88,6 +91,21 @@ async function classifyAndValidateUploads(
   const uploadedBuffers = await Promise.all(
     uploadedFiles.map(async (file, idx) => ({ file, idx, buffer: Buffer.from(await file.arrayBuffer()) }))
   );
+
+  const totalBytes = uploadedBuffers.reduce((acc, item) => acc + item.buffer.length, 0);
+  if (totalBytes > MAX_TOTAL_DOSSIER_BYTES) {
+    logger.warn("/api/audit", "dossier_payload_too_large", requestId, { totalBytes });
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error: `Total dossier upload size (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) exceeds the 4.2 MB aggregate request limit.`,
+          requestId,
+        },
+        { status: 413 }
+      ),
+    };
+  }
 
   const entries: ExtractedDocBufferEntry[] = [];
   const presentSet = new Set<MandatoryDocKey>();

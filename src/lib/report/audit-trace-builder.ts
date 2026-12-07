@@ -160,6 +160,8 @@ export function buildAuditRunResult(params: {
           oxytetracycline: otcReading,
         },
         pageCitations: extracted.pageCitations,
+        extractionDisagreements: extracted.extractionDisagreements,
+        extractionFallbackNote: extracted.extractionFallbackNote,
       },
     },
     {
@@ -227,6 +229,8 @@ export function buildAuditRunResult(params: {
         verdictStatus: integrity.verdictStatus,
         sha256Seal,
         pdfReady: true,
+        humanInTheLoopBoundary:
+          "Advisory decision-support certificate; statutory release requires licensed Quality Manager / MPEDA attestation.",
       },
     },
   ];

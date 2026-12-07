@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/security/logger";
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per individual upload check
+export const MAX_TOTAL_DOSSIER_BYTES = 4_404_019; // 4.2 MB aggregate cap under Vercel 4.5 MB body ceiling
 export const MAX_FILES_PER_REQUEST = 5;
 
 const ALLOWED_MIME_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/jpg"]);

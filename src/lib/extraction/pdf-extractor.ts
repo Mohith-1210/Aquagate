@@ -199,6 +199,8 @@ function assembleFinalExtractedLot(params: {
   mergedAnalytesMap: Record<CanonicalAnalyteKey, number>;
   geminiExplicitKeys: Set<CanonicalAnalyteKey>;
   anyScannedNeeded: boolean;
+  disagreements: string[];
+  fallbackNote?: string;
 }): ExtractedLotData {
   const {
     det,
@@ -212,6 +214,8 @@ function assembleFinalExtractedLot(params: {
     mergedAnalytesMap,
     geminiExplicitKeys,
     anyScannedNeeded,
+    disagreements,
+    fallbackNote,
   } = params;
   const harvestDoc = tier1Docs.find((d) => d.docType === "harvest_slip");
   const { resolvedHarvestDate, harvestDateVerified, harvestDate } = resolveHarvestDateWithTrace(
@@ -262,8 +266,23 @@ function assembleFinalExtractedLot(params: {
     tonnageVerified,
     labDataExtracted: true,
     documentClaims: claimsList,
+    extractionDisagreements: disagreements.length > 0 ? disagreements : undefined,
+    extractionFallbackNote: fallbackNote,
     extractionSource: pickExtractionSource(gemini, geminiDoc04Isolated, anyScannedNeeded),
   };
+}
+
+function buildFallbackNote(
+  apiKey: string,
+  gemini: GeminiParsedResponse | null,
+  geminiDoc04Isolated: GeminiParsedResponse | null
+): string | undefined {
+  if (!apiKey)
+    return "Gemini API key unset; digital dossier extracted deterministically via unpdf + regex parsers.";
+  if (!gemini && !geminiDoc04Isolated) {
+    return "Gemini OCR unavailable or returned empty; digital dossier extracted deterministically via unpdf + regex parsers.";
+  }
+  return undefined;
 }
 
 async function runGeminiOcrTier(
@@ -277,10 +296,12 @@ async function runGeminiOcrTier(
   const doc04Id = doc04Idx >= 0 ? `doc-${doc04Idx + 1}` : "doc-4";
   const needGeneral = !doc04IsScanned || tier1Docs.some((d) => d.docType !== "mpeda_epht");
 
-  const [gemini, geminiDoc04Isolated] = await Promise.all([
+  const [generalRes, doc04Res] = await Promise.allSettled([
     needGeneral ? runGeminiStructuredAndOcrExtraction(tier1Docs, apiKey) : Promise.resolve(null),
     doc04IsScanned && doc04 ? runGeminiIsolatedDoc04Ocr(doc04, doc04Id, apiKey) : Promise.resolve(null),
   ]);
+  const gemini = generalRes.status === "fulfilled" ? generalRes.value : null;
+  const geminiDoc04Isolated = doc04Res.status === "fulfilled" ? doc04Res.value : null;
   hydrateInputsAndClaimsFromServer(gemini, tier1Docs);
   hydrateInputsAndClaimsFromServer(geminiDoc04Isolated, tier1Docs);
   return [gemini, geminiDoc04Isolated];
@@ -340,17 +361,18 @@ export async function extractStructuredDossier3Tier(
       doc04Flat
     );
 
-  const { mergedAnalytesMap, geminiExplicitKeys, geminiFoundLabEvidence } = reconcileLabAnalytesFromGemini({
-    labCandidateSource: doc04IsScanned ? geminiDoc04Isolated : gemini,
-    detAnalytesMap: det.analytesMap,
-    doc04,
-    doc04Id,
-    doc04Name,
-    doc04Flat,
-    doc04IsScanned,
-    nonDoc04Names,
-    detGlobalNdSummary,
-  });
+  const { mergedAnalytesMap, geminiExplicitKeys, geminiFoundLabEvidence, disagreements } =
+    reconcileLabAnalytesFromGemini({
+      labCandidateSource: doc04IsScanned ? geminiDoc04Isolated : gemini,
+      detAnalytesMap: det.analytesMap,
+      doc04,
+      doc04Id,
+      doc04Name,
+      doc04Flat,
+      doc04IsScanned,
+      nonDoc04Names,
+      detGlobalNdSummary,
+    });
 
   if (!det.labDataExtracted && !geminiFoundLabEvidence) {
     return { ok: false, status: 422, error: `Could not extract lab residue values from ${doc04Name}` };
@@ -368,6 +390,8 @@ export async function extractStructuredDossier3Tier(
     mergedAnalytesMap,
     geminiExplicitKeys,
     anyScannedNeeded: tier1Docs.some((d) => !d.isDigitalText),
+    disagreements,
+    fallbackNote: buildFallbackNote(apiKey, gemini, geminiDoc04Isolated),
   });
   return { ok: true, extracted, tier1Docs, analytesMap: mergedAnalytesMap };
 }
