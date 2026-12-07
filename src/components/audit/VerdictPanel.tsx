@@ -5,8 +5,8 @@ import { motion } from "framer-motion";
 import { AppIcon } from "@/components/AppIcon";
 import { MarketMrlThresholdBar } from "@/components/audit/MarketMrlThresholdBar";
 import { SafeHarvestTimelineCard } from "@/components/audit/SafeHarvestTimelineCard";
-import { buildQualityManagerBrief, formatTonnageMt } from "@/lib/qm-guidance";
-import { downloadAuditPdfReport } from "@/lib/report-pdf";
+import { buildQualityManagerBrief, formatTonnageMt } from "@/lib/guidance/qm-guidance";
+import { downloadAuditPdfReport } from "@/lib/report/report-pdf";
 import type { AuditRunResult, FdaRefusalsContext } from "@/types/audit";
 
 const HEADER_TONE = {

@@ -2,13 +2,18 @@ import {
   parseAnalyteReadings,
   type AnalyteParseDetail,
   type CanonicalAnalyteKey,
-} from "@/lib/analyte-parser";
-import { addDaysIso, diffCalendarDays, normalizeDateToIso, normalizeExtractedText } from "@/lib/date-utils";
+} from "@/lib/extraction/analyte-parser";
+import {
+  addDaysIso,
+  diffCalendarDays,
+  normalizeDateToIso,
+  normalizeExtractedText,
+} from "@/lib/extraction/date-utils";
 import {
   canonicalizeInputSubstanceName,
   extractCanonicalInputSubstanceNames,
   parseInputLogEntries,
-} from "@/lib/input-log-parser";
+} from "@/lib/extraction/input-log-parser";
 import type { DocumentClaimRecord, ExtractedAnalyte, ExtractedLotData, MandatoryDocKey } from "@/types/audit";
 
 export {

@@ -4,10 +4,10 @@ import {
   assignOptimalOneToOneSlots,
   classifyDocumentByContentAndName,
   extractReadableTextFromBuffer,
-} from "@/lib/document_parser";
-import { GeminiClassificationSchema } from "@/lib/schemas";
-import { logger } from "@/lib/logger";
-import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/rate_limit";
+} from "@/lib/extraction/document-parser";
+import { GeminiClassificationSchema } from "@/lib/security/schemas";
+import { logger } from "@/lib/security/logger";
+import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
 import {
   MAX_FILES_PER_REQUEST,
   checkCorsOrigin,
@@ -21,7 +21,7 @@ import {
   withCorsHeaders,
   withTimeoutAndSingleRetry,
   wrapUntrustedDocumentText,
-} from "@/lib/security";
+} from "@/lib/security/security";
 import type { ClassifyFileResult } from "@/types/audit";
 
 async function classifyWithGemini(

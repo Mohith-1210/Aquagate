@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import rules from "@/data/regulatory-rules.json";
-import { checkCorsOrigin, corsOptionsResponse, withCorsHeaders } from "@/lib/security";
+import { checkCorsOrigin, corsOptionsResponse, withCorsHeaders } from "@/lib/security/security";
 
 export function OPTIONS(request: Request) {
   return corsOptionsResponse(request);

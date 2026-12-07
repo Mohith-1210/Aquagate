@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { evaluateCompliance } from "@/lib/compliance-engine";
+import { evaluateCompliance } from "@/lib/compliance/compliance-engine";
 import {
   buildCandidateQueriesForDoc,
   formatMarketOutcomesLine,
   getAnalyteReadings,
-} from "@/lib/doc-highlight-queries";
-import { buildDocReasoningRows } from "@/lib/doc-reasoning-rows";
-import { evaluateIntegrityAndVerdict } from "@/lib/integrity-engine";
-import { buildQualityManagerBrief, formatDateHuman, formatTonnageMt } from "@/lib/qm-guidance";
-import { buildAuditPdfDocument } from "@/lib/report-pdf";
-import { sanitizePdfFilename, sanitizePdfText } from "@/lib/report-pdf-helpers";
+} from "@/lib/guidance/doc-highlight-queries";
+import { buildDocReasoningRows } from "@/lib/guidance/doc-reasoning-rows";
+import { evaluateIntegrityAndVerdict } from "@/lib/compliance/integrity-engine";
+import { buildQualityManagerBrief, formatDateHuman, formatTonnageMt } from "@/lib/guidance/qm-guidance";
+import { buildAuditPdfDocument } from "@/lib/report/report-pdf";
+import { sanitizePdfFilename, sanitizePdfText } from "@/lib/report/report-pdf-helpers";
 import type { AuditRunResult, ExtractedLotData } from "@/types/audit";
 
 function makeAuditRun(overrides: Partial<ExtractedLotData> = {}, customFiles?: string[]): AuditRunResult {

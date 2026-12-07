@@ -1,12 +1,12 @@
-import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_NAME_RX } from "@/lib/caa-ban-registry";
-import { addDaysIso, diffCalendarDays } from "@/lib/deterministic-parser";
+import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_NAME_RX } from "@/lib/compliance/caa-ban-registry";
+import { addDaysIso, diffCalendarDays } from "@/lib/extraction/deterministic-parser";
 import {
   formatDateHuman,
   getLabAnalyteValue,
   hasVerifiedEphtIssueDate,
   isLegacyEphtProvenanceUnknown,
   type QmFindingItem,
-} from "@/lib/qm-formatters";
+} from "@/lib/guidance/qm-formatters";
 import type { AuditRunResult, ExtractedInputUsage } from "@/types/audit";
 
 export interface QmBriefContext {

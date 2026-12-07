@@ -2,8 +2,8 @@
 
 import React from "react";
 import { AppIcon } from "@/components/AppIcon";
-import { MANDATORY_DOCS } from "@/lib/doc_taxonomy";
-import { CATEGORY_OVERRIDE_OPTIONS, type UploadedDocumentItem } from "@/lib/directory-upload";
+import { MANDATORY_DOCS } from "@/lib/extraction/doc-taxonomy";
+import { CATEGORY_OVERRIDE_OPTIONS, type UploadedDocumentItem } from "@/lib/client/directory-upload";
 import type { ClassifiedDocType, MandatoryDocKey } from "@/types/audit";
 
 /** 5-slot mandatory compliance dossier checklist with file preview, removal, and slot override controls. */

@@ -3,7 +3,7 @@ import {
   formatTonnageMt,
   hasVerifiedEphtIssueDate,
   isLegacyEphtProvenanceUnknown,
-} from "@/lib/qm-guidance";
+} from "@/lib/guidance/qm-guidance";
 import {
   formatAnalyteCell,
   formatMarketThresholdCell,
@@ -12,7 +12,7 @@ import {
   sanitizePdfFilename,
   sanitizePdfText,
   type PdfRenderContext,
-} from "@/lib/report-pdf-helpers";
+} from "@/lib/report/report-pdf-helpers";
 import type { AuditRunResult } from "@/types/audit";
 
 /** Renders top header banner + metadata card + color-toned verdict summary box cleanly across page boundaries. */

@@ -9,9 +9,9 @@ import {
   LIVE_INSPECTION_TOTAL_MS,
   buildCandidateQueriesForDoc,
   type InspectionDocInput,
-} from "@/lib/doc-highlight-queries";
-import { buildDocReasoningRows } from "@/lib/doc-reasoning-rows";
-import type { LocatedHighlightBox } from "@/lib/pdf-text-locator";
+} from "@/lib/guidance/doc-highlight-queries";
+import { buildDocReasoningRows } from "@/lib/guidance/doc-reasoning-rows";
+import type { LocatedHighlightBox } from "@/lib/extraction/pdf-text-locator";
 import type { AuditRunResult } from "@/types/audit";
 
 const MS_PER_DOCUMENT = LIVE_INSPECTION_TOTAL_MS / 5;
@@ -245,7 +245,7 @@ export function LiveDocumentInspector({
           >
             {isImageFile && imagePreviewUrl ? (
               <div className="relative inline-block max-w-full">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {/* eslint-disable-next-line @next/next/no-img-element -- Client-side blob ObjectURL scan cannot use Next.js Image loader */}
                 <img
                   src={imagePreviewUrl}
                   alt={activeDoc?.file.name ?? "Scanned document"}

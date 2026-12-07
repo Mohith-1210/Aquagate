@@ -3,7 +3,7 @@
 import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { LIVE_AGENT_TOTAL_MS } from "@/components/audit/MarketMrlThresholdBar";
-import { LIVE_AGENT_STAGES } from "@/lib/directory-upload";
+import { LIVE_AGENT_STAGES } from "@/lib/client/directory-upload";
 import type { AgentTraceStep } from "@/types/audit";
 
 /** Collapsible 4-agent execution timeline and raw JSON tool input/output inspector. */

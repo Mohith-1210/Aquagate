@@ -4,7 +4,7 @@ import {
   formatMarketOutcomesLine,
   getAnalyteReadings,
   type InspectionDocInput,
-} from "@/lib/doc-highlight-queries";
+} from "@/lib/guidance/doc-highlight-queries";
 import type { AuditRunResult } from "@/types/audit";
 
 /** Structured per-document reasoning entry shown in the live inspection side-feed. */

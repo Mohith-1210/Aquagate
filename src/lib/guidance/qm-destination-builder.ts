@@ -1,6 +1,6 @@
-import { isCoreResiduePanelComplete } from "@/lib/compliance-engine";
-import { formatDateHuman, formatTonnageMt, type QmDestinationGuidance } from "@/lib/qm-formatters";
-import type { QmBriefContext } from "@/lib/qm-findings-builder";
+import { isCoreResiduePanelComplete } from "@/lib/compliance/compliance-engine";
+import { formatDateHuman, formatTonnageMt, type QmDestinationGuidance } from "@/lib/guidance/qm-formatters";
+import type { QmBriefContext } from "@/lib/guidance/qm-findings-builder";
 import type { AuditRunResult } from "@/types/audit";
 
 /** Computes clear Quality Manager export routing (`Where Can This Lot Be Exported?`) and action steps. */

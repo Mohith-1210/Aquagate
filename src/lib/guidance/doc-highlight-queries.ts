@@ -1,6 +1,6 @@
 import rules from "@/data/regulatory-rules.json";
-import { CAA_BANNED_NAME_RX } from "@/lib/caa-ban-registry";
-import type { CandidateQuery } from "@/lib/pdf-text-locator";
+import { CAA_BANNED_NAME_RX } from "@/lib/compliance/caa-ban-registry";
+import type { CandidateQuery } from "@/lib/extraction/pdf-text-locator";
 import type { AuditRunResult, ExtractedAnalyte, ExtractedInputUsage, MandatoryDocKey } from "@/types/audit";
 
 /** Shared inspection duration constant (11.0s pacing across 5 uploaded records) safe for hook/page import without pulling pdfjs. */

@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { parseLotDossierDeterministic } from "@/lib/deterministic-parser";
+import { parseLotDossierDeterministic } from "@/lib/extraction/deterministic-parser";
 import {
   hasDigitalFieldDateTrace,
   ISSUE_DATE_LABEL_RX,
   updateMaxAnalyteRecord,
-} from "@/lib/doc04-trace-verifier";
-import { parseInputLogEntries } from "@/lib/input-log-parser";
+} from "@/lib/extraction/doc04-trace-verifier";
+import { parseInputLogEntries } from "@/lib/extraction/input-log-parser";
 import {
   buildFinalLabAnalytes,
   hydrateInputsAndClaimsFromServer,
   reconcileDocumentClaims,
   reconcileInputUsages,
   reconcileLabAnalytesFromGemini,
-} from "@/lib/pdf-dossier-reconciler";
-import type { Tier1ExtractedDoc } from "@/lib/pdf-text-tier1";
+} from "@/lib/extraction/pdf-dossier-reconciler";
+import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";
 
 function makeTier1Docs(): Tier1ExtractedDoc[] {
   const mk = (slot: Tier1ExtractedDoc["docType"], name: string, text: string): Tier1ExtractedDoc => ({

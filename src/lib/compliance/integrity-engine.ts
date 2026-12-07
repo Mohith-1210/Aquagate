@@ -1,7 +1,7 @@
 import rules from "@/data/regulatory-rules.json";
-import type { ComplianceEvaluationResult, MarketCode } from "@/lib/compliance-engine";
-import { addDaysIso, diffCalendarDays } from "@/lib/deterministic-parser";
-import { computeSafeHarvestSchedule } from "@/lib/safe-harvest-calc";
+import type { ComplianceEvaluationResult, MarketCode } from "@/lib/compliance/compliance-engine";
+import { addDaysIso, diffCalendarDays } from "@/lib/extraction/deterministic-parser";
+import { computeSafeHarvestSchedule } from "@/lib/compliance/safe-harvest-calc";
 import type {
   AuditVerdictStatus,
   CanonicalVerdictLabel,

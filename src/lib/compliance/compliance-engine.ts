@@ -1,6 +1,7 @@
+/** @module compliance — Pure deterministic CAA 75-ban screening, 4-market MRL rules, FDA cache, SHAPHARI & Safe Harvest math. */
 import rules from "@/data/regulatory-rules.json";
-import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_INPUT_SPECS } from "@/lib/caa-ban-registry";
-import type { CanonicalAnalyteKey } from "@/lib/deterministic-parser";
+import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_INPUT_SPECS } from "@/lib/compliance/caa-ban-registry";
+import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 import {
   CAA_ORDER_CITATION,
   MARKET_THRESHOLD_SPECS,
@@ -8,7 +9,7 @@ import {
   type BannedFindingRecord,
   type EvaluatedMarketDecision,
   type MarketCode,
-} from "@/lib/market-rules";
+} from "@/lib/compliance/market-rules";
 import type { ExtractedLotData, MarketVerdictCard } from "@/types/audit";
 
 export type { MarketCode };

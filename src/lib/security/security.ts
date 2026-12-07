@@ -1,6 +1,7 @@
+/** @module security — Magic-byte upload validation, CORS & IP trust checks, Zod schemas, rate limits, and redacted telemetry. */
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { logger } from "@/lib/logger";
+import { logger } from "@/lib/security/logger";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_FILES_PER_REQUEST = 5;

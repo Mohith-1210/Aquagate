@@ -4,7 +4,7 @@ import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { InspectionRuleComparator } from "@/components/audit/InspectionRuleComparator";
 import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
-import type { DocReasoningRow } from "@/lib/doc-reasoning-rows";
+import type { DocReasoningRow } from "@/lib/guidance/doc-reasoning-rows";
 import type { AuditRunResult } from "@/types/audit";
 
 /** Accessible right-panel live agent reasoning feed + 4-rule comparator with isolated timer display. */

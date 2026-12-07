@@ -1,5 +1,5 @@
 import { extractText } from "unpdf";
-import type { CanonicalAnalyteKey } from "@/lib/deterministic-parser";
+import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 import type { ExtractedLotData, MandatoryDocKey } from "@/types/audit";
 
 export interface ExtractedDocBufferEntry {

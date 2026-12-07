@@ -1,18 +1,18 @@
 import { NextResponse } from "next/server";
-import { buildAuditRunResult, formatIstNow } from "@/lib/audit-trace-builder";
-import { getLiveFdaRefusals } from "@/lib/fda-client";
-import { evaluateCompliance } from "@/lib/compliance-engine";
+import { buildAuditRunResult, formatIstNow } from "@/lib/report/audit-trace-builder";
+import { getLiveFdaRefusals } from "@/lib/compliance/fda-client";
+import { evaluateCompliance } from "@/lib/compliance/compliance-engine";
 import {
   MANDATORY_DOC_KEYS,
   classifyDocumentByContentAndName,
   extractReadableTextFromBuffer,
   isValidMandatoryDocKey,
-} from "@/lib/document_parser";
-import { evaluateIntegrityAndVerdict } from "@/lib/integrity-engine";
-import { logger } from "@/lib/logger";
-import { extractStructuredDossier3Tier, type ExtractedDocBufferEntry } from "@/lib/pdf-extractor";
-import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/rate_limit";
-import { SlotManifestSchema, SlotOrderSchema } from "@/lib/schemas";
+} from "@/lib/extraction/document-parser";
+import { evaluateIntegrityAndVerdict } from "@/lib/compliance/integrity-engine";
+import { logger } from "@/lib/security/logger";
+import { extractStructuredDossier3Tier, type ExtractedDocBufferEntry } from "@/lib/extraction/pdf-extractor";
+import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
+import { SlotManifestSchema, SlotOrderSchema } from "@/lib/security/schemas";
 import {
   MAX_FILES_PER_REQUEST,
   checkCorsOrigin,
@@ -24,7 +24,7 @@ import {
   sanitizeText,
   validateUploadedFile,
   withCorsHeaders,
-} from "@/lib/security";
+} from "@/lib/security/security";
 import type { IncompleteDossierResponse, MandatoryDocKey } from "@/types/audit";
 
 export function OPTIONS(request: Request) {

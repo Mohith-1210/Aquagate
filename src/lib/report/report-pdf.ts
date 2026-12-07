@@ -1,15 +1,16 @@
+/** @module report — Agent 4 compliance trace builder, SHA-256 tamper seal, and dynamic jsPDF certificate generation. */
 import type { jsPDF as JsPdfDoc } from "jspdf";
-import { buildQualityManagerBrief } from "@/lib/qm-guidance";
+import { buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
 import {
   computeClientSha256Hex,
   createPdfLayoutContext,
   sanitizePdfText,
   type QaSignOffAttestation,
-} from "@/lib/report-pdf-helpers";
+} from "@/lib/report/report-pdf-helpers";
 import {
   renderPdfHeaderMetadataAndBanner,
   renderPdfResidueAndIntegrityTables,
-} from "@/lib/report-pdf-sections";
+} from "@/lib/report/report-pdf-sections";
 import type { AuditRunResult } from "@/types/audit";
 
 /**

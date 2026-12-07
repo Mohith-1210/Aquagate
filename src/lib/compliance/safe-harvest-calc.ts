@@ -1,6 +1,6 @@
 import rules from "@/data/regulatory-rules.json";
-import { CAA_BANNED_NAME_RX } from "@/lib/caa-ban-registry";
-import { addDaysIso, diffCalendarDays } from "@/lib/deterministic-parser";
+import { CAA_BANNED_NAME_RX } from "@/lib/compliance/caa-ban-registry";
+import { addDaysIso, diffCalendarDays } from "@/lib/extraction/deterministic-parser";
 import type { ExtractedInputUsage, ExtractedLotData, SafeHarvestTimeline } from "@/types/audit";
 
 interface CompletedTreatmentRecord {

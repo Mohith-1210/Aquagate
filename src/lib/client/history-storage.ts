@@ -1,4 +1,4 @@
-import { StoredAuditRecordSchema } from "@/lib/schemas";
+import { StoredAuditRecordSchema } from "@/lib/security/schemas";
 import type { AuditRunResult } from "@/types/audit";
 
 const STORAGE_KEY = "aquagate_audit_history_v1";

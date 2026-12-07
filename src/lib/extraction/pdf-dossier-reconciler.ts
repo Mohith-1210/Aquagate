@@ -4,14 +4,14 @@ import {
   extractCanonicalInputSubstanceNames,
   normalizeDateToIso,
   type CanonicalAnalyteKey,
-} from "@/lib/deterministic-parser";
+} from "@/lib/extraction/deterministic-parser";
 import {
   hasDoc04DigitalContentTrace,
   normalizeGeminiKey,
   updateMaxAnalyteRecord,
-} from "@/lib/doc04-trace-verifier";
-import type { GeminiParsedResponse } from "@/lib/gemini-ocr-client";
-import type { Tier1ExtractedDoc } from "@/lib/pdf-text-tier1";
+} from "@/lib/extraction/doc04-trace-verifier";
+import type { GeminiParsedResponse } from "@/lib/extraction/gemini-ocr-client";
+import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";
 import type {
   DocumentClaimRecord,
   ExtractedAnalyte,

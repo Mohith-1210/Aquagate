@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/lib/doc-highlight-queries";
+import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";
 import fdaFallback from "@/data/fda-refusals-fallback.json";
-import { buildUploadedAdditions, classifyFilesBatches, submitDossierAuditRequest } from "@/lib/audit-client";
-import { isSupportedAuditFile, type UploadedDocumentItem } from "@/lib/directory-upload";
-import { MANDATORY_DOCS, MANDATORY_DOC_KEYS } from "@/lib/doc_taxonomy";
-import { getAuditRunById, saveAuditRunToHistory } from "@/lib/history_storage";
-import { buildQualityManagerBrief } from "@/lib/qm-guidance";
+import {
+  buildUploadedAdditions,
+  classifyFilesBatches,
+  submitDossierAuditRequest,
+} from "@/lib/client/audit-client";
+import { isSupportedAuditFile, type UploadedDocumentItem } from "@/lib/client/directory-upload";
+import { MANDATORY_DOCS, MANDATORY_DOC_KEYS } from "@/lib/extraction/doc-taxonomy";
+import { getAuditRunById, saveAuditRunToHistory } from "@/lib/client/history-storage";
+import { buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
 import type {
   AuditRunResult,
   ClassifiedDocType,

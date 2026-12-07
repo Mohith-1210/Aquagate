@@ -1,4 +1,4 @@
-import { normalizeDateToIso, type CanonicalAnalyteKey } from "@/lib/deterministic-parser";
+import { normalizeDateToIso, type CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 
 interface DigitalAnalyteSpec {
   key: CanonicalAnalyteKey;

@@ -2,12 +2,12 @@
 
 import React, { useEffect, useRef, type RefObject } from "react";
 import { AppIcon } from "@/components/AppIcon";
-import { MANDATORY_DOCS } from "@/lib/doc_taxonomy";
+import { MANDATORY_DOCS } from "@/lib/extraction/doc-taxonomy";
 import {
   CATEGORY_OVERRIDE_OPTIONS,
   extractFilesFromDataTransfer,
   type UploadedDocumentItem,
-} from "@/lib/directory-upload";
+} from "@/lib/client/directory-upload";
 import type { ClassifiedDocType, IncompleteDossierResponse, MandatoryDocKey } from "@/types/audit";
 
 /** Dropzone & Camera Scanner Vault card including inline incomplete-dossier refusal banners. */

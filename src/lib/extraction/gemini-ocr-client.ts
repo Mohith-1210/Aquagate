@@ -1,8 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
 import type { z } from "zod";
-import type { Tier1ExtractedDoc } from "@/lib/pdf-text-tier1";
-import { GeminiDoc04OcrSchema, GeminiParsedResponseSchema } from "@/lib/schemas";
-import { withTimeoutAndSingleRetry, wrapUntrustedDocumentText } from "@/lib/security";
+import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";
+import { GeminiDoc04OcrSchema, GeminiParsedResponseSchema } from "@/lib/security/schemas";
+import { withTimeoutAndSingleRetry, wrapUntrustedDocumentText } from "@/lib/security/security";
 
 export type GeminiParsedResponse = z.infer<typeof GeminiParsedResponseSchema>;
 

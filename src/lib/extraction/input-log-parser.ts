@@ -1,5 +1,5 @@
-import { CAA_BANNED_INPUT_SPECS } from "@/lib/caa-ban-registry";
-import { addDaysIso, normalizeDateToIso, normalizeExtractedText } from "@/lib/date-utils";
+import { CAA_BANNED_INPUT_SPECS } from "@/lib/compliance/caa-ban-registry";
+import { addDaysIso, normalizeDateToIso, normalizeExtractedText } from "@/lib/extraction/date-utils";
 import type { ExtractedInputUsage } from "@/types/audit";
 
 const PERMITTED_INPUT_SUBSTANCES: ReadonlyArray<{

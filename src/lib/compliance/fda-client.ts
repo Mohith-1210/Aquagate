@@ -1,6 +1,6 @@
 import fdaFallback from "@/data/fda-refusals-fallback.json";
 import rules from "@/data/regulatory-rules.json";
-import { logger } from "@/lib/logger";
+import { logger } from "@/lib/security/logger";
 import type { FdaRefusalEntry, FdaRefusalsContext } from "@/types/audit";
 
 const LIVE_CACHE_TTL_MS = 15 * 60 * 1000;

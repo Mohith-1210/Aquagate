@@ -1,5 +1,6 @@
-import type { UploadedDocumentItem } from "@/lib/directory-upload";
-import { assignOptimalOneToOneSlots } from "@/lib/doc_taxonomy";
+/** @module client — Browser-only upload batching, folder intake helpers, and validated localStorage history persistence. */
+import type { UploadedDocumentItem } from "@/lib/client/directory-upload";
+import { assignOptimalOneToOneSlots } from "@/lib/extraction/doc-taxonomy";
 import type {
   AuditRunResult,
   ClassifyFileResult,

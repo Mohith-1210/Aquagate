@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState, type RefObject } from "react";
-import { buildCandidateQueriesForDoc } from "@/lib/doc-highlight-queries";
+import { buildCandidateQueriesForDoc } from "@/lib/guidance/doc-highlight-queries";
 import {
   buildPdfLineClusters,
   locateBestTextBoxAcrossPages,
   type ExtractedPdfPageData,
   type LocatedHighlightBox,
-} from "@/lib/pdf-text-locator";
+} from "@/lib/extraction/pdf-text-locator";
 import type { AuditRunResult, MandatoryDocKey } from "@/types/audit";
 
 /**

@@ -1,4 +1,4 @@
-import { normalizeExtractedText } from "@/lib/date-utils";
+import { normalizeExtractedText } from "@/lib/extraction/date-utils";
 
 export type CanonicalAnalyteKey =
   | "chloramphenicol"

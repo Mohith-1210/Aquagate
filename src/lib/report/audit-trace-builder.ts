@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import rules from "@/data/regulatory-rules.json";
-import type { ComplianceEvaluationResult } from "@/lib/compliance-engine";
-import type { CanonicalAnalyteKey } from "@/lib/deterministic-parser";
-import type { IntegrityAndVerdictResult } from "@/lib/integrity-engine";
-import type { ExtractedDocBufferEntry } from "@/lib/pdf-extractor";
-import { sanitizeText } from "@/lib/security";
+import type { ComplianceEvaluationResult } from "@/lib/compliance/compliance-engine";
+import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
+import type { IntegrityAndVerdictResult } from "@/lib/compliance/integrity-engine";
+import type { ExtractedDocBufferEntry } from "@/lib/extraction/pdf-extractor";
+import { sanitizeText } from "@/lib/security/security";
 import type {
   AgentTraceStep,
   AuditRunResult,

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as auditPost } from "@/app/api/audit/route";
 import { POST as classifyPost } from "@/app/api/classify/route";
-import { redactSensitiveData, redactSensitiveString } from "@/lib/logger";
-import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/rate_limit";
+import { redactSensitiveData, redactSensitiveString } from "@/lib/security/logger";
+import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
 import {
   GeminiClassificationSchema,
   GeminiParsedResponseSchema,
   StoredAuditRecordSchema,
-} from "@/lib/schemas";
+} from "@/lib/security/schemas";
 import {
   checkCorsOrigin,
   corsOptionsResponse,
@@ -18,7 +18,7 @@ import {
   withCorsHeaders,
   withTimeoutAndSingleRetry,
   wrapUntrustedDocumentText,
-} from "@/lib/security";
+} from "@/lib/security/security";
 import {
   buildCorruptedPdfFile,
   buildFivePdfDossier,

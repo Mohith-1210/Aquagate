@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as auditPost } from "@/app/api/audit/route";
-import * as fdaClient from "@/lib/fda-client";
-import * as geminiOcrClient from "@/lib/gemini-ocr-client";
+import * as fdaClient from "@/lib/compliance/fda-client";
+import * as geminiOcrClient from "@/lib/extraction/gemini-ocr-client";
 import type { AuditRunResult } from "@/types/audit";
 import { buildCorruptedPdfFile, buildFormDataRequest } from "./fixtures/pdf-dossier-fixtures";
 

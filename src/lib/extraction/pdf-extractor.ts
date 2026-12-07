@@ -1,31 +1,40 @@
+/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   diffCalendarDays,
   normalizeDateToIso,
   normalizeExtractedText,
   parseLotDossierDeterministic,
-} from "@/lib/deterministic-parser";
+} from "@/lib/extraction/deterministic-parser";
+/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   hasDigitalFieldDateTrace,
   ISSUE_DATE_LABEL_RX,
   PLANNED_HARVEST_DATE_LABEL_RX,
   SAMPLE_DATE_LABEL_RX,
-} from "@/lib/doc04-trace-verifier";
-import { runGeminiIsolatedDoc04Ocr, runGeminiStructuredAndOcrExtraction } from "@/lib/gemini-ocr-client";
+} from "@/lib/extraction/doc04-trace-verifier";
+/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
+import {
+  runGeminiIsolatedDoc04Ocr,
+  runGeminiStructuredAndOcrExtraction,
+} from "@/lib/extraction/gemini-ocr-client";
+/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   buildFinalLabAnalytes,
   hydrateInputsAndClaimsFromServer,
   reconcileDocumentClaims,
   reconcileInputUsages,
   reconcileLabAnalytesFromGemini,
-} from "@/lib/pdf-dossier-reconciler";
+} from "@/lib/extraction/pdf-dossier-reconciler";
+/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
 import {
   extractDocumentTextTier1,
   type ExtractedDocBufferEntry,
   type ThreeTierExtractionFailure,
   type ThreeTierExtractionOutcome,
   type Tier1ExtractedDoc,
-} from "@/lib/pdf-text-tier1";
-import { sanitizePreservingLines } from "@/lib/security";
+} from "@/lib/extraction/pdf-text-tier1";
+/** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
+import { sanitizePreservingLines } from "@/lib/security/security";
 import type { ExtractedLotData } from "@/types/audit";
 
 export { extractDocumentTextTier1, type ExtractedDocBufferEntry };
