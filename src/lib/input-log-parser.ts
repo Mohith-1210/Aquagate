@@ -99,7 +99,7 @@ export function parseInputLogEntries(
   const daysAgoRegex =
     /(\d{1,3})\s+days?\s+(?:ago|prior to harvest|prior|before harvest)|(\d{1,3})days?\s+(?:ago|before harvest)/i;
   const wdRegex =
-    /(?:with ?drawal period|with ?drawal)[:=\s-]{0,8}(\d{1,3})\s*days?\b|(\d{1,3})[\s-]+day\s+withdrawal\b|\b(\d{1,3})\s*d[\s-]+WD\b/i;
+    /(?:with ?drawal period|with ?drawal)[:=\s-]{0,8}(\d{1,3})\s*days?\b|(\d{1,3})[\s-]+days?\s+withdrawal\b|\b(\d{1,3})\s*d[\s-]+WD\b/i;
   const dosageRegex =
     /\b((?:\d+\.\d+|\d+)\s+(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g)|(?:\d+\.\d+|\d+)(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g))\b/i;
 
