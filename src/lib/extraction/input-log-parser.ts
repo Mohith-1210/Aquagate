@@ -267,7 +267,8 @@ function mergeInputEntryForDrug(params: MergeDrugInputParams): void {
   const dosageMatch = pickMatchWithAdjFallback(line, adjText, DOSAGE_REGEX);
   const parsedWd = extractExplicitWdDays(pickMatchWithAdjFallback(line, adjText, WD_REGEX));
   const withdrawalDaysVerified = parsedWd > 0;
-  const relPart = !timing.applicationDateVerified && timing.daysAgoNumStr ? `:rel-${timing.daysAgoNumStr}` : "";
+  const relPart =
+    !timing.applicationDateVerified && timing.daysAgoNumStr ? `:rel-${timing.daysAgoNumStr}` : "";
   const dateToken = timing.applicationDateVerified ? timing.isoDate : `UNVERIFIED${relPart}`;
   const dedupeKey = buildInputDedupeKey(drug.name, dateToken, dosageMatch?.[1]);
 

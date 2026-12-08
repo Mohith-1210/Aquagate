@@ -9,8 +9,7 @@ const FARM_LABEL_RX =
 
 const LOT_REF_RX =
   /(?:Export Lot Reference No\.?|Export Lot Reference ID|Export Lot Ref\.? No\.?|Export Lot Ref\.? ID|Export Lot ID|Export Lot No\.?|Export Lot Code|Export Lot)[:#\s\-–]{1,12}(LOT[-_A-Z0-9]{3,26})/i;
-const LOT_SHORT_RX =
-  /(?:Lot Reference|Lot ID|Lot No\.?|Lot Code|Lot)[:#\s\-–]{1,12}(LOT[-_A-Z0-9]{3,26})/i;
+const LOT_SHORT_RX = /(?:Lot Reference|Lot ID|Lot No\.?|Lot Code|Lot)[:#\s\-–]{1,12}(LOT[-_A-Z0-9]{3,26})/i;
 
 function matchFarmClaim(src: string): RegExpMatchArray | null {
   return (
@@ -198,7 +197,11 @@ function findPrimaryBiomassMatch(flatOnly: string): RegExpMatchArray | null {
     flatOnly.match(NET_BIOMASS_RX) ?? flatOnly.match(HARVEST_BIOMASS_RX) ?? flatOnly.match(LOT_BIOMASS_RX);
   if (!rawCand) return null;
   const idx = rawCand.index ?? 0;
-  const precede = flatOnly.slice(Math.max(0, idx - 24), idx).split(/[|;\r\n]/).at(-1) ?? "";
+  const precede =
+    flatOnly
+      .slice(Math.max(0, idx - 24), idx)
+      .split(/[|;\r\n]/)
+      .at(-1) ?? "";
   return /\b(?:gross|tare)\b/i.test(precede) ? null : rawCand;
 }
 

@@ -37,15 +37,18 @@ export function getClientIp(request: Request): string {
   return "127.0.0.1";
 }
 
+function stripUnsafeMarkup(value: string): string {
+  return value
+    .replace(/<[^>]*>/g, "")
+    .replace(/(?:javascript|vbscript|data):/gi, "")
+    .replace(/on\w+\s*=/gi, "");
+}
+
 /**
  * Strips path traversal, HTML tags, control chars, and script patterns.
  */
 export function sanitizeText(value: string, maxLength = 500): string {
-  return value
-    .replace(/[\u0000-\u001F\u007F]/g, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data):/gi, "")
-    .replace(/on\w+\s*=/gi, "")
+  return stripUnsafeMarkup(value.replace(/[\u0000-\u001F\u007F]/g, " "))
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
@@ -53,12 +56,7 @@ export function sanitizeText(value: string, maxLength = 500): string {
 
 /** Sanitizes multi-line extracted PDF text while preserving row/line boundaries for deterministic table parsing. */
 export function sanitizePreservingLines(value: string, maxLength = 16000): string {
-  return value
-    .replace(/\r\n/g, "\n")
-    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data):/gi, "")
-    .replace(/on\w+\s*=/gi, "")
+  return stripUnsafeMarkup(value.replace(/\r\n/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " "))
     .replace(/[^\S\n]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim()

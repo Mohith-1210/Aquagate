@@ -1,4 +1,6 @@
 import rules from "@/data/regulatory-rules.json";
+import type { ComplianceEvaluationResult } from "@/lib/compliance/compliance-engine";
+import type { SafeHarvestComputation } from "@/lib/compliance/safe-harvest-calc";
 import { diffCalendarDays } from "@/lib/extraction/date-utils";
 import type { DocumentClaimRecord, ExtractedLotData, IntegrityConflict } from "@/types/audit";
 
@@ -11,6 +13,17 @@ export interface EphtMeta {
   isEphtExpired: boolean;
   isEphtUnverified: boolean;
   ephtDaysOverdue: number;
+}
+
+/** Administrative hold triggers derived from residue panel completeness, withdrawal dates, and sample timing. */
+export interface HoldSignalState {
+  incompletePanel: boolean;
+  missingHarvestDate: boolean;
+  hasExplicitIssueStr: boolean;
+  samplePredatesCompletion: boolean;
+  sampleDateUnverifiedBeforeClearance: boolean;
+  unverifiedWdClearanceBlock: boolean;
+  needsPostWithdrawalSample: boolean;
 }
 
 /** Evaluates MPEDA e-PHT issue date and 20-day pre-harvest validity window against Doc 05. */
@@ -33,6 +46,61 @@ export function evaluateEphtMeta(extracted: ExtractedLotData): EphtMeta {
     isEphtExpired,
     isEphtUnverified: !ephtIssueVerified,
     ephtDaysOverdue: isEphtExpired ? ephtAgeDays - ephtMaxDays : 0,
+  };
+}
+
+function didSamplePredateCompletion(
+  completeDate: string | undefined,
+  activeWdHold: boolean,
+  sampleIso: string,
+  issueIso: string
+): boolean {
+  if (!completeDate || activeWdHold) return false;
+  if (sampleIso && sampleIso < completeDate) return true;
+  if (issueIso && issueIso < completeDate) return true;
+  return Boolean(sampleIso && issueIso && diffCalendarDays(issueIso, sampleIso) < 0);
+}
+
+/** Evaluates incomplete residue panels, missing dates, and post-withdrawal e-PHT hold signals. */
+export function evaluateHoldSignals(params: {
+  extracted: ExtractedLotData;
+  compliance: ComplianceEvaluationResult;
+  schedule: SafeHarvestComputation;
+  epht: EphtMeta;
+  passingCount: number;
+}): HoldSignalState {
+  const { extracted, compliance, schedule, epht, passingCount } = params;
+  const missingHarvestDate = extracted.harvestDateVerified === false;
+  const hasExplicitIssueStr = Boolean(extracted.ephtIssueDate?.trim());
+  const verifiedSampleIso = extracted.ephtSampleDate?.trim() || "";
+  const verifiedIssueIso =
+    epht.ephtIssueVerified && hasExplicitIssueStr ? extracted.ephtIssueDate.trim() : "";
+
+  const latest = schedule.latestCompletedTreatment;
+  const activeWdHold = schedule.activeTreatmentWithdrawalHold;
+  const samplePredatesCompletion = didSamplePredateCompletion(
+    latest?.completeDate,
+    activeWdHold,
+    verifiedSampleIso,
+    verifiedIssueIso
+  );
+  const sampleDateUnverifiedBeforeClearance =
+    Boolean(latest) && !activeWdHold && passingCount > 0 && !verifiedSampleIso;
+  const unverifiedWdClearanceBlock =
+    !compliance.caaBannedDetected &&
+    !activeWdHold &&
+    passingCount > 0 &&
+    schedule.permittedInputs.some((i) => i.withdrawalDaysVerified !== true);
+
+  return {
+    incompletePanel: !compliance.corePanelComplete,
+    missingHarvestDate,
+    hasExplicitIssueStr,
+    samplePredatesCompletion,
+    sampleDateUnverifiedBeforeClearance,
+    unverifiedWdClearanceBlock,
+    needsPostWithdrawalSample:
+      samplePredatesCompletion || sampleDateUnverifiedBeforeClearance || unverifiedWdClearanceBlock,
   };
 }
 
@@ -116,7 +184,8 @@ function appendSamplingAndHarvestChronology(
   conflicts: IntegrityConflict[]
 ): void {
   const { extracted, harvestDateVerified, ephtIssueVerified, ephtAgeDays } = params;
-  const ephtFile = extracted.documentClaims.find((c) => c.docType === "mpeda_epht")?.fileName || extracted.lotId;
+  const ephtFile =
+    extracted.documentClaims.find((c) => c.docType === "mpeda_epht")?.fileName || extracted.lotId;
   const harvestFile =
     extracted.documentClaims.find((c) => c.docType === "harvest_slip")?.fileName || extracted.lotId;
 

@@ -67,42 +67,48 @@ export function getAuditRunById(id: string): AuditRunResult | undefined {
   return readAllRaw().find((item) => item.id === id);
 }
 
+function updateStoredHistoryRecords(
+  predicate: (item: AuditRunResult) => boolean,
+  getDeletedAt: (nowIso: string) => string | null
+): AuditRunResult[] {
+  const nowIso = new Date().toISOString();
+  const next = readAllRaw().map((item) =>
+    predicate(item)
+      ? { ...item, deleted_at: getDeletedAt(nowIso), updated_at: nowIso, updated_by: "quality-manager" }
+      : item
+  );
+  writeAllRaw(next);
+  return next;
+}
+
 /**
  * Soft-delete a single audit record (sets deleted_at timestamp; never hard-deletes).
  */
 export function softDeleteAuditRun(id: string): AuditRunResult[] {
-  const nowIso = new Date().toISOString();
-  const next = readAllRaw().map((item) =>
-    item.id === id ? { ...item, deleted_at: nowIso, updated_at: nowIso, updated_by: "quality-manager" } : item
+  return updateStoredHistoryRecords(
+    (item) => item.id === id,
+    (nowIso) => nowIso
   );
-  writeAllRaw(next);
-  return next;
 }
 
 /**
  * Restore a soft-deleted audit record (clears deleted_at timestamp).
  */
 export function restoreAuditRun(id: string): AuditRunResult[] {
-  const nowIso = new Date().toISOString();
-  const next = readAllRaw().map((item) =>
-    item.id === id ? { ...item, deleted_at: null, updated_at: nowIso, updated_by: "quality-manager" } : item
+  return updateStoredHistoryRecords(
+    (item) => item.id === id,
+    () => null
   );
-  writeAllRaw(next);
-  return next;
 }
 
 /**
  * Soft-delete all active audit records without destroying archived audit trails.
  */
 export function softDeleteAllAuditHistory(): AuditRunResult[] {
-  const nowIso = new Date().toISOString();
-  const next = readAllRaw().map((item) =>
-    item.deleted_at === null
-      ? { ...item, deleted_at: nowIso, updated_at: nowIso, updated_by: "quality-manager" }
-      : item
+  return updateStoredHistoryRecords(
+    (item) => item.deleted_at === null,
+    (nowIso) => nowIso
   );
-  writeAllRaw(next);
-  return next;
 }
 
 /**
@@ -126,6 +132,16 @@ function csvSafeCell(value: string | number | null | undefined): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
+function triggerFileDownload(content: string, mimeType: string, filename: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function downloadBackupJson(records: AuditRunResult[]): void {
   if (typeof window === "undefined") return;
   const payload = {
@@ -134,13 +150,11 @@ export function downloadBackupJson(records: AuditRunResult[]): void {
     recordCount: records.length,
     records,
   };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `aquagate_backup_${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  triggerFileDownload(
+    JSON.stringify(payload, null, 2),
+    "application/json",
+    `aquagate_backup_${new Date().toISOString().slice(0, 10)}.json`
+  );
 }
 
 export function downloadBackupCsv(records: AuditRunResult[]): void {
@@ -180,11 +194,9 @@ export function downloadBackupCsv(records: AuditRunResult[]): void {
       .join(",")
   );
   const csv = [headers.join(","), ...rows].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `aquagate_backup_${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  triggerFileDownload(
+    csv,
+    "text/csv;charset=utf-8;",
+    `aquagate_backup_${new Date().toISOString().slice(0, 10)}.csv`
+  );
 }
