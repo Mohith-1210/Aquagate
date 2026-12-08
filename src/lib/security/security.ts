@@ -73,9 +73,12 @@ function stripUnsafeMarkup(value: string): string {
   let sanitized = value;
   do {
     previous = sanitized;
-    sanitized = stripMarkupTagSpans(sanitized)
-      .replace(/(?:javascript|vbscript|data):/gi, "")
-      .replace(/on\w+\s*=/gi, "");
+    sanitized = stripMarkupTagSpans(sanitized);
+    let regexPrev = "";
+    do {
+      regexPrev = sanitized;
+      sanitized = sanitized.replace(/(?:javascript|vbscript|data):/gi, "").replace(/on\w+\s*=/gi, "");
+    } while (sanitized !== regexPrev);
   } while (sanitized !== previous);
   return sanitized;
 }
