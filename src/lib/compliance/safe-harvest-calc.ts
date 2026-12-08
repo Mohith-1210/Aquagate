@@ -34,39 +34,52 @@ function resolveWithdrawalDaysForInput(inp?: ExtractedInputUsage): number {
   return rules.withdrawalPeriodsDays.oxytetracycline ?? 14;
 }
 
+function evaluateSinglePermittedInput(
+  inp: ExtractedInputUsage,
+  harvestDate: string
+): { completed?: CompletedTreatmentRecord; incomplete?: IncompleteTreatmentMatch } {
+  const wdDays = resolveWithdrawalDaysForInput(inp);
+  const hasVerifiedAppDate = inp.applicationDateVerified !== false && Boolean(inp.applicationDate?.trim());
+  const appliedDate = hasVerifiedAppDate ? inp.applicationDate : harvestDate;
+  const rawElapsed = hasVerifiedAppDate ? diffCalendarDays(harvestDate, appliedDate) : 0;
+  if (hasVerifiedAppDate && rawElapsed < 0) return {};
+
+  const completed =
+    hasVerifiedAppDate && inp.withdrawalDaysVerified === true
+      ? { inp, wdDays, appliedDate, completeDate: addDaysIso(appliedDate, wdDays) }
+      : undefined;
+  const daysShort = Math.max(0, wdDays - rawElapsed);
+  const incomplete = daysShort > 0 ? { inp, wdDays, appliedDate, daysShort } : undefined;
+  return { completed, incomplete };
+}
+
 function scanPermittedInputWithdrawals(permittedInputs: ExtractedInputUsage[], harvestDate: string) {
   let latestCompletedTreatment: CompletedTreatmentRecord | undefined;
   let worstIncomplete: IncompleteTreatmentMatch | undefined;
 
   for (const inp of permittedInputs) {
-    const wdDays = resolveWithdrawalDaysForInput(inp);
-    const hasVerifiedAppDate = inp.applicationDateVerified !== false && Boolean(inp.applicationDate?.trim());
-    const appliedDate = hasVerifiedAppDate ? inp.applicationDate : harvestDate;
-    const rawElapsed = hasVerifiedAppDate ? diffCalendarDays(harvestDate, appliedDate) : 0;
-    if (hasVerifiedAppDate && rawElapsed < 0) continue;
-
-    if (hasVerifiedAppDate && inp.withdrawalDaysVerified === true) {
-      const completeDate = addDaysIso(appliedDate, wdDays);
-      if (!latestCompletedTreatment || completeDate > latestCompletedTreatment.completeDate) {
-        latestCompletedTreatment = { inp, wdDays, appliedDate, completeDate };
-      }
+    const { completed, incomplete } = evaluateSinglePermittedInput(inp, harvestDate);
+    if (
+      completed &&
+      (!latestCompletedTreatment || completed.completeDate > latestCompletedTreatment.completeDate)
+    ) {
+      latestCompletedTreatment = completed;
     }
-
-    const daysShort = Math.max(0, wdDays - rawElapsed);
-    if (daysShort > 0 && (!worstIncomplete || daysShort > worstIncomplete.daysShort)) {
-      worstIncomplete = { inp, wdDays, appliedDate, daysShort };
+    if (incomplete && (!worstIncomplete || incomplete.daysShort > worstIncomplete.daysShort)) {
+      worstIncomplete = incomplete;
     }
   }
   return { latestCompletedTreatment, worstIncomplete };
 }
 
-function buildIncompleteWithdrawalResult(
-  permittedInputs: ExtractedInputUsage[],
-  otcReading: number,
-  harvestDate: string,
-  worst: IncompleteTreatmentMatch,
-  latestCompletedTreatment?: CompletedTreatmentRecord
-): SafeHarvestComputation {
+function buildIncompleteWithdrawalResult(params: {
+  permittedInputs: ExtractedInputUsage[];
+  otcReading: number;
+  harvestDate: string;
+  worst: IncompleteTreatmentMatch;
+  latestCompletedTreatment?: CompletedTreatmentRecord;
+}): SafeHarvestComputation {
+  const { permittedInputs, otcReading, harvestDate, worst, latestCompletedTreatment } = params;
   const { inp, wdDays, appliedDate, daysShort } = worst;
   const withdrawalCompleteDate = addDaysIso(appliedDate, wdDays);
   const earliestEphtBookingDate = addDaysIso(withdrawalCompleteDate, -5);
@@ -164,13 +177,13 @@ export function computeSafeHarvestSchedule(
   );
 
   if (worstIncomplete) {
-    return buildIncompleteWithdrawalResult(
+    return buildIncompleteWithdrawalResult({
       permittedInputs,
       otcReading,
-      extracted.harvestDate,
-      worstIncomplete,
-      latestCompletedTreatment
-    );
+      harvestDate: extracted.harvestDate,
+      worst: worstIncomplete,
+      latestCompletedTreatment,
+    });
   }
 
   if (otcReading > 100) {

@@ -6,11 +6,10 @@ import {
   updateMaxAnalyteRecord,
 } from "@/lib/extraction/doc04-trace-verifier";
 import { parseInputLogEntries } from "@/lib/extraction/input-log-parser";
+import { reconcileDocumentClaims, reconcileInputUsages } from "@/lib/extraction/claim-input-reconciler";
 import {
   buildFinalLabAnalytes,
   hydrateInputsAndClaimsFromServer,
-  reconcileDocumentClaims,
-  reconcileInputUsages,
   reconcileLabAnalytesFromGemini,
 } from "@/lib/extraction/pdf-dossier-reconciler";
 import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";

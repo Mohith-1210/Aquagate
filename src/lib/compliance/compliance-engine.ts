@@ -54,15 +54,8 @@ function readAnalyteValue(
   return 0;
 }
 
-/**
- * Agent 2: Pure Deterministic TypeScript Compliance & 4-Market Rule Evaluator (ZERO AI math).
- */
-export function evaluateCompliance(
-  extracted: ExtractedLotData,
-  analytesMap?: Partial<Record<CanonicalAnalyteKey, number>>
-): ComplianceEvaluationResult {
+function collectBannedFindings(extracted: ExtractedLotData): BannedFindingRecord[] {
   const bannedFindings: BannedFindingRecord[] = [];
-
   for (const analyte of extracted.labAnalytesUgKg) {
     if (CAA_BANNED_ANALYTE_KEYS.has(analyte.key) && analyte.measuredUgKg > 0) {
       bannedFindings.push({
@@ -73,7 +66,6 @@ export function evaluateCompliance(
       });
     }
   }
-
   for (const inp of extracted.inputsUsed) {
     for (const ban of CAA_BANNED_INPUT_SPECS) {
       if (ban.rx.test(inp.name) && !bannedFindings.some((b) => b.key === ban.key)) {
@@ -86,7 +78,43 @@ export function evaluateCompliance(
       }
     }
   }
+  return bannedFindings;
+}
 
+function readMaxAnalyteGroup(
+  extracted: ExtractedLotData,
+  analytesMap: Partial<Record<CanonicalAnalyteKey, number>> | undefined,
+  keys: ReadonlyArray<CanonicalAnalyteKey>
+): number {
+  return Math.max(...keys.map((key) => readAnalyteValue(extracted, analytesMap, key)));
+}
+
+const NITROFURAN_KEYS: ReadonlyArray<CanonicalAnalyteKey> = [
+  "nitrofurans",
+  "aoz",
+  "amoz",
+  "ahd",
+  "sem",
+  "dnsh",
+];
+const FLUOROQUINOLONE_KEYS: ReadonlyArray<CanonicalAnalyteKey> = [
+  "enrofloxacin",
+  "ciprofloxacin",
+  "sarafloxacin",
+  "norfloxacin",
+  "ofloxacin",
+  "oxolinic_acid",
+  "flumequine",
+];
+
+/**
+ * Agent 2: Pure Deterministic TypeScript Compliance & 4-Market Rule Evaluator (ZERO AI math).
+ */
+export function evaluateCompliance(
+  extracted: ExtractedLotData,
+  analytesMap?: Partial<Record<CanonicalAnalyteKey, number>>
+): ComplianceEvaluationResult {
+  const bannedFindings = collectBannedFindings(extracted);
   const caaBannedDetected = bannedFindings.length > 0;
   const ephtMaxDays = rules.mpedaShaphari.ePhtMaxValidityDays;
   const ephtIssueVerified =
@@ -96,34 +124,13 @@ export function evaluateCompliance(
   const ephtValid = ephtIssueVerified && extracted.ePhtAgeDays <= ephtMaxDays && extracted.ePhtAgeDays >= 0;
   const corePanelComplete = isCoreResiduePanelComplete(extracted);
 
-  const capVal = readAnalyteValue(extracted, analytesMap, "chloramphenicol");
-  const nitroVal = Math.max(
-    readAnalyteValue(extracted, analytesMap, "nitrofurans"),
-    readAnalyteValue(extracted, analytesMap, "aoz"),
-    readAnalyteValue(extracted, analytesMap, "amoz"),
-    readAnalyteValue(extracted, analytesMap, "ahd"),
-    readAnalyteValue(extracted, analytesMap, "sem"),
-    readAnalyteValue(extracted, analytesMap, "dnsh")
-  );
-  const mgVal = readAnalyteValue(extracted, analytesMap, "malachite_green");
-  const otcVal = readAnalyteValue(extracted, analytesMap, "oxytetracycline");
-  const enroVal = Math.max(
-    readAnalyteValue(extracted, analytesMap, "enrofloxacin"),
-    readAnalyteValue(extracted, analytesMap, "ciprofloxacin"),
-    readAnalyteValue(extracted, analytesMap, "sarafloxacin"),
-    readAnalyteValue(extracted, analytesMap, "norfloxacin"),
-    readAnalyteValue(extracted, analytesMap, "ofloxacin"),
-    readAnalyteValue(extracted, analytesMap, "oxolinic_acid"),
-    readAnalyteValue(extracted, analytesMap, "flumequine")
-  );
-
   const evaluatedList = MARKET_THRESHOLD_SPECS.map((cfg) =>
     evaluateSingleMarketRule(cfg, {
-      capVal,
-      nitroVal,
-      mgVal,
-      enroVal,
-      otcVal,
+      capVal: readAnalyteValue(extracted, analytesMap, "chloramphenicol"),
+      nitroVal: readMaxAnalyteGroup(extracted, analytesMap, NITROFURAN_KEYS),
+      mgVal: readAnalyteValue(extracted, analytesMap, "malachite_green"),
+      enroVal: readMaxAnalyteGroup(extracted, analytesMap, FLUOROQUINOLONE_KEYS),
+      otcVal: readAnalyteValue(extracted, analytesMap, "oxytetracycline"),
       caaBannedDetected,
       bannedFindings,
       ephtValid,
@@ -138,17 +145,8 @@ export function evaluateCompliance(
 
   const pickMarket = (code: MarketCode): EvaluatedMarketDecision => {
     const found = evaluatedList.find((m) => m.code === code);
-    if (!found) {
-      throw new Error(`Missing market rule specification for ${code}`);
-    }
+    if (!found) throw new Error(`Missing market rule specification for ${code}`);
     return found;
-  };
-
-  const marketRecord: Record<MarketCode, EvaluatedMarketDecision> = {
-    USA: pickMarket("USA"),
-    EU: pickMarket("EU"),
-    Japan: pickMarket("Japan"),
-    China: pickMarket("China"),
   };
 
   return {
@@ -159,7 +157,12 @@ export function evaluateCompliance(
     ephtValid,
     ephtAgeDays: extracted.ePhtAgeDays,
     corePanelComplete,
-    markets: marketRecord,
+    markets: {
+      USA: pickMarket("USA"),
+      EU: pickMarket("EU"),
+      Japan: pickMarket("Japan"),
+      China: pickMarket("China"),
+    },
     marketCards: evaluatedList.map((m) => m.card),
   };
 }

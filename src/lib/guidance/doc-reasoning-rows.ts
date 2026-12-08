@@ -17,6 +17,82 @@ export interface DocReasoningRow {
   statusTone: "sage" | "ochre" | "crimson";
 }
 
+interface Doc04ReasonRule {
+  matches: (r: AnalyteReadingsSummary) => boolean;
+  format: (
+    r: AnalyteReadingsSummary,
+    ext: ExtractedLotData,
+    marketSummary: string
+  ) => Omit<DocReasoningRow, "docIdx" | "header">;
+}
+
+const DOC04_REASON_RULES: ReadonlyArray<Doc04ReasonRule> = [
+  {
+    matches: (r) => r.cap > 0,
+    format: (r, ext, marketSummary) => ({
+      extracted: `Extracted: Chloramphenicol = ${r.cap.toFixed(2)} µg/kg (e-PHT ${ext.ephtIssueDate})`,
+      comparison: marketSummary,
+      statusTone: "crimson",
+    }),
+  },
+  {
+    matches: (r) => r.nitro > 0,
+    format: (r, ext, marketSummary) => ({
+      extracted: `Extracted: ${r.nitroLabel} = ${r.nitro.toFixed(2)} µg/kg (e-PHT ${ext.ephtIssueDate})`,
+      comparison: marketSummary,
+      statusTone: "crimson",
+    }),
+  },
+  {
+    matches: (r) => r.mg > 0,
+    format: (r, _ext, marketSummary) => ({
+      extracted: `Extracted: Malachite Green = ${r.mg.toFixed(2)} µg/kg`,
+      comparison: marketSummary,
+      statusTone: "crimson",
+    }),
+  },
+  {
+    matches: (r) => r.enro > 0,
+    format: (r) => ({
+      extracted: `Extracted: Fluoroquinolone = ${r.enro.toFixed(2)} µg/kg`,
+      comparison: "vs India CAA 75-Antimicrobial Ban (0.00 Zero Tolerance → FAIL)",
+      statusTone: "crimson",
+    }),
+  },
+  {
+    matches: (r) => r.otc > 100,
+    format: (r, _ext, marketSummary) => ({
+      extracted: `Extracted: Oxytetracycline = ${r.otc.toFixed(1)} µg/kg`,
+      comparison: marketSummary,
+      statusTone: r.otc > 2000 ? "crimson" : "ochre",
+    }),
+  },
+  {
+    matches: (r) => !r.corePanelVerified,
+    format: () => ({
+      extracted: "Incomplete / unreadable Doc 04 analyte panel (missing explicit readings)",
+      comparison: "Zero-Fabrication Gate: cannot certify ND without full readable e-PHT rows",
+      statusTone: "crimson",
+    }),
+  },
+  {
+    matches: (r) => r.unverifiedEpht,
+    format: () => ({
+      extracted: "Extracted: Core Panel ND · Issue Date unverified",
+      comparison: `vs MPEDA ${rules.mpedaShaphari.ePhtMaxValidityDays}-Day Window → UNVERIFIED DATE`,
+      statusTone: "crimson",
+    }),
+  },
+  {
+    matches: (r) => r.expiredEpht,
+    format: (_r, ext) => ({
+      extracted: `Extracted: Core Panel ND · Issue Date ${ext.ephtIssueDate}`,
+      comparison: `vs MPEDA ${rules.mpedaShaphari.ePhtMaxValidityDays}-Day Validity Cap (${ext.ePhtAgeDays}d > ${rules.mpedaShaphari.ePhtMaxValidityDays}d → EXPIRED)`,
+      statusTone: "crimson",
+    }),
+  },
+];
+
 function buildDoc04Row(
   d3: string,
   auditResult: AuditRunResult | null,
@@ -34,41 +110,18 @@ function buildDoc04Row(
     };
   }
 
-  let extracted = `Extracted: Core Bans = ND · OTC = ${r.otc.toFixed(1)} µg/kg · ${ext.ephtIssueDate}`;
-  let comparison = marketSummary;
-  let statusTone: DocReasoningRow["statusTone"] = "sage";
-
-  if (r.cap > 0) {
-    extracted = `Extracted: Chloramphenicol = ${r.cap.toFixed(2)} µg/kg (e-PHT ${ext.ephtIssueDate})`;
-    statusTone = "crimson";
-  } else if (r.nitro > 0) {
-    extracted = `Extracted: ${r.nitroLabel} = ${r.nitro.toFixed(2)} µg/kg (e-PHT ${ext.ephtIssueDate})`;
-    statusTone = "crimson";
-  } else if (r.mg > 0) {
-    extracted = `Extracted: Malachite Green = ${r.mg.toFixed(2)} µg/kg`;
-    statusTone = "crimson";
-  } else if (r.enro > 0) {
-    extracted = `Extracted: Fluoroquinolone = ${r.enro.toFixed(2)} µg/kg`;
-    comparison = "vs India CAA 75-Antimicrobial Ban (0.00 Zero Tolerance → FAIL)";
-    statusTone = "crimson";
-  } else if (r.otc > 100) {
-    extracted = `Extracted: Oxytetracycline = ${r.otc.toFixed(1)} µg/kg`;
-    statusTone = r.otc > 2000 ? "crimson" : "ochre";
-  } else if (!r.corePanelVerified) {
-    extracted = "Incomplete / unreadable Doc 04 analyte panel (missing explicit readings)";
-    comparison = "Zero-Fabrication Gate: cannot certify ND without full readable e-PHT rows";
-    statusTone = "crimson";
-  } else if (r.unverifiedEpht) {
-    extracted = "Extracted: Core Panel ND · Issue Date unverified";
-    comparison = `vs MPEDA ${rules.mpedaShaphari.ePhtMaxValidityDays}-Day Window → UNVERIFIED DATE`;
-    statusTone = "crimson";
-  } else if (r.expiredEpht) {
-    extracted = `Extracted: Core Panel ND · Issue Date ${ext.ephtIssueDate}`;
-    comparison = `vs MPEDA ${rules.mpedaShaphari.ePhtMaxValidityDays}-Day Validity Cap (${ext.ePhtAgeDays}d > ${rules.mpedaShaphari.ePhtMaxValidityDays}d → EXPIRED)`;
-    statusTone = "crimson";
+  const hit = DOC04_REASON_RULES.find((rule) => rule.matches(r));
+  if (hit) {
+    return { docIdx: 3, header: `DOC 04 · ${d3}`, ...hit.format(r, ext, marketSummary) };
   }
 
-  return { docIdx: 3, header: `DOC 04 · ${d3}`, extracted, comparison, statusTone };
+  return {
+    docIdx: 3,
+    header: `DOC 04 · ${d3}`,
+    extracted: `Extracted: Core Bans = ND · OTC = ${r.otc.toFixed(1)} µg/kg · ${ext.ephtIssueDate}`,
+    comparison: marketSummary,
+    statusTone: "sage",
+  };
 }
 
 function formatFlaggedInputSummary(ext: ExtractedLotData, extraBannedCount: number): string {

@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import rules from "@/data/regulatory-rules.json";
 import type { ComplianceEvaluationResult } from "@/lib/compliance/compliance-engine";
-import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 import type { IntegrityAndVerdictResult } from "@/lib/compliance/integrity-engine";
-import type { ExtractedDocBufferEntry } from "@/lib/extraction/pdf-extractor";
+import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
+import type { ExtractedDocBufferEntry } from "@/lib/extraction/pdf-text-tier1";
 import { sanitizeText } from "@/lib/security/security";
 import type {
   AgentTraceStep,
@@ -93,110 +93,93 @@ function resolveComplianceStepStatus(
   return integrity.failingMarkets.length > 0 ? "warning" : "completed";
 }
 
-/** Assembles the 4-agent explainable trace steps, SHA-256 tamper seal, and final `AuditRunResult`. */
-export function buildAuditRunResult(params: {
+function buildAgent1Step(params: {
   extracted: ExtractedLotData;
-  analytesMap: Record<CanonicalAnalyteKey, number>;
   classifiedEntries: ExtractedDocBufferEntry[];
-  filesUsed: string[];
-  compliance: ComplianceEvaluationResult;
-  integrity: IntegrityAndVerdictResult;
-  fdaStatus: FdaRefusalsContext;
-}): AuditRunResult {
-  const { extracted, analytesMap, classifiedEntries, filesUsed, compliance, integrity, fdaStatus } = params;
-
-  const otcReading = analytesMap.oxytetracycline;
-  const capReading = analytesMap.chloramphenicol;
-  const nitroReading = analytesMap.nitrofurans;
-  const mgReading = analytesMap.malachite_green;
-
-  const passCount = integrity.passingMarkets.length;
-  const auditId = randomUUID();
-  const nowIso = new Date().toISOString();
-
-  const sealInput = JSON.stringify({
-    id: auditId,
-    lotId: extracted.lotId,
-    farmId: extracted.farmId,
-    verdictLabel: integrity.verdict,
-    cap: capReading,
-    nitro: nitroReading,
-    mg: mgReading,
-    otc: otcReading,
-    ephtAgeDays: integrity.ephtAgeDays,
-    markets: {
-      USA: compliance.markets.USA.status,
-      EU: compliance.markets.EU.status,
-      Japan: compliance.markets.Japan.status,
-      China: compliance.markets.China.status,
+  filesCount: number;
+  ephtAgeDays: number;
+  analytesMap: Record<CanonicalAnalyteKey, number>;
+}): AgentTraceStep {
+  const { extracted, classifiedEntries, filesCount, ephtAgeDays, analytesMap } = params;
+  return {
+    id: "agent-1",
+    agent: "Agent 1 — 3-Tier PDF Extractor (unpdf + Gemini + Regex)",
+    detail: `Extracted ${filesCount} records (${extracted.extractionSource}) · Lot ${extracted.lotId} · Farm ${extracted.farmId} · CAP ${analytesMap.chloramphenicol.toFixed(2)} µg/kg · OTC ${analytesMap.oxytetracycline.toFixed(1)} µg/kg · e-PHT ${ephtAgeDays}d`,
+    status: "completed",
+    toolName: "extract_pond_lot_dossier_3tier",
+    toolInput: {
+      files: classifiedEntries.map((e) => ({ file: e.file.name, docType: e.docType })),
+      extractionSource: extracted.extractionSource,
     },
-  });
-  const sha256Seal = createHash("sha256").update(sealInput).digest("hex");
+    toolOutput: {
+      lotId: extracted.lotId,
+      farmId: extracted.farmId,
+      pondNumber: extracted.pondNumber,
+      species: extracted.species,
+      ephtIssueDate: extracted.ephtIssueDate,
+      harvestDate: extracted.harvestDate,
+      ephtAgeDays,
+      inputsUsed: extracted.inputsUsed,
+      analytesUgKg: {
+        chloramphenicol: analytesMap.chloramphenicol,
+        nitrofurans: analytesMap.nitrofurans,
+        malachite_green: analytesMap.malachite_green,
+        oxytetracycline: analytesMap.oxytetracycline,
+      },
+      pageCitations: extracted.pageCitations,
+      extractionDisagreements: extracted.extractionDisagreements,
+      extractionFallbackNote: extracted.extractionFallbackNote,
+    },
+  };
+}
 
-  const steps: AgentTraceStep[] = [
-    {
-      id: "agent-1",
-      agent: "Agent 1 — 3-Tier PDF Extractor (unpdf + Gemini + Regex)",
-      detail: `Extracted ${filesUsed.length} records (${extracted.extractionSource}) · Lot ${extracted.lotId} · Farm ${extracted.farmId} · CAP ${capReading.toFixed(2)} µg/kg · OTC ${otcReading.toFixed(1)} µg/kg · e-PHT ${integrity.ephtAgeDays}d`,
-      status: "completed",
-      toolName: "extract_pond_lot_dossier_3tier",
-      toolInput: {
-        files: classifiedEntries.map((e) => ({ file: e.file.name, docType: e.docType })),
-        extractionSource: extracted.extractionSource,
-      },
-      toolOutput: {
-        lotId: extracted.lotId,
-        farmId: extracted.farmId,
-        pondNumber: extracted.pondNumber,
-        species: extracted.species,
-        ephtIssueDate: extracted.ephtIssueDate,
-        harvestDate: extracted.harvestDate,
-        ephtAgeDays: integrity.ephtAgeDays,
-        inputsUsed: extracted.inputsUsed,
-        analytesUgKg: {
-          chloramphenicol: capReading,
-          nitrofurans: nitroReading,
-          malachite_green: mgReading,
-          oxytetracycline: otcReading,
-        },
-        pageCitations: extracted.pageCitations,
-        extractionDisagreements: extracted.extractionDisagreements,
-        extractionFallbackNote: extracted.extractionFallbackNote,
-      },
+function buildAgent2Step(
+  compliance: ComplianceEvaluationResult,
+  integrity: IntegrityAndVerdictResult,
+  fdaStatus: FdaRefusalsContext
+): AgentTraceStep {
+  return {
+    id: "agent-2",
+    agent: "Agent 2 — Deterministic 4-Market Compliance Engine",
+    detail: `USA: ${compliance.markets.USA.status} | EU: ${compliance.markets.EU.status} | Japan: ${compliance.markets.Japan.status} | China: ${compliance.markets.China.status} (FDA Refusals: ${fdaStatus.source})`,
+    status: resolveComplianceStepStatus(compliance, integrity),
+    toolName: "evaluate_compliance",
+    toolInput: { rulebookVersion: rules.schemaVersion, ePhtAgeDays: integrity.ephtAgeDays },
+    toolOutput: {
+      caaBannedDetected: compliance.caaBannedDetected,
+      caaLegalCitation: compliance.caaLegalCitation,
+      ephtValid: compliance.ephtValid,
+      fdaImportAlertSource: fdaStatus.source,
+      markets: Object.fromEntries(
+        (
+          [
+            ["USA", compliance.markets.USA],
+            ["EU", compliance.markets.EU],
+            ["Japan", compliance.markets.Japan],
+            ["China", compliance.markets.China],
+          ] as const
+        ).map(([code, m]) => [
+          code,
+          {
+            status: m.status,
+            failingRule: m.failingRule,
+            measured: m.measuredDisplay,
+            limit: m.limitDisplay,
+            legalCitation: m.legalCitation,
+          },
+        ])
+      ),
     },
-    {
-      id: "agent-2",
-      agent: "Agent 2 — Deterministic 4-Market Compliance Engine",
-      detail: `USA: ${compliance.markets.USA.status} | EU: ${compliance.markets.EU.status} | Japan: ${compliance.markets.Japan.status} | China: ${compliance.markets.China.status} (FDA Refusals: ${fdaStatus.source})`,
-      status: resolveComplianceStepStatus(compliance, integrity),
-      toolName: "evaluate_compliance",
-      toolInput: { rulebookVersion: rules.schemaVersion, ePhtAgeDays: integrity.ephtAgeDays },
-      toolOutput: {
-        caaBannedDetected: compliance.caaBannedDetected,
-        caaLegalCitation: compliance.caaLegalCitation,
-        ephtValid: compliance.ephtValid,
-        fdaImportAlertSource: fdaStatus.source,
-        markets: Object.fromEntries(
-          (
-            [
-              ["USA", compliance.markets.USA],
-              ["EU", compliance.markets.EU],
-              ["Japan", compliance.markets.Japan],
-              ["China", compliance.markets.China],
-            ] as const
-          ).map(([code, m]) => [
-            code,
-            {
-              status: m.status,
-              failingRule: m.failingRule,
-              measured: m.measuredDisplay,
-              limit: m.limitDisplay,
-              legalCitation: m.legalCitation,
-            },
-          ])
-        ),
-      },
-    },
+  };
+}
+
+function buildAgent3And4Steps(
+  extracted: ExtractedLotData,
+  integrity: IntegrityAndVerdictResult,
+  passCount: number,
+  sha256Seal: string
+): AgentTraceStep[] {
+  return [
     {
       id: "agent-3",
       agent: "Agent 3 — Cross-Doc Integrity & Safe Harvest Calculator",
@@ -233,6 +216,52 @@ export function buildAuditRunResult(params: {
           "Advisory decision-support certificate; statutory release requires licensed Quality Manager / MPEDA attestation.",
       },
     },
+  ];
+}
+
+/** Assembles the 4-agent explainable trace steps, SHA-256 tamper seal, and final `AuditRunResult`. */
+export function buildAuditRunResult(params: {
+  extracted: ExtractedLotData;
+  analytesMap: Record<CanonicalAnalyteKey, number>;
+  classifiedEntries: ExtractedDocBufferEntry[];
+  filesUsed: string[];
+  compliance: ComplianceEvaluationResult;
+  integrity: IntegrityAndVerdictResult;
+  fdaStatus: FdaRefusalsContext;
+}): AuditRunResult {
+  const { extracted, analytesMap, classifiedEntries, filesUsed, compliance, integrity, fdaStatus } = params;
+  const auditId = randomUUID();
+  const nowIso = new Date().toISOString();
+
+  const sealInput = JSON.stringify({
+    id: auditId,
+    lotId: extracted.lotId,
+    farmId: extracted.farmId,
+    verdictLabel: integrity.verdict,
+    cap: analytesMap.chloramphenicol,
+    nitro: analytesMap.nitrofurans,
+    mg: analytesMap.malachite_green,
+    otc: analytesMap.oxytetracycline,
+    ephtAgeDays: integrity.ephtAgeDays,
+    markets: {
+      USA: compliance.markets.USA.status,
+      EU: compliance.markets.EU.status,
+      Japan: compliance.markets.Japan.status,
+      China: compliance.markets.China.status,
+    },
+  });
+  const sha256Seal = createHash("sha256").update(sealInput).digest("hex");
+
+  const steps: AgentTraceStep[] = [
+    buildAgent1Step({
+      extracted,
+      classifiedEntries,
+      filesCount: filesUsed.length,
+      ephtAgeDays: integrity.ephtAgeDays,
+      analytesMap,
+    }),
+    buildAgent2Step(compliance, integrity, fdaStatus),
+    ...buildAgent3And4Steps(extracted, integrity, integrity.passingMarkets.length, sha256Seal),
   ];
 
   return {

@@ -15,7 +15,7 @@ export function OPTIONS(request: Request) {
 
 /**
  * Returns live or cached US FDA Import Refusals (IA 16-124 / 16-127 / 16-129)
- * using the shared 15-minute TTL cache client (`src/lib/fda-client.ts`).
+ * using the shared 15-minute TTL cache client (`@/lib/compliance/fda-client`).
  */
 export async function GET(request: Request) {
   const requestId = createRequestId();

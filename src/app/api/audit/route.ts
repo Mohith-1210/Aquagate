@@ -10,20 +10,21 @@ import {
 } from "@/lib/extraction/document-parser";
 import { extractStructuredDossier3Tier, type ExtractedDocBufferEntry } from "@/lib/extraction/pdf-extractor";
 import { buildAuditRunResult, formatIstNow } from "@/lib/report/audit-trace-builder";
+import {
+  enforceDailyAiQuota,
+  guardMutationRouteRequest,
+  readAndValidateUploads,
+  type ValidatedUploadItem,
+} from "@/lib/security/api-guards";
 import { logger } from "@/lib/security/logger";
-import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
 import { SlotManifestSchema, SlotOrderSchema } from "@/lib/security/schemas";
 import {
-  MAX_FILES_PER_REQUEST,
   MAX_TOTAL_DOSSIER_BYTES,
-  checkCorsOrigin,
   corsOptionsResponse,
   createRequestId,
-  getClientIp,
   safeErrorResponse,
   sanitizeFilename,
   sanitizeText,
-  validateUploadedFile,
   withCorsHeaders,
 } from "@/lib/security/security";
 import type { IncompleteDossierResponse, MandatoryDocKey } from "@/types/audit";
@@ -34,101 +35,42 @@ export function OPTIONS(request: Request) {
   return corsOptionsResponse(request);
 }
 
-function parseSlotHints(formData: FormData): { slotOrder: string[]; manifest: Map<string, string> } {
-  let slotOrder: string[] = [];
-  const rawSlotOrder = formData.get("slotOrder")?.toString();
-  if (rawSlotOrder) {
-    try {
-      const check = SlotOrderSchema.safeParse(JSON.parse(rawSlotOrder));
-      if (check.success) slotOrder = check.data;
-    } catch {
-      slotOrder = [];
-    }
+function parseJsonWithSchema<T>(
+  raw: FormDataEntryValue | null,
+  parse: (v: unknown) => { success: boolean; data?: T }
+): T | null {
+  const str = raw?.toString();
+  if (!str) return null;
+  try {
+    const check = parse(JSON.parse(str));
+    return check.success && check.data !== undefined ? check.data : null;
+  } catch {
+    return null;
   }
+}
 
-  const manifest = new Map<string, string>();
-  const rawManifest = formData.get("slotManifest")?.toString();
-  if (rawManifest) {
-    try {
-      const check = SlotManifestSchema.safeParse(JSON.parse(rawManifest));
-      if (check.success) {
-        for (const [k, v] of Object.entries(check.data)) manifest.set(k, v);
-      }
-    } catch {
-      manifest.clear();
-    }
-  }
+function parseSlotHints(formData: FormData): { slotOrder: string[]; manifest: Map<string, string> } {
+  const slotOrder = parseJsonWithSchema(formData.get("slotOrder"), (v) => SlotOrderSchema.safeParse(v)) ?? [];
+  const manifestObj = parseJsonWithSchema(formData.get("slotManifest"), (v) =>
+    SlotManifestSchema.safeParse(v)
+  );
+  const manifest = new Map<string, string>(manifestObj ? Object.entries(manifestObj) : []);
   return { slotOrder, manifest };
 }
 
 async function resolveDocSlot(
-  file: File,
-  buffer: Buffer,
-  mimeType: "application/pdf" | "image/png" | "image/jpeg",
+  item: ValidatedUploadItem,
   hintedByIndex: string | undefined,
   manifest: Map<string, string>
 ): Promise<MandatoryDocKey | undefined> {
-  const safeName = sanitizeFilename(file.name);
   const directHint =
     isValidMandatoryDocKey(hintedByIndex) && hintedByIndex !== "unrecognized" ? hintedByIndex : undefined;
-  const hinted = directHint ?? manifest.get(file.name) ?? manifest.get(safeName);
+  const hinted = directHint ?? manifest.get(item.file.name) ?? manifest.get(item.safeName);
   if (isValidMandatoryDocKey(hinted) && hinted !== "unrecognized") return hinted;
 
-  const previewText = sanitizeText(await extractReadableTextFromBuffer(buffer, mimeType), 12000);
-  const fallbackClass = classifyDocumentByContentAndName(safeName, previewText);
+  const previewText = sanitizeText(await extractReadableTextFromBuffer(item.buffer, item.mimeType), 12000);
+  const fallbackClass = classifyDocumentByContentAndName(item.safeName, previewText);
   return fallbackClass.docType !== "unrecognized" ? fallbackClass.docType : undefined;
-}
-
-async function classifyAndValidateUploads(
-  uploadedFiles: File[],
-  slotOrder: string[],
-  manifest: Map<string, string>,
-  requestId: string
-): Promise<
-  | { ok: true; entries: ExtractedDocBufferEntry[]; presentSet: Set<MandatoryDocKey> }
-  | { ok: false; response: NextResponse }
-> {
-  const uploadedBuffers = await Promise.all(
-    uploadedFiles.map(async (file, idx) => ({ file, idx, buffer: Buffer.from(await file.arrayBuffer()) }))
-  );
-
-  const totalBytes = uploadedBuffers.reduce((acc, item) => acc + item.buffer.length, 0);
-  if (totalBytes > MAX_TOTAL_DOSSIER_BYTES) {
-    logger.warn("/api/audit", "dossier_payload_too_large", requestId, { totalBytes });
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error: `Total dossier upload size (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) exceeds the 4.2 MB aggregate request limit.`,
-          requestId,
-        },
-        { status: 413 }
-      ),
-    };
-  }
-
-  const entries: ExtractedDocBufferEntry[] = [];
-  const presentSet = new Set<MandatoryDocKey>();
-
-  for (const { file, idx, buffer } of uploadedBuffers) {
-    const check = validateUploadedFile(file, buffer);
-    if (!check.ok || !check.detectedMime) {
-      logger.warn("/api/audit", "invalid_file_rejected", requestId, {
-        fileName: sanitizeFilename(file.name),
-        status: check.status,
-      });
-      return {
-        ok: false,
-        response: NextResponse.json({ error: check.error, requestId }, { status: check.status ?? 400 }),
-      };
-    }
-    const docType = await resolveDocSlot(file, buffer, check.detectedMime, slotOrder.at(idx), manifest);
-    if (docType) {
-      presentSet.add(docType);
-      entries.push({ file, buffer, mimeType: check.detectedMime, docType });
-    }
-  }
-  return { ok: true, entries, presentSet };
 }
 
 function buildIncompleteResponse(
@@ -145,30 +87,78 @@ function buildIncompleteResponse(
   return NextResponse.json(incomplete, { status: 422 });
 }
 
-function runPreAuditGuards(request: Request, requestId: string): NextResponse | null {
-  if (process.env.NEXT_PUBLIC_MAINTENANCE_MODE === "true") {
+async function assignValidatedAuditSlots(
+  items: ValidatedUploadItem[],
+  formData: FormData,
+  request: Request,
+  requestId: string
+): Promise<
+  | { ok: true; entries: ExtractedDocBufferEntry[]; presentSet: Set<MandatoryDocKey> }
+  | { ok: false; response: NextResponse }
+> {
+  const totalBytes = items.reduce((acc, item) => acc + item.buffer.length, 0);
+  if (totalBytes > MAX_TOTAL_DOSSIER_BYTES) {
+    logger.warn("/api/audit", "dossier_payload_too_large", requestId, { totalBytes });
+    return {
+      ok: false,
+      response: withCorsHeaders(
+        NextResponse.json(
+          {
+            error: `Total dossier upload size (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) exceeds the 4.2 MB aggregate request limit.`,
+            requestId,
+          },
+          { status: 413 }
+        ),
+        request
+      ),
+    };
+  }
+
+  const { slotOrder, manifest } = parseSlotHints(formData);
+  const entries: ExtractedDocBufferEntry[] = [];
+  const presentSet = new Set<MandatoryDocKey>();
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items.at(idx);
+    if (!item) continue;
+    const docType = await resolveDocSlot(item, slotOrder.at(idx), manifest);
+    if (docType) {
+      presentSet.add(docType);
+      entries.push({ file: item.file, buffer: item.buffer, mimeType: item.mimeType, docType });
+    }
+  }
+  return { ok: true, entries, presentSet };
+}
+
+function validateCompleteAuditDossier(
+  entries: ExtractedDocBufferEntry[],
+  presentSet: Set<MandatoryDocKey>,
+  request: Request,
+  requestId: string
+): NextResponse | null {
+  const route = "/api/audit";
+  const presentDocs = MANDATORY_DOC_KEYS.filter((k) => presentSet.has(k));
+  const missingDocs = MANDATORY_DOC_KEYS.filter((k) => !presentSet.has(k));
+  if (missingDocs.length > 0) {
+    logger.info(route, "incomplete_dossier_blocked", requestId, {
+      presentCount: presentDocs.length,
+      missingCount: missingDocs.length,
+    });
+    return withCorsHeaders(buildIncompleteResponse(presentDocs, missingDocs), request);
+  }
+
+  const ephtEntries = entries.filter((e) => e.docType === "mpeda_epht");
+  if (ephtEntries.length > 1) {
+    const names = ephtEntries.map((d) => sanitizeFilename(d.file.name)).join(" and ");
     return withCorsHeaders(
       NextResponse.json(
-        { error: "AquaGate is currently in scheduled maintenance.", requestId },
-        { status: 503 }
+        {
+          error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${names}). Upload a single authoritative e-PHT report per lot.`,
+          requestId,
+        },
+        { status: 422 }
       ),
       request
     );
-  }
-  const cors = checkCorsOrigin(request);
-  if (!cors.allowed) {
-    logger.warn("/api/audit", "cors_rejected", requestId);
-    return NextResponse.json({ error: "Origin not allowed", requestId }, { status: 403 });
-  }
-  const rate = checkRateLimit(`audit:${getClientIp(request)}`, 20, 10 * 60 * 1000);
-  if (!rate.allowed) {
-    logger.warn("/api/audit", "rate_limited", requestId, { retryAfterSeconds: rate.retryAfterSeconds });
-    const res = NextResponse.json(
-      { error: "Rate limit exceeded. Please wait before submitting another audit.", requestId },
-      { status: 429 }
-    );
-    res.headers.set("Retry-After", String(rate.retryAfterSeconds));
-    return withCorsHeaders(res, request);
   }
   return null;
 }
@@ -176,9 +166,14 @@ function runPreAuditGuards(request: Request, requestId: string): NextResponse | 
 export async function POST(request: Request) {
   const requestId = createRequestId();
   const route = "/api/audit";
-  const clientIp = getClientIp(request);
-  const guardFailure = runPreAuditGuards(request, requestId);
-  if (guardFailure) return guardFailure;
+  const guard = guardMutationRouteRequest({
+    request,
+    route,
+    requestId,
+    rateKeyPrefix: "audit",
+    rateLimitMessage: "Rate limit exceeded. Please wait before submitting another audit.",
+  });
+  if (guard.failure) return guard.failure;
 
   try {
     const formData = await request.formData();
@@ -186,62 +181,33 @@ export async function POST(request: Request) {
     if (uploadedFiles.length === 0)
       return withCorsHeaders(buildIncompleteResponse([], [...MANDATORY_DOC_KEYS]), request);
 
-    if (uploadedFiles.length > MAX_FILES_PER_REQUEST) {
-      logger.warn(route, "too_many_files", requestId, { count: uploadedFiles.length });
-      return withCorsHeaders(
-        NextResponse.json(
-          { error: `Maximum ${MAX_FILES_PER_REQUEST} files allowed per request.`, requestId },
-          { status: 400 }
-        ),
-        request
-      );
-    }
+    const uploads = await readAndValidateUploads({ uploadedFiles, request, route, requestId });
+    if (!uploads.ok) return uploads.response;
 
-    const { slotOrder, manifest } = parseSlotHints(formData);
-    const validated = await classifyAndValidateUploads(uploadedFiles, slotOrder, manifest, requestId);
-    if (!validated.ok) return withCorsHeaders(validated.response, request);
+    const assigned = await assignValidatedAuditSlots(uploads.items, formData, request, requestId);
+    if (!assigned.ok) return assigned.response;
 
-    const presentDocs = MANDATORY_DOC_KEYS.filter((k) => validated.presentSet.has(k));
-    const missingDocs = MANDATORY_DOC_KEYS.filter((k) => !validated.presentSet.has(k));
-    if (missingDocs.length > 0) {
-      logger.info(route, "incomplete_dossier_blocked", requestId, {
-        presentCount: presentDocs.length,
-        missingCount: missingDocs.length,
-      });
-      return withCorsHeaders(buildIncompleteResponse(presentDocs, missingDocs), request);
-    }
-
-    const ephtEntries = validated.entries.filter((e) => e.docType === "mpeda_epht");
-    if (ephtEntries.length > 1) {
-      const names = ephtEntries.map((d) => sanitizeFilename(d.file.name)).join(" and ");
-      return withCorsHeaders(
-        NextResponse.json(
-          {
-            error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${names}). Upload a single authoritative e-PHT report per lot.`,
-            requestId,
-          },
-          { status: 422 }
-        ),
-        request
-      );
-    }
+    const dossierErr = validateCompleteAuditDossier(
+      assigned.entries,
+      assigned.presentSet,
+      request,
+      requestId
+    );
+    if (dossierErr) return dossierErr;
 
     const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-    if (apiKey) {
-      const quota = checkDailyGeminiQuota(clientIp);
-      if (!quota.allowed) {
-        logger.warn(route, "daily_ai_quota_exceeded", requestId, { limit: quota.limit });
-        const res = NextResponse.json(
-          { error: "Daily AI audit quota exceeded. Try again tomorrow.", requestId },
-          { status: 429 }
-        );
-        res.headers.set("Retry-After", String(quota.retryAfterSeconds));
-        return withCorsHeaders(res, request);
-      }
-    }
+    const quotaFailure = enforceDailyAiQuota({
+      request,
+      route,
+      requestId,
+      clientIp: guard.clientIp,
+      apiKey,
+      quotaExceededMessage: "Daily AI audit quota exceeded. Try again tomorrow.",
+    });
+    if (quotaFailure) return quotaFailure;
 
-    const filesUsed = validated.entries.map((e) => sanitizeFilename(e.file.name));
-    const extractionOutcome = await extractStructuredDossier3Tier(validated.entries, apiKey);
+    const filesUsed = assigned.entries.map((e) => sanitizeFilename(e.file.name));
+    const extractionOutcome = await extractStructuredDossier3Tier(assigned.entries, apiKey);
     if (!extractionOutcome.ok) {
       logger.warn(route, "zero_fabrication_extraction_failed", requestId, {
         reason: extractionOutcome.error,
@@ -262,7 +228,7 @@ export async function POST(request: Request) {
     const result = buildAuditRunResult({
       extracted,
       analytesMap,
-      classifiedEntries: validated.entries,
+      classifiedEntries: assigned.entries,
       filesUsed,
       compliance,
       integrity,

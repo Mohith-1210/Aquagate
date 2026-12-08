@@ -1,34 +1,16 @@
-import {
-  addDaysIso,
-  canonicalizeInputSubstanceName,
-  extractCanonicalInputSubstanceNames,
-  normalizeDateToIso,
-} from "@/lib/extraction/deterministic-parser";
+import { addDaysIso, normalizeDateToIso } from "@/lib/extraction/date-utils";
 import type { GeminiParsedResponse } from "@/lib/extraction/gemini-ocr-client";
+import {
+  buildInputDedupeKey,
+  canonicalizeInputSubstanceName,
+  chooseMergedWithdrawalDays,
+  extractCanonicalInputSubstanceNames,
+} from "@/lib/extraction/input-log-parser";
 import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";
 import type { DocumentClaimRecord, ExtractedInputUsage, MandatoryDocKey } from "@/types/audit";
 
-function inputDedupeKey(name: string, dateKey: string, dosage?: string | null): string {
-  const canonName = canonicalizeInputSubstanceName(name).toLowerCase();
-  const dosagePart = typeof dosage === "string" ? dosage.trim().toLowerCase() : "";
-  return `${canonName}::${dateKey}${dosagePart ? `::${dosagePart}` : ""}`;
-}
-
-function mergeVerifiedWd(
-  prevWd: number | undefined,
-  prevVerified: boolean | undefined,
-  nextWd: number | undefined,
-  nextVerified: boolean | undefined
-): { withdrawalDays: number | undefined; withdrawalDaysVerified: boolean } {
-  if (prevVerified && nextVerified) {
-    return {
-      withdrawalDays: Math.max(prevWd ?? 0, nextWd ?? 0) || prevWd || nextWd,
-      withdrawalDaysVerified: true,
-    };
-  }
-  if (nextVerified) return { withdrawalDays: nextWd, withdrawalDaysVerified: true };
-  if (prevVerified) return { withdrawalDays: prevWd, withdrawalDaysVerified: true };
-  return { withdrawalDays: nextWd ?? prevWd, withdrawalDaysVerified: false };
+function buildCanonDedupeKey(name: string, dateKey: string, dosage?: string | null): string {
+  return buildInputDedupeKey(canonicalizeInputSubstanceName(name).toLowerCase(), dateKey, dosage);
 }
 
 function addDeterministicInputRow(
@@ -54,7 +36,7 @@ function addDeterministicInputRow(
       : "";
   const dateKey =
     resolved.applicationDateVerified === false ? `unverified${relTag}` : resolved.applicationDate;
-  const key = inputDedupeKey(resolved.name, dateKey, resolved.dosage);
+  const key = buildCanonDedupeKey(resolved.name, dateKey, resolved.dosage);
   const prev = mergedInputs.get(key);
 
   mergedInputs.set(
@@ -64,12 +46,12 @@ function addDeterministicInputRow(
           ...prev,
           ...resolved,
           dosage: prev.dosage ?? resolved.dosage,
-          ...mergeVerifiedWd(
-            prev.withdrawalDays,
-            prev.withdrawalDaysVerified,
-            resolved.withdrawalDays,
-            resolved.withdrawalDaysVerified
-          ),
+          ...chooseMergedWithdrawalDays({
+            prevWd: prev.withdrawalDays,
+            prevVerified: prev.withdrawalDaysVerified,
+            nextWd: resolved.withdrawalDays,
+            nextVerified: resolved.withdrawalDaysVerified,
+          }),
         }
       : resolved
   );
@@ -106,21 +88,22 @@ function hasDigitalVerifiedEntry(
   );
 }
 
-function upgradeExistingInputRow(
-  mergedInputs: Map<string, ExtractedInputUsage>,
-  key: string,
-  existing: ExtractedInputUsage,
-  parsedGeminiAppDate: string | undefined,
-  gWdVal: number | undefined,
-  hasGeminiWd: boolean
-): void {
+function upgradeExistingInputRow(params: {
+  mergedInputs: Map<string, ExtractedInputUsage>;
+  key: string;
+  existing: ExtractedInputUsage;
+  parsedGeminiAppDate: string | undefined;
+  gWdVal: number | undefined;
+  hasGeminiWd: boolean;
+}): void {
+  const { mergedInputs, key, existing, parsedGeminiAppDate, gWdVal, hasGeminiWd } = params;
   const shouldUpgradeDate = !existing.applicationDateVerified && Boolean(parsedGeminiAppDate);
-  const mergedWd = mergeVerifiedWd(
-    existing.withdrawalDays,
-    existing.withdrawalDaysVerified,
-    gWdVal,
-    hasGeminiWd
-  );
+  const mergedWd = chooseMergedWithdrawalDays({
+    prevWd: existing.withdrawalDays,
+    prevVerified: existing.withdrawalDaysVerified,
+    nextWd: gWdVal,
+    nextVerified: hasGeminiWd,
+  });
   const wdChanged =
     mergedWd.withdrawalDays !== existing.withdrawalDays ||
     mergedWd.withdrawalDaysVerified !== existing.withdrawalDaysVerified;
@@ -157,7 +140,7 @@ function mergeSingleGeminiSubstance(params: {
     inputDocIsDigital,
     mergedInputs,
   } = params;
-  const key = inputDedupeKey(canonName, parsedGeminiAppDate ?? "unverified", cleanDosage);
+  const key = buildCanonDedupeKey(canonName, parsedGeminiAppDate ?? "unverified", cleanDosage);
   const existing = mergedInputs.get(key);
   const nameLower = canonName.toLowerCase();
 
@@ -181,7 +164,12 @@ function mergeSingleGeminiSubstance(params: {
       applicationDate: parsedGeminiAppDate,
       applicationDateVerified: true,
       dosage: cleanDosage ?? phVal.dosage,
-      ...mergeVerifiedWd(phVal.withdrawalDays, phVal.withdrawalDaysVerified, gWdVal, hasGeminiWd),
+      ...chooseMergedWithdrawalDays({
+        prevWd: phVal.withdrawalDays,
+        prevVerified: phVal.withdrawalDaysVerified,
+        nextWd: gWdVal,
+        nextVerified: hasGeminiWd,
+      }),
     });
     return;
   }
@@ -200,7 +188,7 @@ function mergeSingleGeminiSubstance(params: {
     return;
   }
 
-  upgradeExistingInputRow(mergedInputs, key, existing, parsedGeminiAppDate, gWdVal, hasGeminiWd);
+  upgradeExistingInputRow({ mergedInputs, key, existing, parsedGeminiAppDate, gWdVal, hasGeminiWd });
 }
 
 function processSingleGeminiInputItem(
@@ -339,6 +327,10 @@ function mergeClaimFields(
   };
 }
 
+function isUploadedDocType(uploaded: Set<MandatoryDocKey>, val: unknown): val is MandatoryDocKey {
+  return typeof val === "string" && Array.from<string>(uploaded).includes(val);
+}
+
 /** Merges Gemini per-file documentClaims strictly within uploaded slot boundaries. */
 export function reconcileDocumentClaims(
   detClaims: DocumentClaimRecord[],
@@ -351,8 +343,7 @@ export function reconcileDocumentClaims(
 
   const mergedIndices = new Set<number>();
   for (const gc of gemini.documentClaims) {
-    if (!gc || typeof gc.docType !== "string" || !uploadedDocTypes.has(gc.docType as MandatoryDocKey))
-      continue;
+    if (!gc || !isUploadedDocType(uploadedDocTypes, gc.docType)) continue;
     const targetIdx = findTargetClaimIdx(claimsList, gc, mergedIndices);
     const existing = targetIdx >= 0 ? claimsList.at(targetIdx) : undefined;
     if (!existing) continue;

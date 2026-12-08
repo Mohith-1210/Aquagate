@@ -1,7 +1,7 @@
 /** @module report — Agent 4 compliance trace builder, SHA-256 tamper seal, and dynamic jsPDF certificate generation. */
 import type { jsPDF as JsPdfDoc } from "jspdf";
-import { buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
-type QualityManagerBrief = ReturnType<typeof buildQualityManagerBrief>;
+import { buildQualityManagerBrief, type QualityManagerBrief } from "@/lib/guidance/qm-guidance";
+import { renderPdfHeaderMetadataAndBanner } from "@/lib/report/report-pdf-banner";
 import {
   computeClientSha256Hex,
   createPdfLayoutContext,
@@ -9,10 +9,8 @@ import {
   type PdfRenderContext,
   type QaSignOffAttestation,
 } from "@/lib/report/report-pdf-helpers";
-import {
-  renderPdfHeaderMetadataAndBanner,
-  renderPdfResidueAndIntegrityTables,
-} from "@/lib/report/report-pdf-sections";
+import { renderPdfResidueAndIntegrityTables } from "@/lib/report/report-pdf-sections";
+import { PDF_CARD_TONES, PDF_RGB, drawStyledCardRect, splitPdfLines } from "@/lib/report/report-pdf-theme";
 import type { AuditRunResult } from "@/types/audit";
 
 interface RenderedFinding {
@@ -32,10 +30,10 @@ function buildWrappedFindingPieces(
   for (const f of findings) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
-    const tLines = doc.splitTextToSize(sanitizePdfText(`• ${f.title}`), boxInnerWidth) as string[];
+    const tLines = splitPdfLines(doc, sanitizePdfText(`• ${f.title}`), boxInnerWidth);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.8);
-    const dLines = doc.splitTextToSize(sanitizePdfText(f.detail), boxInnerWidth - 3) as string[];
+    const dLines = splitPdfLines(doc, sanitizePdfText(f.detail), boxInnerWidth - 3);
     const h = tLines.length * 3.8 + dLines.length * 3.7 + 2.5;
     if (h <= availCardInnerH) {
       pieces.push({ severity: f.severity, tLines, dLines, h });
@@ -59,20 +57,46 @@ function buildWrappedFindingPieces(
   return pieces;
 }
 
+function takeFindingCardPageSlice(pieces: RenderedFinding[], startIdx: number, availInner: number) {
+  const cardItems: RenderedFinding[] = [];
+  let usedInner = 0;
+  let fIdx = startIdx;
+  while (fIdx < pieces.length) {
+    const next = pieces.at(fIdx);
+    if (!next || (cardItems.length > 0 && usedInner + next.h > availInner)) break;
+    cardItems.push(next);
+    usedInner += next.h;
+    fIdx++;
+  }
+  return { cardItems, usedInner, nextIdx: fIdx };
+}
+
+function renderFindingCardItem(ctx: PdfRenderContext, item: RenderedFinding, startY: number): number {
+  const { doc, margin, boxLeftPad } = ctx;
+  let fy = startY;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  const titleColor: readonly [number, number, number] =
+    item.severity === "critical"
+      ? PDF_RGB.crimsonStrong
+      : item.severity === "warning"
+        ? PDF_RGB.ochreAltText
+        : PDF_RGB.sageText;
+  doc.setTextColor(titleColor[0], titleColor[1], titleColor[2]);
+  doc.text(item.tLines, margin + boxLeftPad, fy);
+  fy += item.tLines.length * 3.8;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.8);
+  doc.setTextColor(...PDF_RGB.textPrimary);
+  doc.text(item.dLines, margin + boxLeftPad + 3, fy);
+  return fy + item.dLines.length * 3.7 + 2.5;
+}
+
 function renderFindingsSection(ctx: PdfRenderContext, findings: QualityManagerBrief["findings"]): void {
-  const {
-    doc,
-    margin,
-    contentWidth,
-    boxLeftPad,
-    boxInnerWidth,
-    maxBodyBottomY,
-    contHeaderBarH,
-    ensureSpace,
-  } = ctx;
+  const { doc, margin, contentWidth, maxBodyBottomY, contHeaderBarH, ensureSpace } = ctx;
   ctx.addY(6.5);
   const availCardInnerH = Math.max(24, maxBodyBottomY - (contHeaderBarH + 6) - 12);
-  const pieces = buildWrappedFindingPieces(doc, findings, boxInnerWidth, availCardInnerH);
+  const pieces = buildWrappedFindingPieces(doc, findings, ctx.boxInnerWidth, availCardInnerH);
 
   let fIdx = 0;
   let isFirst = true;
@@ -82,7 +106,7 @@ function renderFindingsSection(ctx: PdfRenderContext, findings: QualityManagerBr
     ensureSpace(11 + first.h);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.2);
-    doc.setTextColor(38, 26, 20);
+    doc.setTextColor(...PDF_RGB.textPrimary);
     doc.text(
       isFirst ? "1. What Was Found (Quality Manager Audit Findings)" : "1. What Was Found (Continued)",
       margin,
@@ -90,40 +114,26 @@ function renderFindingsSection(ctx: PdfRenderContext, findings: QualityManagerBr
     );
     ctx.addY(3.2);
 
-    const availInner = maxBodyBottomY - ctx.getY() - 8;
-    const cardItems: RenderedFinding[] = [];
-    let usedInner = 0;
-    while (fIdx < pieces.length) {
-      const next = pieces.at(fIdx);
-      if (!next || (cardItems.length > 0 && usedInner + next.h > availInner)) break;
-      cardItems.push(next);
-      usedInner += next.h;
-      fIdx++;
-    }
-
+    const { cardItems, usedInner, nextIdx } = takeFindingCardPageSlice(
+      pieces,
+      fIdx,
+      maxBodyBottomY - ctx.getY() - 8
+    );
+    fIdx = nextIdx;
     const cardH = 6 + usedInner + 2;
-    doc.setFillColor(250, 246, 240);
-    doc.setDrawColor(217, 203, 184);
-    doc.roundedRect(margin, ctx.getY(), contentWidth, cardH, 2, 2, "FD");
+    drawStyledCardRect(doc, { x: margin, y: ctx.getY(), w: contentWidth, h: cardH });
 
     let fy = ctx.getY() + 5.5;
-    for (const item of cardItems) {
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
-      if (item.severity === "critical") doc.setTextColor(182, 58, 46);
-      else if (item.severity === "warning") doc.setTextColor(145, 92, 16);
-      else doc.setTextColor(26, 71, 59);
-      doc.text(item.tLines, margin + boxLeftPad, fy);
-      fy += item.tLines.length * 3.8;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.8);
-      doc.setTextColor(38, 26, 20);
-      doc.text(item.dLines, margin + boxLeftPad + 3, fy);
-      fy += item.dLines.length * 3.7 + 2.5;
-    }
+    for (const item of cardItems) fy = renderFindingCardItem(ctx, item, fy);
     ctx.addY(cardH + (fIdx < pieces.length ? 4 : 0));
     isFirst = false;
   }
+}
+
+function resolveDestinationTone(caseType: QualityManagerBrief["destination"]["caseType"]) {
+  if (caseType === "cleared_all") return PDF_CARD_TONES.sage;
+  if (caseType === "partial_split") return PDF_CARD_TONES.ochre;
+  return PDF_CARD_TONES.crimson;
 }
 
 function renderDestinationSection(
@@ -134,21 +144,20 @@ function renderDestinationSection(
   ctx.addY(5.5);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.6);
-  const destHeadlineLines = doc.splitTextToSize(
-    sanitizePdfText(destination.headline),
-    boxInnerWidth
-  ) as string[];
+  const destHeadlineLines = splitPdfLines(doc, sanitizePdfText(destination.headline), boxInnerWidth);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.9);
-  const eligLines = doc.splitTextToSize(
+  const eligLines = splitPdfLines(
+    doc,
     sanitizePdfText(`Eligible Now: ${destination.eligibleMarketsLabel}`),
     boxInnerWidth
-  ) as string[];
-  const blockLines = doc.splitTextToSize(
+  );
+  const blockLines = splitPdfLines(
+    doc,
     sanitizePdfText(`Blocked / Held: ${destination.blockedMarketsLabel}`),
     boxInnerWidth
-  ) as string[];
-  const expLines = doc.splitTextToSize(sanitizePdfText(destination.explanation), boxInnerWidth) as string[];
+  );
+  const expLines = splitPdfLines(doc, sanitizePdfText(destination.explanation), boxInnerWidth);
   const destCardH =
     6 +
     destHeadlineLines.length * 4.2 +
@@ -160,29 +169,26 @@ function renderDestinationSection(
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.2);
-  doc.setTextColor(38, 26, 20);
+  doc.setTextColor(...PDF_RGB.textPrimary);
   doc.text("2. Where Can This Lot Be Exported? (Destination Guidance)", margin, ctx.getY());
   ctx.addY(3.2);
 
-  const destTone =
-    destination.caseType === "cleared_all"
-      ? { bg: [231, 242, 238] as const, border: [46, 111, 94] as const, head: [26, 71, 59] as const }
-      : destination.caseType === "partial_split"
-        ? { bg: [251, 241, 225] as const, border: [200, 132, 32] as const, head: [110, 70, 10] as const }
-        : { bg: [251, 234, 232] as const, border: [182, 58, 46] as const, head: [122, 32, 23] as const };
-
-  doc.setFillColor(destTone.bg[0], destTone.bg[1], destTone.bg[2]);
-  doc.setDrawColor(destTone.border[0], destTone.border[1], destTone.border[2]);
-  doc.roundedRect(margin, ctx.getY(), contentWidth, destCardH, 2, 2, "FD");
+  const destTone = resolveDestinationTone(destination.caseType);
+  drawStyledCardRect(
+    doc,
+    { x: margin, y: ctx.getY(), w: contentWidth, h: destCardH },
+    destTone.bg,
+    destTone.border
+  );
   let dy = ctx.getY() + 6;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.6);
-  doc.setTextColor(destTone.head[0], destTone.head[1], destTone.head[2]);
+  doc.setTextColor(...destTone.text);
   doc.text(destHeadlineLines, margin + boxLeftPad, dy);
   dy += destHeadlineLines.length * 4.2 + 1;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.9);
-  doc.setTextColor(38, 26, 20);
+  doc.setTextColor(...PDF_RGB.textPrimary);
   doc.text(eligLines, margin + boxLeftPad, dy);
   dy += eligLines.length * 3.8 + 0.5;
   doc.text(blockLines, margin + boxLeftPad, dy);
@@ -200,23 +206,21 @@ function renderNextStepsAndSignOff(
   const { doc, margin, contentWidth, boxLeftPad, boxInnerWidth, ensureSpace } = ctx;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  const stepWrapped = nextSteps.map(
-    (s, i) => doc.splitTextToSize(sanitizePdfText(`${i + 1}. ${s}`), boxInnerWidth) as string[]
+  const stepWrapped = nextSteps.map((s, i) =>
+    splitPdfLines(doc, sanitizePdfText(`${i + 1}. ${s}`), boxInnerWidth)
   );
   const stepsH = 6 + stepWrapped.reduce((acc, lines) => acc + lines.length * 3.9 + 1.5, 0) + 3;
   ensureSpace(stepsH + 7);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.2);
-  doc.setTextColor(38, 26, 20);
+  doc.setTextColor(...PDF_RGB.textPrimary);
   doc.text("3. Required Next Steps for Quality Manager", margin, ctx.getY());
   ctx.addY(3.2);
-  doc.setFillColor(250, 246, 240);
-  doc.setDrawColor(217, 203, 184);
-  doc.roundedRect(margin, ctx.getY(), contentWidth, stepsH, 2, 2, "FD");
+  drawStyledCardRect(doc, { x: margin, y: ctx.getY(), w: contentWidth, h: stepsH });
   let sy = ctx.getY() + 5.8;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.setTextColor(38, 26, 20);
+  doc.setTextColor(...PDF_RGB.textPrimary);
   for (const lines of stepWrapped) {
     doc.text(lines, margin + boxLeftPad, sy);
     sy += lines.length * 3.9 + 1.5;
@@ -232,24 +236,23 @@ function renderNextStepsAndSignOff(
     : "____-__-__";
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.4);
-  const signLines = doc.splitTextToSize(
+  const signLines = splitPdfLines(
+    doc,
     sanitizePdfText(
       `Advisory Boundary: Decision-support dossier for licensed Quality Manager / MPEDA / CAA verification before dispatch. QA Reviewer: ${reviewer} · Status: ${signStatus} · Date: ${signDate}`
     ),
     boxInnerWidth
-  ) as string[];
+  );
   const signBoxH = 6 + signLines.length * 3.6 + 2.5;
   ensureSpace(signBoxH + 18);
-  doc.setFillColor(250, 246, 240);
-  doc.setDrawColor(217, 203, 184);
-  doc.roundedRect(margin, ctx.getY(), contentWidth, signBoxH, 2, 2, "FD");
+  drawStyledCardRect(doc, { x: margin, y: ctx.getY(), w: contentWidth, h: signBoxH });
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.4);
-  doc.setTextColor(38, 26, 20);
+  doc.setTextColor(...PDF_RGB.textPrimary);
   doc.text("QUALITY MANAGER QA SIGN-OFF & ADVISORY ATTESTATION", margin + boxLeftPad, ctx.getY() + 5);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.4);
-  doc.setTextColor(107, 87, 75);
+  doc.setTextColor(...PDF_RGB.textMuted);
   doc.text(signLines, margin + boxLeftPad, ctx.getY() + 9.2);
   ctx.addY(signBoxH + 5);
 }
@@ -280,16 +283,14 @@ async function renderSealAndFooters(
       })
     ));
 
-  doc.setFillColor(237, 227, 212);
-  doc.setDrawColor(217, 203, 184);
-  doc.roundedRect(margin, sealY, contentWidth, sealBoxH, 2, 2, "FD");
+  drawStyledCardRect(doc, { x: margin, y: sealY, w: contentWidth, h: sealBoxH }, PDF_RGB.surfaceSand);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.4);
-  doc.setTextColor(38, 26, 20);
+  doc.setTextColor(...PDF_RGB.textPrimary);
   doc.text("SHA-256 AUDIT INTEGRITY SEAL", margin + boxLeftPad, sealY + 5.2);
   doc.setFont("courier", "normal");
   doc.setFontSize(7.1);
-  doc.setTextColor(107, 87, 75);
+  doc.setTextColor(...PDF_RGB.textMuted);
   doc.text(sanitizePdfText(sealHash), margin + boxLeftPad, sealY + 10.2);
 
   const totalPages = doc.getNumberOfPages();
@@ -297,13 +298,15 @@ async function renderSealAndFooters(
     doc.setPage(p);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
-    doc.setTextColor(107, 87, 75);
+    doc.setTextColor(...PDF_RGB.textMuted);
     doc.text("AquaGate · Verified before the net hits the water.", margin, 287);
     doc.text(
       sanitizePdfText(`Audit Record ID: ${audit.id}   ·   Page ${p} of ${totalPages}`),
       pageWidth - margin,
       287,
-      { align: "right" }
+      {
+        align: "right",
+      }
     );
   }
 }

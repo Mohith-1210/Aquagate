@@ -1,4 +1,4 @@
-import { extractDocumentTextTier1 } from "@/lib/extraction/pdf-extractor";
+import { extractDocumentTextTier1 } from "@/lib/extraction/pdf-text-tier1";
 import { MANDATORY_DOC_KEYS, assignOptimalOneToOneSlots } from "@/lib/extraction/doc-taxonomy";
 import type { ClassifiedDocType, ClassifyFileResult, MandatoryDocKey } from "@/types/audit";
 

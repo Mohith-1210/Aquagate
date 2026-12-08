@@ -42,24 +42,24 @@ describe("Deterministic extraction, normalization & document classification", ()
     expect(parsed.details.chloramphenicol.raw).toBe("N.D.");
 
     expect(
-      hasDoc04DigitalContentTrace(
-        "Chloramphenicol N.D. (0.10 ug/kg)",
-        "chloramphenicol",
-        "numeric",
-        0.1,
-        parsed.analytes,
-        false
-      )
+      hasDoc04DigitalContentTrace({
+        doc04Flat: "Chloramphenicol N.D. (0.10 ug/kg)",
+        canon: "chloramphenicol",
+        status: "numeric",
+        val: 0.1,
+        detAnalytesMap: parsed.analytes,
+        detGlobalNdOk: false,
+      })
     ).toBe(false);
     expect(
-      hasDoc04DigitalContentTrace(
-        "Chloramphenicol N.D. (0.10 ug/kg)",
-        "chloramphenicol",
-        "nd",
-        0,
-        parsed.analytes,
-        false
-      )
+      hasDoc04DigitalContentTrace({
+        doc04Flat: "Chloramphenicol N.D. (0.10 ug/kg)",
+        canon: "chloramphenicol",
+        status: "nd",
+        val: 0,
+        detAnalytesMap: parsed.analytes,
+        detGlobalNdOk: false,
+      })
     ).toBe(true);
   });
 

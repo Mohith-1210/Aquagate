@@ -165,18 +165,18 @@ function findTokenAwareMatchIndex(haystack: string, needle: string): number {
   return -1;
 }
 
-function buildHighlightBoxFromLine(
-  pageData: ExtractedPdfPageData,
-  lineIdx: number,
-  cleanNeedle: string,
-  q: CandidateQuery,
-  numPages: number
-): LocatedHighlightBox | null {
+function buildHighlightBoxFromLine(params: {
+  pageData: ExtractedPdfPageData;
+  lineIdx: number;
+  cleanNeedle: string;
+  query: CandidateQuery;
+  numPages: number;
+}): LocatedHighlightBox | null {
+  const { pageData, lineIdx, cleanNeedle, query: q, numPages } = params;
   const line = pageData.lines.at(lineIdx);
   if (!line) return null;
   const matchIdx = findTokenAwareMatchIndex(line.text.toLowerCase(), cleanNeedle);
-  if (matchIdx === -1) return null;
-  if (q.excludeLineRx?.test(line.text)) return null;
+  if (matchIdx === -1 || q.excludeLineRx?.test(line.text)) return null;
 
   if (q.contextRx) {
     const contextWindow = pageData.lines
@@ -225,6 +225,21 @@ function buildHighlightBoxFromLine(
   };
 }
 
+function findFirstMatchForQueryAcrossPages(
+  pages: ExtractedPdfPageData[],
+  cleanNeedle: string,
+  query: CandidateQuery,
+  numPages: number
+): LocatedHighlightBox | null {
+  for (const pageData of pages) {
+    for (let lineIdx = 0; lineIdx < pageData.lines.length; lineIdx++) {
+      const hit = buildHighlightBoxFromLine({ pageData, lineIdx, cleanNeedle, query, numPages });
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
 /**
  * Searches extracted PDF line clusters across pages for the highest-priority
  * candidate query and converts matching character spans into percentage coordinates.
@@ -236,16 +251,11 @@ export function locateBestTextBoxAcrossPages(
 ): LocatedHighlightBox | null {
   if (pages.length === 0 || queries.length === 0) return null;
 
-  for (const q of queries) {
-    const cleanNeedle = normalizeForMatch(q.term);
+  for (const query of queries) {
+    const cleanNeedle = normalizeForMatch(query.term);
     if (cleanNeedle.length < 2) continue;
-
-    for (const pageData of pages) {
-      for (let lineIdx = 0; lineIdx < pageData.lines.length; lineIdx++) {
-        const hit = buildHighlightBoxFromLine(pageData, lineIdx, cleanNeedle, q, numPages);
-        if (hit) return hit;
-      }
-    }
+    const hit = findFirstMatchForQueryAcrossPages(pages, cleanNeedle, query, numPages);
+    if (hit) return hit;
   }
   return null;
 }

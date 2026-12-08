@@ -38,6 +38,17 @@ function pruneExpiredDailyBuckets(todayUtc: string): void {
   }
 }
 
+function ensureBucketCapacity<T>(
+  map: Map<string, T>,
+  key: string,
+  needsSlot: boolean,
+  pruneExpired: () => void
+): boolean {
+  if (!needsSlot || map.size < MAX_TRACKED_KEYS) return true;
+  pruneExpired();
+  return map.size < MAX_TRACKED_KEYS || map.has(key);
+}
+
 /**
  * Sliding-window rate limiter per client IP + route (default: 20 req / 10 minutes).
  * Prunes expired buckets first and fails closed on uncached keys when active
@@ -48,16 +59,13 @@ export function checkRateLimit(key: string, maxRequests = 20, windowMs = 10 * 60
   const windowStart = now - windowMs;
   const existing = rateBuckets.get(key);
 
-  if (!existing && rateBuckets.size >= MAX_TRACKED_KEYS) {
-    pruneExpiredSlidingBuckets(windowStart);
-    if (rateBuckets.size >= MAX_TRACKED_KEYS) {
-      return {
-        allowed: false,
-        limit: maxRequests,
-        remaining: 0,
-        retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
-      };
-    }
+  if (!ensureBucketCapacity(rateBuckets, key, !existing, () => pruneExpiredSlidingBuckets(windowStart))) {
+    return {
+      allowed: false,
+      limit: maxRequests,
+      remaining: 0,
+      retryAfterSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
+    };
   }
 
   const active = (existing?.timestamps ?? []).filter((ts) => ts > windowStart);
@@ -101,16 +109,17 @@ export function checkDailyGeminiQuota(clientIp: string): RateLimitResult {
   const nextMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
   const retryAfterSeconds = Math.max(60, Math.ceil((nextMidnight - now.getTime()) / 1000));
 
-  if ((!existing || existing.dayKey !== todayUtc) && dailyGeminiBuckets.size >= MAX_TRACKED_KEYS) {
-    pruneExpiredDailyBuckets(todayUtc);
-    if (dailyGeminiBuckets.size >= MAX_TRACKED_KEYS && !dailyGeminiBuckets.has(clientIp)) {
-      return {
-        allowed: false,
-        limit: maxDaily,
-        remaining: 0,
-        retryAfterSeconds,
-      };
-    }
+  if (
+    !ensureBucketCapacity(dailyGeminiBuckets, clientIp, !existing || existing.dayKey !== todayUtc, () =>
+      pruneExpiredDailyBuckets(todayUtc)
+    )
+  ) {
+    return {
+      allowed: false,
+      limit: maxDaily,
+      remaining: 0,
+      retryAfterSeconds,
+    };
   }
 
   if (!existing || existing.dayKey !== todayUtc) {

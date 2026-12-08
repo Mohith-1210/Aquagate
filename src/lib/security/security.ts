@@ -37,15 +37,62 @@ export function getClientIp(request: Request): string {
   return "127.0.0.1";
 }
 
+function isMarkupTagPrefix(value: string, openIdx: number): boolean {
+  const next = value.charAt(openIdx + 1);
+  return /[a-zA-Z!/<]/.test(next) && !/^<(?:LOD|LOQ)\b/i.test(value.slice(openIdx, openIdx + 5));
+}
+
+const MAX_TAG_SPAN_SCAN = 256;
+
+function stripMarkupTagSpans(value: string): string {
+  const parts: string[] = [];
+  let cursor = 0;
+  while (cursor < value.length) {
+    const openIdx = value.indexOf("<", cursor);
+    if (openIdx === -1) {
+      parts.push(value.slice(cursor));
+      break;
+    }
+    parts.push(value.slice(cursor, openIdx));
+    if (!isMarkupTagPrefix(value, openIdx)) {
+      parts.push("<");
+      cursor = openIdx + 1;
+      continue;
+    }
+    const windowEnd = Math.min(value.length, openIdx + MAX_TAG_SPAN_SCAN);
+    const segment = value.slice(openIdx + 1, windowEnd);
+    const closeOffset = segment.indexOf(">");
+    const newlineOffset = segment.indexOf("\n");
+    if (closeOffset === -1 || (newlineOffset !== -1 && newlineOffset < closeOffset)) {
+      cursor = openIdx + 1;
+      continue;
+    }
+    cursor = openIdx + 1 + closeOffset + 1;
+  }
+  return parts.join("");
+}
+
+function stripUnsafeMarkup(value: string): string {
+  let previous = "";
+  let sanitized = value;
+  do {
+    previous = sanitized;
+    sanitized = stripMarkupTagSpans(sanitized);
+    let regexPrev = "";
+    do {
+      regexPrev = sanitized;
+      sanitized = sanitized.replace(/(?:javascript|vbscript|data):/gi, "").replace(/on\w+\s*=/gi, "");
+    } while (sanitized !== regexPrev);
+  } while (sanitized !== previous);
+  return sanitized;
+}
+
 /**
  * Strips path traversal, HTML tags, control chars, and script patterns.
  */
 export function sanitizeText(value: string, maxLength = 500): string {
-  return value
-    .replace(/[\u0000-\u001F\u007F]/g, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data):/gi, "")
-    .replace(/on\w+\s*=/gi, "")
+  const bounded = value.slice(0, Math.max(maxLength * 2, maxLength + 1024));
+  return stripUnsafeMarkup(bounded.replace(/[\u0000-\u001F\u007F]/g, " "))
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
@@ -53,12 +100,8 @@ export function sanitizeText(value: string, maxLength = 500): string {
 
 /** Sanitizes multi-line extracted PDF text while preserving row/line boundaries for deterministic table parsing. */
 export function sanitizePreservingLines(value: string, maxLength = 16000): string {
-  return value
-    .replace(/\r\n/g, "\n")
-    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ")
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data):/gi, "")
-    .replace(/on\w+\s*=/gi, "")
+  const bounded = value.slice(0, Math.max(maxLength * 2, maxLength + 4096));
+  return stripUnsafeMarkup(bounded.replace(/\r\n/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " "))
     .replace(/[^\S\n]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
@@ -117,16 +160,38 @@ function hasMismatchedMimeOrExt(detected: ValidatedMime, ext: string, mime: stri
   return null;
 }
 
+/** Validates declared file size (`<= 10 MB`) and MIME metadata before allocating a buffer. */
+export function validateDeclaredUploadMetadata(file: File): FileValidationOutcome | null {
+  const safeName = sanitizeFilename(file.name);
+  if (file.size <= 0) {
+    return { ok: false, status: 400, error: `File "${safeName}" is empty.` };
+  }
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    return { ok: false, status: 413, error: `File "${safeName}" exceeds the 10 MB per-file size limit.` };
+  }
+  const mime = (file.type || "").toLowerCase();
+  if (mime && !ALLOWED_MIME_TYPES.has(mime) && mime !== "application/octet-stream") {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported MIME type "${sanitizeText(mime, 64)}" for "${safeName}".`,
+    };
+  }
+  return null;
+}
+
 /**
  * Validates file size (<= 10 MB), MIME type, extension, AND binary magic bytes.
  * Strictly permits PDF (%PDF), PNG (89 50 4E 47 0D 0A 1A 0A), and JPEG (FF D8 FF).
  */
 export function validateUploadedFile(file: File, buffer: Buffer): FileValidationOutcome {
   const safeName = sanitizeFilename(file.name);
-  if (file.size <= 0 || buffer.length === 0) {
+  const metadataFailure = validateDeclaredUploadMetadata(file);
+  if (metadataFailure) return metadataFailure;
+  if (buffer.length === 0) {
     return { ok: false, status: 400, error: `File "${safeName}" is empty.` };
   }
-  if (file.size > MAX_FILE_SIZE_BYTES || buffer.length > MAX_FILE_SIZE_BYTES) {
+  if (buffer.length > MAX_FILE_SIZE_BYTES) {
     return { ok: false, status: 413, error: `File "${safeName}" exceeds the 10 MB per-file size limit.` };
   }
 
@@ -140,14 +205,6 @@ export function validateUploadedFile(file: File, buffer: Buffer): FileValidation
   }
 
   const mime = (file.type || "").toLowerCase();
-  if (mime && !ALLOWED_MIME_TYPES.has(mime) && mime !== "application/octet-stream") {
-    return {
-      ok: false,
-      status: 400,
-      error: `Unsupported MIME type "${sanitizeText(mime, 64)}" for "${safeName}".`,
-    };
-  }
-
   const mismatchMsg = hasMismatchedMimeOrExt(detectedMime, safeName.toLowerCase(), mime);
   if (mismatchMsg) {
     return { ok: false, status: 400, error: `File "${safeName}" ${mismatchMsg}` };

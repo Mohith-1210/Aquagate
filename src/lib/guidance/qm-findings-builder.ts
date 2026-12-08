@@ -136,15 +136,16 @@ function buildMgFinding(mgVal: number, mgInput?: ExtractedInputUsage): QmFinding
   };
 }
 
-function appendQuinoloneOtherAndSulfFindings(
-  enroVal: number,
-  ciproVal: number,
-  sulfVal: number,
-  enroInput: ExtractedInputUsage | undefined,
-  otherBannedLab: { name: string; measuredUgKg: number } | undefined,
-  otherBannedInput: ExtractedInputUsage | undefined,
-  findings: QmFindingItem[]
-): void {
+function appendQuinoloneOtherAndSulfFindings(params: {
+  enroVal: number;
+  ciproVal: number;
+  sulfVal: number;
+  enroInput: ExtractedInputUsage | undefined;
+  otherBannedLab: { name: string; measuredUgKg: number } | undefined;
+  otherBannedInput: ExtractedInputUsage | undefined;
+  findings: QmFindingItem[];
+}): void {
+  const { enroVal, ciproVal, sulfVal, enroInput, otherBannedLab, otherBannedInput, findings } = params;
   const qVal = Math.max(enroVal, ciproVal);
   if (qVal > 0 || enroInput) {
     const lead =
@@ -212,15 +213,15 @@ function appendBannedAndSulfFindings(audit: AuditRunResult, findings: QmFindingI
   ]) {
     if (item) findings.push(item);
   }
-  appendQuinoloneOtherAndSulfFindings(
+  appendQuinoloneOtherAndSulfFindings({
     enroVal,
     ciproVal,
     sulfVal,
     enroInput,
     otherBannedLab,
     otherBannedInput,
-    findings
-  );
+    findings,
+  });
 
   return {
     capVal,
