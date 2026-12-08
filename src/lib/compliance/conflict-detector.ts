@@ -1,29 +1,19 @@
 import rules from "@/data/regulatory-rules.json";
-import type { ComplianceEvaluationResult } from "@/lib/compliance/compliance-engine";
-import type { SafeHarvestComputation } from "@/lib/compliance/safe-harvest-calc";
-import { diffCalendarDays } from "@/lib/extraction/deterministic-parser";
+import { diffCalendarDays } from "@/lib/extraction/date-utils";
 import type { DocumentClaimRecord, ExtractedLotData, IntegrityConflict } from "@/types/audit";
 
+/** MPEDA e-PHT 20-day validity window state derived from Doc 04 issue date and Doc 05 harvest date. */
 export interface EphtMeta {
   harvestDateVerified: boolean;
   ephtIssueVerified: boolean;
   ephtMaxDays: number;
   ephtAgeDays: number;
-  ephtExpired: boolean;
-  ephtUnverified: boolean;
+  isEphtExpired: boolean;
+  isEphtUnverified: boolean;
   ephtDaysOverdue: number;
 }
 
-export interface HoldSignalState {
-  incompletePanel: boolean;
-  missingHarvestDate: boolean;
-  hasExplicitIssueStr: boolean;
-  samplePredatesCompletion: boolean;
-  sampleDateUnverifiedBeforeClearance: boolean;
-  unverifiedWdClearanceBlock: boolean;
-  needsPostWithdrawalSample: boolean;
-}
-
+/** Evaluates MPEDA e-PHT issue date and 20-day pre-harvest validity window against Doc 05. */
 export function evaluateEphtMeta(extracted: ExtractedLotData): EphtMeta {
   const harvestDateVerified =
     extracted.harvestDateVerified !== false && Boolean(extracted.harvestDate?.trim());
@@ -34,73 +24,19 @@ export function evaluateEphtMeta(extracted: ExtractedLotData): EphtMeta {
     (hasExplicitIssue || extracted.ePhtAgeDays >= 0);
   const ephtMaxDays = rules.mpedaShaphari.ePhtMaxValidityDays;
   const ephtAgeDays = ephtIssueVerified ? extracted.ePhtAgeDays : -1;
-  const ephtExpired = ephtIssueVerified && ephtAgeDays > ephtMaxDays;
+  const isEphtExpired = ephtIssueVerified && ephtAgeDays > ephtMaxDays;
   return {
     harvestDateVerified,
     ephtIssueVerified,
     ephtMaxDays,
     ephtAgeDays,
-    ephtExpired,
-    ephtUnverified: !ephtIssueVerified,
-    ephtDaysOverdue: ephtExpired ? ephtAgeDays - ephtMaxDays : 0,
+    isEphtExpired,
+    isEphtUnverified: !ephtIssueVerified,
+    ephtDaysOverdue: isEphtExpired ? ephtAgeDays - ephtMaxDays : 0,
   };
 }
 
-function didSamplePredateCompletion(
-  completeDate: string | undefined,
-  activeWdHold: boolean,
-  sampleIso: string,
-  issueIso: string
-): boolean {
-  if (!completeDate || activeWdHold) return false;
-  if (sampleIso && sampleIso < completeDate) return true;
-  if (issueIso && issueIso < completeDate) return true;
-  return Boolean(sampleIso && issueIso && diffCalendarDays(issueIso, sampleIso) < 0);
-}
-
-export function evaluateHoldSignals(
-  extracted: ExtractedLotData,
-  compliance: ComplianceEvaluationResult,
-  schedule: SafeHarvestComputation,
-  epht: EphtMeta,
-  passingCount: number
-): HoldSignalState {
-  const incompletePanel = !compliance.corePanelComplete;
-  const missingHarvestDate = extracted.harvestDateVerified === false;
-  const hasExplicitIssueStr = Boolean(extracted.ephtIssueDate?.trim());
-  const verifiedSampleIso = extracted.ephtSampleDate?.trim() || "";
-  const verifiedIssueIso =
-    epht.ephtIssueVerified && hasExplicitIssueStr ? extracted.ephtIssueDate.trim() : "";
-
-  const latest = schedule.latestCompletedTreatment;
-  const activeWdHold = schedule.activeTreatmentWithdrawalHold;
-  const samplePredatesCompletion = didSamplePredateCompletion(
-    latest?.completeDate,
-    activeWdHold,
-    verifiedSampleIso,
-    verifiedIssueIso
-  );
-  const sampleDateUnverifiedBeforeClearance =
-    Boolean(latest) && !activeWdHold && passingCount > 0 && !verifiedSampleIso;
-  const unverifiedWdClearanceBlock =
-    !compliance.caaBannedDetected &&
-    !activeWdHold &&
-    passingCount > 0 &&
-    schedule.permittedInputs.some((i) => i.withdrawalDaysVerified !== true);
-
-  return {
-    incompletePanel,
-    missingHarvestDate,
-    hasExplicitIssueStr,
-    samplePredatesCompletion,
-    sampleDateUnverifiedBeforeClearance,
-    unverifiedWdClearanceBlock,
-    needsPostWithdrawalSample:
-      samplePredatesCompletion || sampleDateUnverifiedBeforeClearance || unverifiedWdClearanceBlock,
-  };
-}
-
-function normalizeId(val: string | undefined): string {
+function normalizeIdentifier(val: string | undefined): string {
   return (val ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
@@ -113,18 +49,49 @@ function normalizeSpecies(val: string | undefined): string {
   return s.replace(/[^a-z]/g, "");
 }
 
+interface IdentityClaimSpec {
+  extractValue: (c: DocumentClaimRecord) => string | undefined;
+  normalizeValue: (raw: string | undefined) => string;
+  fieldLabel: string;
+  detailPrefix: string;
+}
+
+const IDENTITY_CLAIM_CHECKS: ReadonlyArray<IdentityClaimSpec> = [
+  {
+    extractValue: (c) => c.farmId,
+    normalizeValue: normalizeIdentifier,
+    fieldLabel: "CROSS_DOC_MISMATCH (CAA Farm ID)",
+    detailPrefix: "Conflicting CAA Farm IDs across dossier",
+  },
+  {
+    extractValue: (c) => c.pondNumber,
+    normalizeValue: normalizeIdentifier,
+    fieldLabel: "CROSS_DOC_MISMATCH (Pond ID)",
+    detailPrefix: "Conflicting Pond numbers across documents",
+  },
+  {
+    extractValue: (c) => c.lotId,
+    normalizeValue: normalizeIdentifier,
+    fieldLabel: "CROSS_DOC_MISMATCH (Lot ID)",
+    detailPrefix: "Conflicting Lot IDs across dossier",
+  },
+  {
+    extractValue: (c) => c.species,
+    normalizeValue: normalizeSpecies,
+    fieldLabel: "CROSS_DOC_MISMATCH (Species)",
+    detailPrefix: "Conflicting cultured species",
+  },
+];
+
 function detectFieldMismatch(
   claims: DocumentClaimRecord[],
-  extractValue: (c: DocumentClaimRecord) => string | undefined,
-  normalizeValue: (raw: string | undefined) => string,
-  fieldLabel: string,
-  detailPrefix: string
+  spec: IdentityClaimSpec
 ): IntegrityConflict | null {
   const unique = new Map<string, { raw: string; files: string[] }>();
   for (const claim of claims) {
-    const raw = extractValue(claim)?.trim();
+    const raw = spec.extractValue(claim)?.trim();
     if (!raw) continue;
-    const norm = normalizeValue(raw);
+    const norm = spec.normalizeValue(raw);
     if (!norm) continue;
     const hit = unique.get(norm);
     if (hit) hit.files.push(claim.fileName);
@@ -133,18 +100,34 @@ function detectFieldMismatch(
   if (unique.size <= 1) return null;
   const vals = Array.from(unique.values());
   return {
-    field: fieldLabel,
-    details: `${detailPrefix} (${vals.map((v) => `${v.raw} in ${v.files.join(", ")}`).join(" vs. ")})`,
+    field: spec.fieldLabel,
+    details: `${spec.detailPrefix} (${vals.map((v) => `${v.raw} in ${v.files.join(", ")}`).join(" vs. ")})`,
     conflictingFiles: vals.flatMap((v) => v.files),
   };
 }
 
-function appendSamplingDateChronology(
-  extracted: ExtractedLotData,
-  ephtIssueVerified: boolean,
-  ephtFile: string,
+function appendSamplingAndHarvestChronology(
+  params: {
+    extracted: ExtractedLotData;
+    harvestDateVerified: boolean;
+    ephtIssueVerified: boolean;
+    ephtAgeDays: number;
+  },
   conflicts: IntegrityConflict[]
 ): void {
+  const { extracted, harvestDateVerified, ephtIssueVerified, ephtAgeDays } = params;
+  const ephtFile = extracted.documentClaims.find((c) => c.docType === "mpeda_epht")?.fileName || extracted.lotId;
+  const harvestFile =
+    extracted.documentClaims.find((c) => c.docType === "harvest_slip")?.fileName || extracted.lotId;
+
+  if (harvestDateVerified && ephtIssueVerified && ephtAgeDays < 0) {
+    conflicts.push({
+      field: "CROSS_DOC_MISMATCH (Date Chronology)",
+      details: `MPEDA e-PHT issue date (${extracted.ephtIssueDate}) falls AFTER Planned Harvest Date (${extracted.harvestDate}).`,
+      conflictingFiles: [ephtFile, harvestFile],
+    });
+  }
+
   const issueIso = extracted.ephtIssueDate?.trim();
   const sampleDate = extracted.ephtSampleDate;
   if (!issueIso || !sampleDate) return;
@@ -156,27 +139,6 @@ function appendSamplingDateChronology(
       conflictingFiles: [ephtFile],
     });
   }
-}
-
-function appendSamplingAndHarvestChronology(
-  extracted: ExtractedLotData,
-  harvestDateVerified: boolean,
-  ephtIssueVerified: boolean,
-  ephtAgeDays: number,
-  conflicts: IntegrityConflict[]
-): void {
-  const claims = extracted.documentClaims;
-  const ephtFile = claims.find((c) => c.docType === "mpeda_epht")?.fileName || extracted.lotId;
-  const harvestFile = claims.find((c) => c.docType === "harvest_slip")?.fileName || extracted.lotId;
-
-  if (harvestDateVerified && ephtIssueVerified && ephtAgeDays < 0) {
-    conflicts.push({
-      field: "CROSS_DOC_MISMATCH (Date Chronology)",
-      details: `MPEDA e-PHT issue date (${extracted.ephtIssueDate}) falls AFTER Planned Harvest Date (${extracted.harvestDate}).`,
-      conflictingFiles: [ephtFile, harvestFile],
-    });
-  }
-  appendSamplingDateChronology(extracted, ephtIssueVerified, ephtFile, conflicts);
 }
 
 function appendTreatmentChronologyConflicts(
@@ -197,23 +159,6 @@ function appendTreatmentChronologyConflicts(
   }
 }
 
-function appendChronologyConflicts(
-  extracted: ExtractedLotData,
-  harvestDateVerified: boolean,
-  ephtIssueVerified: boolean,
-  ephtAgeDays: number,
-  conflicts: IntegrityConflict[]
-): void {
-  appendSamplingAndHarvestChronology(
-    extracted,
-    harvestDateVerified,
-    ephtIssueVerified,
-    ephtAgeDays,
-    conflicts
-  );
-  appendTreatmentChronologyConflicts(extracted, harvestDateVerified, conflicts);
-}
-
 /** Detects Farm ID, Pond ID, Lot ID, Species, and chronological inconsistencies across submitted records. */
 export function detectCrossDocConflicts(
   extracted: ExtractedLotData,
@@ -221,38 +166,14 @@ export function detectCrossDocConflicts(
   ephtIssueVerified: boolean,
   ephtAgeDays: number
 ): IntegrityConflict[] {
-  const claims = extracted.documentClaims;
-  const identityChecks = [
-    detectFieldMismatch(
-      claims,
-      (c) => c.farmId,
-      normalizeId,
-      "CROSS_DOC_MISMATCH (CAA Farm ID)",
-      "Conflicting CAA Farm IDs across dossier"
-    ),
-    detectFieldMismatch(
-      claims,
-      (c) => c.pondNumber,
-      normalizeId,
-      "CROSS_DOC_MISMATCH (Pond ID)",
-      "Conflicting Pond numbers across documents"
-    ),
-    detectFieldMismatch(
-      claims,
-      (c) => c.lotId,
-      normalizeId,
-      "CROSS_DOC_MISMATCH (Lot ID)",
-      "Conflicting Lot IDs across dossier"
-    ),
-    detectFieldMismatch(
-      claims,
-      (c) => c.species,
-      normalizeSpecies,
-      "CROSS_DOC_MISMATCH (Species)",
-      "Conflicting cultured species"
-    ),
-  ];
-  const conflicts: IntegrityConflict[] = identityChecks.filter((c): c is IntegrityConflict => c !== null);
-  appendChronologyConflicts(extracted, harvestDateVerified, ephtIssueVerified, ephtAgeDays, conflicts);
+  const conflicts: IntegrityConflict[] = IDENTITY_CLAIM_CHECKS.map((spec) =>
+    detectFieldMismatch(extracted.documentClaims, spec)
+  ).filter((c): c is IntegrityConflict => c !== null);
+
+  appendSamplingAndHarvestChronology(
+    { extracted, harvestDateVerified, ephtIssueVerified, ephtAgeDays },
+    conflicts
+  );
+  appendTreatmentChronologyConflicts(extracted, harvestDateVerified, conflicts);
   return conflicts;
 }
