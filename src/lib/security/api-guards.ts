@@ -6,6 +6,7 @@ import {
   checkCorsOrigin,
   getClientIp,
   sanitizeFilename,
+  validateDeclaredUploadMetadata,
   validateUploadedFile,
   withCorsHeaders,
 } from "@/lib/security/security";
@@ -101,6 +102,23 @@ export async function readAndValidateUploads(params: {
         request
       ),
     };
+  }
+
+  for (const file of uploadedFiles) {
+    const preCheck = validateDeclaredUploadMetadata(file);
+    if (preCheck) {
+      logger.warn(route, "invalid_file_rejected", requestId, {
+        fileName: sanitizeFilename(file.name),
+        status: preCheck.status,
+      });
+      return {
+        ok: false,
+        response: withCorsHeaders(
+          NextResponse.json({ error: preCheck.error, requestId }, { status: preCheck.status ?? 400 }),
+          request
+        ),
+      };
+    }
   }
 
   const buffered = await Promise.all(

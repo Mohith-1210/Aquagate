@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/security/logger";
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per individual upload check
+export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per individual upload check
 export const MAX_TOTAL_DOSSIER_BYTES = 4_404_019; // 4.2 MB aggregate cap under Vercel 4.5 MB body ceiling
 export const MAX_FILES_PER_REQUEST = 5;
 
@@ -115,16 +115,38 @@ function hasMismatchedMimeOrExt(detected: ValidatedMime, ext: string, mime: stri
   return null;
 }
 
+/** Validates declared file size (`<= 10 MB`) and MIME metadata before allocating a buffer. */
+export function validateDeclaredUploadMetadata(file: File): FileValidationOutcome | null {
+  const safeName = sanitizeFilename(file.name);
+  if (file.size <= 0) {
+    return { ok: false, status: 400, error: `File "${safeName}" is empty.` };
+  }
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    return { ok: false, status: 413, error: `File "${safeName}" exceeds the 10 MB per-file size limit.` };
+  }
+  const mime = (file.type || "").toLowerCase();
+  if (mime && !ALLOWED_MIME_TYPES.has(mime) && mime !== "application/octet-stream") {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported MIME type "${sanitizeText(mime, 64)}" for "${safeName}".`,
+    };
+  }
+  return null;
+}
+
 /**
  * Validates file size (<= 10 MB), MIME type, extension, AND binary magic bytes.
  * Strictly permits PDF (%PDF), PNG (89 50 4E 47 0D 0A 1A 0A), and JPEG (FF D8 FF).
  */
 export function validateUploadedFile(file: File, buffer: Buffer): FileValidationOutcome {
   const safeName = sanitizeFilename(file.name);
-  if (file.size <= 0 || buffer.length === 0) {
+  const metadataFailure = validateDeclaredUploadMetadata(file);
+  if (metadataFailure) return metadataFailure;
+  if (buffer.length === 0) {
     return { ok: false, status: 400, error: `File "${safeName}" is empty.` };
   }
-  if (file.size > MAX_FILE_SIZE_BYTES || buffer.length > MAX_FILE_SIZE_BYTES) {
+  if (buffer.length > MAX_FILE_SIZE_BYTES) {
     return { ok: false, status: 413, error: `File "${safeName}" exceeds the 10 MB per-file size limit.` };
   }
 
@@ -138,14 +160,6 @@ export function validateUploadedFile(file: File, buffer: Buffer): FileValidation
   }
 
   const mime = (file.type || "").toLowerCase();
-  if (mime && !ALLOWED_MIME_TYPES.has(mime) && mime !== "application/octet-stream") {
-    return {
-      ok: false,
-      status: 400,
-      error: `Unsupported MIME type "${sanitizeText(mime, 64)}" for "${safeName}".`,
-    };
-  }
-
   const mismatchMsg = hasMismatchedMimeOrExt(detectedMime, safeName.toLowerCase(), mime);
   if (mismatchMsg) {
     return { ok: false, status: 400, error: `File "${safeName}" ${mismatchMsg}` };
