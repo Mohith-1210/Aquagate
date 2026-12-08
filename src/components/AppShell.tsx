@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { AppIcon, type AppIconName } from "@/components/AppIcon";
 import { SeamlessPondBackdrop } from "@/components/SeamlessPondBackdrop";
@@ -10,9 +10,9 @@ import { SidebarShrimpMark } from "@/components/SidebarShrimpMark";
 type NavSection = "audit" | "guidelines" | "history";
 
 interface AppShellProps {
-  activeNav: NavSection;
+  activeNav: NavSection | null;
   onNewAuditClick?: () => void;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 const NAV_ITEMS: ReadonlyArray<{

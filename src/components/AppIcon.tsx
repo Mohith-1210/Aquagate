@@ -1,4 +1,4 @@
-import React from "react";
+import { createElement, type ComponentType } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -85,7 +85,7 @@ export type AppIconName =
   | "verified"
   | "warning";
 
-type LucideSvgComponent = React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+type LucideSvgComponent = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 
 const ICON_COMPONENTS = new Map<AppIconName, LucideSvgComponent>([
   ["add", Plus],
@@ -135,7 +135,7 @@ const ICON_COMPONENTS = new Map<AppIconName, LucideSvgComponent>([
  * Always sets `aria-hidden="true"` since assistive labels reside on parent controls.
  */
 export function AppIcon({ name, className = "w-4 h-4" }: { name: AppIconName; className?: string }) {
-  return React.createElement(ICON_COMPONENTS.get(name) ?? FileText, {
+  return createElement(ICON_COMPONENTS.get(name) ?? FileText, {
     className,
     "aria-hidden": true,
   });

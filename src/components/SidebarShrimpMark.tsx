@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId } from "react";
+import { useId } from "react";
 
 /** High-craft multi-layered artistic shrimp emblem rendered in the navigation rail. */
 export function SidebarShrimpMark() {

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import rules from "@/data/regulatory-rules.json";
 import type { AuditRunResult } from "@/types/audit";
 

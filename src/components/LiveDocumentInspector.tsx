@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { InspectionFeedPanel } from "@/components/audit/InspectionFeedPanel";
 import { InspectorDocumentViewport } from "@/components/audit/InspectorDocumentViewport";
 import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
@@ -101,9 +101,9 @@ function useInspectorAutoScroll(params: {
   activeDocIndex: number;
   locatedHighlight: LocatedHighlightBox | null;
   isCurrentPdfReady: boolean;
-  viewportRef: React.RefObject<HTMLDivElement | null>;
-  highlightBoxRef: React.RefObject<HTMLDivElement | null>;
-  fallbackFocusRef: React.RefObject<HTMLDivElement | null>;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  highlightBoxRef: RefObject<HTMLDivElement | null>;
+  fallbackFocusRef: RefObject<HTMLDivElement | null>;
 }) {
   const {
     isRunning,

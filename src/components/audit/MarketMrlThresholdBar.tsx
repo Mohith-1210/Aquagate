@@ -1,10 +1,6 @@
 "use client";
 
-import React from "react";
 import type { MarketThresholdBarData, MarketVerdictCard } from "@/types/audit";
-
-/** Shared inspection duration constant re-exported cleanly for sibling display modules. */
-export const LIVE_AGENT_TOTAL_MS = 11000;
 
 function deriveFallbackThresholdBar(m: MarketVerdictCard): MarketThresholdBarData {
   if (m.thresholdBar) return m.thresholdBar;

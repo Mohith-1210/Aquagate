@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { AppIcon } from "@/components/AppIcon";
 import { SafeHarvestTimelineCard } from "@/components/audit/SafeHarvestTimelineCard";
 import { VerdictMarketCards } from "@/components/audit/VerdictMarketCards";
-import { buildQualityManagerBrief, formatTonnageMt } from "@/lib/guidance/qm-guidance";
+import { formatTonnageMt, type buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
 import type { AuditRunResult, FdaRefusalsContext } from "@/types/audit";
 
 const HEADER_TONE = {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { type RefObject } from "react";
+import { type RefObject } from "react";
 import { AppIcon } from "@/components/AppIcon";
 import type { LocatedHighlightBox } from "@/lib/extraction/pdf-text-locator";
 import type { InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";

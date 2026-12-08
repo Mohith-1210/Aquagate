@@ -19,6 +19,13 @@ import {
   softDeleteAuditRun,
 } from "@/lib/client/history-storage";
 import { downscaleCameraImageIfNeeded, MAX_CLIENT_DOSSIER_BYTES } from "@/lib/client/image-downscale";
+import {
+  WORKSPACE_GREETINGS,
+  allMandatorySlotsCovered,
+  computeNextGreetingIdx,
+  resolveAuditFdaContext,
+  rotateStoredGreetingIdx,
+} from "@/lib/client/workspace-helpers";
 import { parseLotDossierDeterministic } from "@/lib/extraction/deterministic-parser";
 import type { AuditRunResult, ExtractedLotData } from "@/types/audit";
 
@@ -295,5 +302,58 @@ describe("Client helpers (history-storage, directory-upload, audit-client, image
       };
       await expect(submitDossierAuditRequest([hugeDoc])).rejects.toThrow(/4\.2 MB/);
     }
+  });
+
+  it("checks 5-slot dossier coverage, rotates stored composer greetings, and falls back to FDA cache", () => {
+    const ls = createMemoryStorage();
+    const ss = createMemoryStorage();
+    vi.stubGlobal("window", { localStorage: ls, sessionStorage: ss });
+
+    expect(rotateStoredGreetingIdx()).toBe(0);
+    expect(rotateStoredGreetingIdx()).toBe(1);
+    expect(computeNextGreetingIdx(1)).toBe(2 % WORKSPACE_GREETINGS.length);
+
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        getItem: () => {
+          throw new Error("storage blocked");
+        },
+        setItem: () => {
+          throw new Error("storage blocked");
+        },
+      },
+    });
+    expect(rotateStoredGreetingIdx()).toBe(0);
+    expect(computeNextGreetingIdx(0)).toBe(1);
+
+    const makeItem = (
+      docType: "caa_farm_id" | "hatchery_cert" | "input_log" | "mpeda_epht" | "harvest_slip" | "unrecognized"
+    ) => ({
+      id: docType,
+      file: new File(["x"], `${docType}.pdf`, { type: "application/pdf" }),
+      name: `${docType}.pdf`,
+      kind: "pdf" as const,
+      docType,
+      rawSlotCandidate: docType,
+      confidence: "high" as const,
+      classificationReason: "test",
+      classificationMethod: "content-keyword-fallback" as const,
+    });
+
+    expect(allMandatorySlotsCovered([makeItem("caa_farm_id"), makeItem("unrecognized")])).toBe(false);
+    expect(
+      allMandatorySlotsCovered([
+        makeItem("caa_farm_id"),
+        makeItem("hatchery_cert"),
+        makeItem("input_log"),
+        makeItem("mpeda_epht"),
+        makeItem("harvest_slip"),
+      ])
+    ).toBe(true);
+
+    const fallbackCtx = resolveAuditFdaContext(null);
+    expect(fallbackCtx.source).toBe("local-fallback-cache");
+    const sampleAudit = buildValidStoredAudit("fda-1", "LOT-FDA-1");
+    expect(resolveAuditFdaContext(sampleAudit).activeAlerts.length).toBeGreaterThan(0);
   });
 });

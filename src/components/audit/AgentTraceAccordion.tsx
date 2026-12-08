@@ -1,9 +1,8 @@
 "use client";
 
-import React from "react";
 import { AppIcon } from "@/components/AppIcon";
-import { LIVE_AGENT_TOTAL_MS } from "@/components/audit/MarketMrlThresholdBar";
 import { LIVE_AGENT_STAGES } from "@/lib/client/directory-upload";
+import { LIVE_INSPECTION_TOTAL_MS } from "@/lib/guidance/doc-highlight-queries";
 import type { AgentTraceStep } from "@/types/audit";
 
 /** Collapsible 4-agent execution timeline and raw JSON tool input/output inspector. */
@@ -43,7 +42,7 @@ export function AgentTraceAccordion({
             </div>
             <div className="flex items-center gap-gutter-sm shrink-0">
               <span className="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-surface border border-outline text-on-surface tabular-nums">
-                {(LIVE_AGENT_TOTAL_MS / 1000).toFixed(1)}s
+                {(LIVE_INSPECTION_TOTAL_MS / 1000).toFixed(1)}s
               </span>
               <AppIcon
                 name={accordionOpen ? "expand_more" : "chevron_right"}

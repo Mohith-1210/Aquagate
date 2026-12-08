@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useRef } from "react";
+import { Suspense, useRef } from "react";
 import dynamic from "next/dynamic";
 import { AppIcon } from "@/components/AppIcon";
 import { AppShell } from "@/components/AppShell";
@@ -130,6 +130,7 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
               onToggleAgent={(id) => w.setExpandedAgentId((cur) => (cur === id ? null : id))}
             />
             <VerdictPanel
+              key={w.activeAudit.id}
               activeAudit={w.activeAudit}
               qmBrief={w.qmBrief}
               fdaContext={w.fdaContext}
@@ -172,18 +173,6 @@ function AuditWorkspaceInner() {
                   <span>? Required Docs Guide</span>
                 </button>
               </div>
-
-              <input
-                ref={uploadInputRef}
-                type="file"
-                multiple
-                accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-                className="hidden"
-                onChange={(e) => {
-                  void w.handleUploadFiles(e.target.files);
-                  e.currentTarget.value = "";
-                }}
-              />
 
               <DropzoneVault
                 uploadInputRef={uploadInputRef}

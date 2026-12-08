@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { AppShell } from "@/components/AppShell";
 import { ShaphariSamplingCalculator } from "@/components/guidelines/ShaphariSamplingCalculator";
@@ -32,6 +32,69 @@ function getRegionGuidelines(region: RegionKey) {
     case "china":
       return rules.guidelinesDirectory.china;
   }
+}
+
+function matchesSearchQuery(item: Record<string, string>, q: string): boolean {
+  if (!q) return true;
+  return Object.values(item).some((val) => val.toLowerCase().includes(q));
+}
+
+function FdaRefusalsRadarSection({ fdaRadar }: { fdaRadar: FdaRefusalsContext }) {
+  return (
+    <section aria-labelledby="sec-fda-radar" className="flex flex-col gap-2 pt-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-outline-strong pb-1.5">
+        <h2 id="sec-fda-radar" className="font-headline text-headline-md text-on-surface">
+          Live US FDA Border Refusals Radar
+        </h2>
+        <span className="font-mono text-[12px] text-on-surface-variant uppercase tracking-wider shrink-0">
+          {fdaRadar.source === "live-fda-api" ? "Live FDA API" : fdaRadar.sourceLabel}
+        </span>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left min-w-[640px]">
+          <thead>
+            <tr className="border-b border-outline">
+              <th
+                scope="col"
+                className="w-[34%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
+              >
+                Substance / Product
+              </th>
+              <th
+                scope="col"
+                className="w-[22%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
+              >
+                Import Alert / Date
+              </th>
+              <th
+                scope="col"
+                className="w-[44%] py-2 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
+              >
+                Origin &amp; Enforcement Action
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-outline/65">
+            {fdaRadar.recentRefusals.map((ref, idx) => (
+              <tr key={`${ref.importAlert}-${idx}`} className="align-top">
+                <td className="py-2.5 pr-4 font-body text-[15px] leading-snug font-semibold text-on-surface">
+                  {ref.substance}
+                  <div className="font-normal text-[13px] text-on-surface-variant">{ref.product}</div>
+                </td>
+                <td className="py-2.5 pr-4 font-mono text-[14px] leading-snug font-medium tabular-nums text-on-crimson-soft">
+                  IA {ref.importAlert} · {ref.refusalDate}
+                </td>
+                <td className="py-2.5 font-body text-[15px] leading-snug text-on-surface-variant">
+                  {ref.origin} — {ref.action}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
 }
 
 /** Searchable 5-jurisdiction regulatory threshold and live US FDA border alerts reference page. */
@@ -71,51 +134,33 @@ export default function CountryGuidelinesPage() {
 
   const bannedRows: GuidelineRow[] = useMemo(
     () =>
-      (!q ? data.banned : data.banned.filter((item) => JSON.stringify(item).toLowerCase().includes(q))).map(
-        (b) => ({
-          substance: b.name,
-          limitStatus: b.code,
-          legalSource: b.note,
-        })
-      ),
+      data.banned
+        .filter((item) => matchesSearchQuery(item, q))
+        .map((b) => ({ substance: b.name, limitStatus: b.code, legalSource: b.note })),
     [data.banned, q]
   );
 
   const mrlRows: GuidelineRow[] = useMemo(
     () =>
-      (!q ? data.mrls : data.mrls.filter((item) => JSON.stringify(item).toLowerCase().includes(q))).map(
-        (m) => ({
-          substance: m.name,
-          limitStatus: m.limit,
-          legalSource: m.note,
-        })
-      ),
+      data.mrls
+        .filter((item) => matchesSearchQuery(item, q))
+        .map((m) => ({ substance: m.name, limitStatus: m.limit, legalSource: m.note })),
     [data.mrls, q]
   );
 
   const validityRows: GuidelineRow[] = useMemo(
     () =>
-      (!q
-        ? data.validity
-        : data.validity.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
-      ).map((v) => ({
-        substance: v.rule,
-        limitStatus: v.window,
-        legalSource: v.detail,
-      })),
+      data.validity
+        .filter((item) => matchesSearchQuery(item, q))
+        .map((v) => ({ substance: v.rule, limitStatus: v.window, legalSource: v.detail })),
     [data.validity, q]
   );
 
   const enforcementRows: GuidelineRow[] = useMemo(
     () =>
-      (!q
-        ? data.enforcement
-        : data.enforcement.filter((item) => JSON.stringify(item).toLowerCase().includes(q))
-      ).map((e) => ({
-        substance: e.mechanism,
-        limitStatus: e.threshold,
-        legalSource: e.action,
-      })),
+      data.enforcement
+        .filter((item) => matchesSearchQuery(item, q))
+        .map((e) => ({ substance: e.mechanism, limitStatus: e.threshold, legalSource: e.action })),
     [data.enforcement, q]
   );
 
@@ -127,10 +172,10 @@ export default function CountryGuidelinesPage() {
       const reg = getRegionGuidelines(k);
       out.set(
         k,
-        reg.banned.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
-          reg.mrls.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
-          reg.validity.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length +
-          reg.enforcement.filter((i) => JSON.stringify(i).toLowerCase().includes(q)).length
+        reg.banned.filter((i) => matchesSearchQuery(i, q)).length +
+          reg.mrls.filter((i) => matchesSearchQuery(i, q)).length +
+          reg.validity.filter((i) => matchesSearchQuery(i, q)).length +
+          reg.enforcement.filter((i) => matchesSearchQuery(i, q)).length
       );
     }
     return out;
@@ -192,7 +237,7 @@ export default function CountryGuidelinesPage() {
                   <span>{tab.label}</span>
                   {matchCount !== undefined && (
                     <span
-                      className={`font-mono text-[11px] px-1.5 py-0.2 rounded-full ${
+                      className={`font-mono text-[11px] px-1.5 py-0.5 rounded-full ${
                         active ? "bg-terracotta text-on-terracotta" : "bg-surface-subtle text-on-surface"
                       }`}
                     >
@@ -262,61 +307,7 @@ export default function CountryGuidelinesPage() {
 
           {activeRegion === "caa" && <ShaphariSamplingCalculator />}
 
-          {activeRegion === "usa" && (
-            <section aria-labelledby="sec-fda-radar" className="flex flex-col gap-2 pt-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-outline-strong pb-1.5">
-                <h2 id="sec-fda-radar" className="font-headline text-headline-md text-on-surface">
-                  Live US FDA Border Refusals Radar
-                </h2>
-                <span className="font-mono text-[12px] text-on-surface-variant uppercase tracking-wider shrink-0">
-                  {fdaRadar.source === "live-fda-api" ? "Live FDA API" : fdaRadar.sourceLabel}
-                </span>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left min-w-[640px]">
-                  <thead>
-                    <tr className="border-b border-outline">
-                      <th
-                        scope="col"
-                        className="w-[34%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                      >
-                        Substance / Product
-                      </th>
-                      <th
-                        scope="col"
-                        className="w-[22%] py-2 pr-4 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                      >
-                        Import Alert / Date
-                      </th>
-                      <th
-                        scope="col"
-                        className="w-[44%] py-2 font-label text-[12px] uppercase tracking-wider text-on-surface-variant"
-                      >
-                        Origin &amp; Enforcement Action
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline/65">
-                    {fdaRadar.recentRefusals.map((ref, idx) => (
-                      <tr key={`${ref.importAlert}-${idx}`} className="align-top">
-                        <td className="py-2.5 pr-4 font-body text-[15px] leading-snug font-semibold text-on-surface">
-                          {ref.substance}
-                          <div className="font-normal text-[13px] text-on-surface-variant">{ref.product}</div>
-                        </td>
-                        <td className="py-2.5 pr-4 font-mono text-[14px] leading-snug font-medium tabular-nums text-on-crimson-soft">
-                          IA {ref.importAlert} · {ref.refusalDate}
-                        </td>
-                        <td className="py-2.5 font-body text-[15px] leading-snug text-on-surface-variant">
-                          {ref.origin} — {ref.action}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
+          {activeRegion === "usa" && <FdaRefusalsRadarSection fdaRadar={fdaRadar} />}
         </div>
       </div>
     </AppShell>

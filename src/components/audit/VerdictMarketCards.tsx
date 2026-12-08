@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { MarketMrlThresholdBar } from "@/components/audit/MarketMrlThresholdBar";
 import type { AuditRunResult, MarketVerdictCard } from "@/types/audit";
 
