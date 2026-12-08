@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { buildCandidateQueriesForDoc } from "@/lib/guidance/doc-highlight-queries";
 import {
@@ -10,6 +10,44 @@ import {
   type LocatedHighlightBox,
 } from "@/lib/extraction/pdf-text-locator";
 import type { AuditRunResult, MandatoryDocKey } from "@/types/audit";
+
+async function paintPdfPageToCanvas(params: {
+  pdfDoc: PDFDocumentProxy;
+  targetPageNumber: number;
+  targetCanvas: HTMLCanvasElement;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  isCancelled: () => boolean;
+  onTaskCreated: (task: { cancel: () => void; promise: Promise<unknown> }) => void;
+}): Promise<number | "cancelled" | "no_context"> {
+  const { pdfDoc, targetPageNumber, targetCanvas, viewportRef, isCancelled, onTaskCreated } = params;
+  const safePage = Math.min(Math.max(1, targetPageNumber), pdfDoc.numPages);
+  const page = await pdfDoc.getPage(safePage);
+  if (isCancelled()) return "cancelled";
+
+  const cw = viewportRef.current?.clientWidth;
+  const containerWidth = cw ? Math.max(460, cw - 40) : 620;
+  const scale = Math.min(2.0, Math.max(1.0, containerWidth / page.getViewport({ scale: 1 }).width));
+  const viewport = page.getViewport({ scale });
+  const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1.5) : 1.5;
+  const ctx = targetCanvas.getContext("2d");
+  if (!ctx) return "no_context";
+
+  targetCanvas.width = Math.floor(viewport.width * dpr);
+  targetCanvas.height = Math.floor(viewport.height * dpr);
+  targetCanvas.style.width = `${Math.floor(viewport.width)}px`;
+  targetCanvas.style.height = "auto";
+  ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+
+  const task = page.render({
+    canvasContext: ctx,
+    viewport,
+    canvas: targetCanvas,
+    transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+  });
+  onTaskCreated(task);
+  await task.promise;
+  return isCancelled() ? "cancelled" : safePage;
+}
 
 /**
  * Coordinates client-side `pdfjs-dist` text-coordinate extraction and high-DPI
@@ -30,7 +68,58 @@ export function usePdfDocumentPreview({
   viewportRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
 }) {
-  const loadedPdfRef = useRef<{ file: File; doc: PDFDocumentProxy } | null>(null);
+  const sharedPdfEntryRef = useRef<{
+    file: File;
+    promise: Promise<{ doc: PDFDocumentProxy; utilTransform: (m1: number[], m2: number[]) => number[] }>;
+    destroy: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!activeFile || isImageFile) {
+      sharedPdfEntryRef.current?.destroy();
+      sharedPdfEntryRef.current = null;
+      return;
+    }
+    return () => {
+      if (sharedPdfEntryRef.current?.file === activeFile) {
+        sharedPdfEntryRef.current.destroy();
+        sharedPdfEntryRef.current = null;
+      }
+    };
+  }, [activeFile, isImageFile]);
+
+  const acquireSharedPdf = useCallback((file: File) => {
+    if (sharedPdfEntryRef.current?.file === file) {
+      return sharedPdfEntryRef.current.promise;
+    }
+    sharedPdfEntryRef.current?.destroy();
+    let loadingTask: { destroy: () => Promise<void> } | null = null;
+    let disposed = false;
+
+    const promise = (async () => {
+      const pdfjsLib = await import("pdfjs-dist");
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+      const buffer = await file.arrayBuffer();
+      const task = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+      if (disposed) {
+        void task.destroy().catch(() => {});
+        throw new Error("PDF loader disposed");
+      }
+      loadingTask = task;
+      const doc = await task.promise;
+      return { doc, utilTransform: pdfjsLib.Util.transform };
+    })();
+
+    sharedPdfEntryRef.current = {
+      file,
+      promise,
+      destroy: () => {
+        disposed = true;
+        if (loadingTask) void loadingTask.destroy().catch(() => {});
+      },
+    };
+    return promise;
+  }, []);
   const [extractedPagesState, setExtractedPagesState] = useState<{
     file: File;
     numPages: number;
@@ -82,24 +171,11 @@ export function usePdfDocumentPreview({
   useEffect(() => {
     if (!activeFile || isImageFile) return;
     let cancelled = false;
-    let activeLoadingTask: { destroy: () => Promise<void> } | null = null;
 
     const inspectTextLayers = async () => {
       try {
-        const pdfjsLib = await import("pdfjs-dist");
+        const { doc: pdfDoc, utilTransform } = await acquireSharedPdf(activeFile);
         if (cancelled) return;
-        pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const buffer = await activeFile.arrayBuffer();
-        if (cancelled) return;
-
-        const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-        activeLoadingTask = loadingTask;
-        const pdfDoc = await loadingTask.promise;
-        if (cancelled) {
-          await loadingTask.destroy();
-          return;
-        }
-        loadedPdfRef.current = { file: activeFile, doc: pdfDoc };
 
         const containerWidth = viewportRef.current?.clientWidth
           ? Math.max(460, viewportRef.current.clientWidth - 40)
@@ -119,7 +195,7 @@ export function usePdfDocumentPreview({
             textContent.items as Array<Record<string, unknown>>,
             viewport.transform,
             viewport.scale,
-            pdfjsLib.Util.transform
+            utilTransform
           );
           extractedPages.push({
             pageNumber: p,
@@ -141,74 +217,8 @@ export function usePdfDocumentPreview({
     void inspectTextLayers();
     return () => {
       cancelled = true;
-      if (loadedPdfRef.current?.file === activeFile) {
-        loadedPdfRef.current = null;
-      }
-      if (activeLoadingTask) void activeLoadingTask.destroy().catch(() => {});
     };
-  }, [activeFile, isImageFile, viewportRef]);
-
-  async function renderPdfCanvasToTarget(params: {
-    activeFile: File;
-    targetPageNumber: number;
-    targetCanvas: HTMLCanvasElement;
-    viewportRef: RefObject<HTMLDivElement | null>;
-    isCancelled: () => boolean;
-    onTaskCreated: (task: { cancel: () => void; promise: Promise<unknown> }) => void;
-    onLoadingCreated: (loadingTask: { destroy: () => Promise<void> }) => void;
-    onReady: (page: number) => void;
-    onContextMissing: () => void;
-  }) {
-    let pdfDoc = loadedPdfRef.current?.file === params.activeFile ? loadedPdfRef.current.doc : null;
-    if (!pdfDoc) {
-      const pdfjsLib = await import("pdfjs-dist");
-      if (params.isCancelled()) return;
-      pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-
-      const buffer = await params.activeFile.arrayBuffer();
-      if (params.isCancelled()) return;
-
-      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-      params.onLoadingCreated(loadingTask);
-      pdfDoc = await loadingTask.promise;
-      if (params.isCancelled()) {
-        await loadingTask.destroy();
-        return;
-      }
-      loadedPdfRef.current = { file: params.activeFile, doc: pdfDoc };
-    }
-
-    const safePage = Math.min(Math.max(1, params.targetPageNumber), pdfDoc.numPages);
-    const page = await pdfDoc.getPage(safePage);
-    if (params.isCancelled()) return;
-
-    const cw = params.viewportRef.current?.clientWidth;
-    const containerWidth = cw ? Math.max(460, cw - 40) : 620;
-    const scale = Math.min(2.0, Math.max(1.0, containerWidth / page.getViewport({ scale: 1 }).width));
-    const viewport = page.getViewport({ scale });
-    const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1.5) : 1.5;
-    const ctx = params.targetCanvas.getContext("2d");
-    if (!ctx) {
-      params.onContextMissing();
-      return;
-    }
-
-    params.targetCanvas.width = Math.floor(viewport.width * dpr);
-    params.targetCanvas.height = Math.floor(viewport.height * dpr);
-    params.targetCanvas.style.width = `${Math.floor(viewport.width)}px`;
-    params.targetCanvas.style.height = "auto";
-    ctx.clearRect(0, 0, params.targetCanvas.width, params.targetCanvas.height);
-
-    const task = page.render({
-      canvasContext: ctx,
-      viewport,
-      canvas: params.targetCanvas,
-      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-    });
-    params.onTaskCreated(task);
-    await task.promise;
-    if (!params.isCancelled()) params.onReady(safePage);
-  }
+  }, [activeFile, isImageFile, viewportRef, acquireSharedPdf]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -217,14 +227,15 @@ export function usePdfDocumentPreview({
 
     let cancelled = false;
     let activeRenderTask: { cancel: () => void; promise: Promise<unknown> } | null = null;
-    let activeLoadingTask: { destroy: () => Promise<void> } | null = null;
 
     const runRender = async () => {
       const targetCanvas = canvasRef.current;
       if (!targetCanvas) return;
       try {
-        await renderPdfCanvasToTarget({
-          activeFile,
+        const { doc: pdfDoc } = await acquireSharedPdf(activeFile);
+        if (cancelled) return;
+        const outcome = await paintPdfPageToCanvas({
+          pdfDoc,
           targetPageNumber,
           targetCanvas,
           viewportRef,
@@ -232,21 +243,17 @@ export function usePdfDocumentPreview({
           onTaskCreated: (task) => {
             activeRenderTask = task;
           },
-          onLoadingCreated: (loader) => {
-            activeLoadingTask = loader;
-          },
-          onReady: (page) => setPdfRenderState({ file: activeFile, pageNumber: page, phase: "ready" }),
-          onContextMissing: () => {
-            if (!cancelled) {
-              setPdfRenderState({
-                file: activeFile,
-                pageNumber: targetPageNumber,
-                phase: "error",
-                errorMessage: "Preview unavailable — audited via multimodal reader",
-              });
-            }
-          },
         });
+        if (outcome === "no_context" && !cancelled) {
+          setPdfRenderState({
+            file: activeFile,
+            pageNumber: targetPageNumber,
+            phase: "error",
+            errorMessage: "Preview unavailable — audited via multimodal reader",
+          });
+        } else if (typeof outcome === "number" && !cancelled) {
+          setPdfRenderState({ file: activeFile, pageNumber: outcome, phase: "ready" });
+        }
       } catch (err) {
         if (!cancelled && (err instanceof Error ? err.name : "") !== "RenderingCancelledException") {
           setPdfRenderState({
@@ -267,9 +274,8 @@ export function usePdfDocumentPreview({
       } catch {
         /* ignore */
       }
-      if (activeLoadingTask) void activeLoadingTask.destroy().catch(() => {});
     };
-  }, [activeFile, isImageFile, targetPageNumber, viewportRef, canvasRef]);
+  }, [activeFile, isImageFile, targetPageNumber, viewportRef, canvasRef, acquireSharedPdf]);
 
   return {
     locatedHighlight,

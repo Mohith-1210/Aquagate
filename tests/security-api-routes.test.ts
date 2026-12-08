@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { GET as healthGet } from "@/app/api/health/route";
+import { GET as fdaGet, OPTIONS as fdaOptions } from "@/app/api/fda-refusals/route";
+import { GET as healthGet, OPTIONS as healthOptions } from "@/app/api/health/route";
 import { POST as auditPost } from "@/app/api/audit/route";
 import { POST as classifyPost } from "@/app/api/classify/route";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { redactSensitiveData, redactSensitiveString } from "@/lib/security/logger";
 import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -38,7 +39,13 @@ describe("Security primitives, Zod validation & Next.js API route handlers", () 
     );
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.stubEnv("NEXT_PUBLIC_MAINTENANCE_MODE", "");
+  });
+
   afterAll(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -237,5 +244,46 @@ describe("Security primitives, Zod validation & Next.js API route handlers", () 
 
     const res = await auditPost(buildFormDataRequest("/api/audit", fd, "198.51.100.24"));
     expect(res.status).toBe(413);
+  });
+
+  it("serves GET/OPTIONS /api/fda-refusals and enforces maintenance/CORS on /api/health", async () => {
+    const fdaOpt = fdaOptions(
+      new Request("http://localhost:3000/api/fda-refusals", { headers: { origin: "http://localhost:3000" } })
+    );
+    expect(fdaOpt.status).toBe(204);
+
+    const fdaBlocked = await fdaGet(
+      new Request("http://localhost:3000/api/fda-refusals", {
+        headers: { origin: "https://evil.example.com" },
+      })
+    );
+    expect(fdaBlocked.status).toBe(403);
+
+    const fdaOk = await fdaGet(
+      new Request("http://localhost:3000/api/fda-refusals", { headers: { origin: "http://localhost:3000" } })
+    );
+    expect(fdaOk.status).toBe(200);
+    const fdaJson = (await fdaOk.json()) as { source?: string; recentRefusals?: unknown[] };
+    expect(["live-fda-api", "local-fallback-cache"]).toContain(fdaJson.source);
+    expect(Array.isArray(fdaJson.recentRefusals)).toBe(true);
+
+    expect(
+      healthOptions(
+        new Request("http://localhost:3000/api/health", { headers: { origin: "http://localhost:3000" } })
+      ).status
+    ).toBe(204);
+    expect(
+      (
+        await healthGet(
+          new Request("http://localhost:3000/api/health", { headers: { origin: "https://evil.example.com" } })
+        )
+      ).status
+    ).toBe(403);
+
+    vi.stubEnv("NEXT_PUBLIC_MAINTENANCE_MODE", "true");
+    const maintRes = await healthGet(new Request("http://localhost:3000/api/health"));
+    expect(maintRes.status).toBe(503);
+    const maintBody = (await maintRes.json()) as { status?: string };
+    expect(maintBody.status).toBe("maintenance");
   });
 });

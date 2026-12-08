@@ -1,31 +1,41 @@
+/**
+ * Generates reproducible 5-PDF sample compliance packs under `samples/` via `jsPDF`.
+ * Usage: `npm run samples:generate`
+ */
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
+import { jsPDF } from "jspdf";
 
-const require = createRequire(import.meta.url);
-const { jsPDF } = require("jspdf");
+const WARM_CANVAS_RGB = [244, 237, 226];
+const ESPRESSO_RGB = [38, 26, 20];
+const WARM_IVORY_RGB = [250, 246, 240];
 
 function writePdf(targetPath, title, lines) {
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  const doc = new jsPDF({ unit: "mm", format: "a4" });
-  doc.setFillColor(244, 237, 226);
-  doc.rect(0, 0, 210, 297, "F");
-  doc.setFillColor(38, 26, 20);
-  doc.rect(0, 0, 210, 24, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(250, 246, 240);
-  doc.text(title, 14, 15);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10.5);
-  doc.setTextColor(38, 26, 20);
-  let y = 38;
-  for (const line of lines) {
-    const wrapped = doc.splitTextToSize(line, 180);
-    doc.text(wrapped, 14, y);
-    y += wrapped.length * 5.8 + 2.5;
+  try {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    doc.setFillColor(...WARM_CANVAS_RGB);
+    doc.rect(0, 0, 210, 297, "F");
+    doc.setFillColor(...ESPRESSO_RGB);
+    doc.rect(0, 0, 210, 24, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(...WARM_IVORY_RGB);
+    doc.text(title, 14, 15);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10.5);
+    doc.setTextColor(...ESPRESSO_RGB);
+    let y = 38;
+    for (const line of lines) {
+      const wrapped = doc.splitTextToSize(line, 180);
+      doc.text(wrapped, 14, y);
+      y += wrapped.length * 5.8 + 2.5;
+    }
+    fs.writeFileSync(targetPath, Buffer.from(doc.output("arraybuffer")));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(`Failed writing sample PDF "${targetPath}": ${message}`);
   }
-  fs.writeFileSync(targetPath, Buffer.from(doc.output("arraybuffer")));
 }
 
 const scenarios = [
@@ -104,7 +114,9 @@ const scenarios = [
     ephtIssueDate: "2026-11-05",
     harvestDate: "2026-11-30",
     weight: "4,100 kg (4.10 MT)",
-    inputs: ["SeaMin Probiotic & Mineral Premix | Applied: 2026-10-10 | 3 kg/ha | Standard feed only thereafter"],
+    inputs: [
+      "SeaMin Probiotic & Mineral Premix | Applied: 2026-10-10 | 3 kg/ha | Standard feed only thereafter",
+    ],
     lab: [
       "Chloramphenicol (LC-MS/MS): ND",
       "Nitrofurans (AOZ / AMOZ / AHD / SEM): ND",
@@ -158,15 +170,19 @@ for (const sc of scenarios) {
     "=== Culture Pond Treatments & Inputs Used ===",
     ...sc.inputs,
   ]);
-  writePdf(path.join(sc.dir, "04_MPEDA_ePHT_Lab_Report.pdf"), "04 · MPEDA e-PHT Pre-Harvest Lab Report (LC-MS/MS)", [
-    `Certificate ID: EPHT-2026-${sc.lotId.slice(-4)}`,
-    `MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond} | Lot ID: ${sc.lotId}`,
-    `Species: ${sc.species} | Testing Lab: NABL Aquaculture Analytical Lab`,
-    `Sample Collection Date: ${sc.ephtSampleDate}`,
-    `Certificate Issue Date: ${sc.ephtIssueDate}`,
-    "=== Quantitative Antibiotic Residue Panel (ug/kg) ===",
-    ...sc.lab,
-  ]);
+  writePdf(
+    path.join(sc.dir, "04_MPEDA_ePHT_Lab_Report.pdf"),
+    "04 · MPEDA e-PHT Pre-Harvest Lab Report (LC-MS/MS)",
+    [
+      `Certificate ID: EPHT-2026-${sc.lotId.slice(-4)}`,
+      `MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond} | Lot ID: ${sc.lotId}`,
+      `Species: ${sc.species} | Testing Lab: NABL Aquaculture Analytical Lab`,
+      `Sample Collection Date: ${sc.ephtSampleDate}`,
+      `Certificate Issue Date: ${sc.ephtIssueDate}`,
+      "=== Quantitative Antibiotic Residue Panel (ug/kg) ===",
+      ...sc.lab,
+    ]
+  );
   writePdf(path.join(sc.dir, "05_Harvest_Batch_Slip.pdf"), "05 · Harvest Batch Slip & Reefer Intimation", [
     `Lot ID: ${sc.lotId} | MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond}`,
     `Species: ${sc.species}`,

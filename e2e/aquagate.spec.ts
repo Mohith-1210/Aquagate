@@ -5,7 +5,14 @@ import { expect, test, type Page } from "@playwright/test";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 async function expectNoWcagViolations(page: Page, stateLabel: string) {
-  await page.waitForTimeout(350);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const finiteAnimations = document
+      .getAnimations()
+      .filter((a) => Number.isFinite(a.effect?.getComputedTiming().iterations));
+    await Promise.allSettled(finiteAnimations.map((a) => a.finished));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(
     results.violations,

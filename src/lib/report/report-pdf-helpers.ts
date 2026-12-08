@@ -54,20 +54,19 @@ export function sanitizePdfText(raw: string): string {
   return out;
 }
 
+function escapeFilenameChar(raw: string, index: number): string {
+  const cu = raw.charCodeAt(index);
+  if (cu === 0x5c) return "\\\\";
+  if (cu === 0x22) return '\\"';
+  if (cu >= 0x21 && cu <= 0x7e) return raw.charAt(index);
+  return encodeUtf16Escape(cu);
+}
+
 /** Lossless fixed-width UTF-16 filename encoding preventing BMP/astral collisions and wrapping separator loss. */
 export function sanitizePdfFilename(raw: string): string {
   let out = "";
   for (let i = 0; i < raw.length; i++) {
-    const cu = raw.charCodeAt(i);
-    if (cu === 0x5c) {
-      out += "\\\\";
-    } else if (cu === 0x22) {
-      out += '\\"';
-    } else if (cu >= 0x21 && cu <= 0x7e) {
-      out += raw.charAt(i);
-    } else {
-      out += encodeUtf16Escape(cu);
-    }
+    out += escapeFilenameChar(raw, i);
   }
   return out;
 }
