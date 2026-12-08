@@ -37,13 +37,43 @@ export function getClientIp(request: Request): string {
   return "127.0.0.1";
 }
 
+function isMarkupTagPrefix(value: string, openIdx: number): boolean {
+  const next = value.charAt(openIdx + 1);
+  return /[a-zA-Z!/<]/.test(next) && !/^<(?:LOD|LOQ)\b/i.test(value.slice(openIdx, openIdx + 5));
+}
+
+function stripMarkupTagSpans(value: string): string {
+  let out = "";
+  let cursor = 0;
+  while (cursor < value.length) {
+    const openIdx = value.indexOf("<", cursor);
+    if (openIdx === -1) {
+      out += value.slice(cursor);
+      break;
+    }
+    out += value.slice(cursor, openIdx);
+    if (!isMarkupTagPrefix(value, openIdx)) {
+      out += "<";
+      cursor = openIdx + 1;
+      continue;
+    }
+    const closeIdx = value.indexOf(">", openIdx + 1);
+    const newlineIdx = value.indexOf("\n", openIdx + 1);
+    if (closeIdx === -1 || (newlineIdx !== -1 && newlineIdx < closeIdx)) {
+      cursor = openIdx + 1;
+      continue;
+    }
+    cursor = closeIdx + 1;
+  }
+  return out;
+}
+
 function stripUnsafeMarkup(value: string): string {
   let previous = "";
   let sanitized = value;
   do {
     previous = sanitized;
-    sanitized = sanitized
-      .replace(/<[^>]*>/g, "")
+    sanitized = stripMarkupTagSpans(sanitized)
       .replace(/(?:javascript|vbscript|data):/gi, "")
       .replace(/on\w+\s*=/gi, "");
   } while (sanitized !== previous);
