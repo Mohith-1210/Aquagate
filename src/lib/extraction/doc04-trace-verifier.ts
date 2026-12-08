@@ -146,7 +146,7 @@ function hasNdPrecedingMatch(doc04Flat: string, matchStart: number, canon: Canon
   const beforeRaw = doc04Flat.slice(Math.max(0, matchStart - 36), matchStart);
   const boundMatches = Array.from(
     beforeRaw.matchAll(
-      /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µ|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
+      /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
     )
   );
   const lastBound = boundMatches.at(-1);

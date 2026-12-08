@@ -42,30 +42,34 @@ function isMarkupTagPrefix(value: string, openIdx: number): boolean {
   return /[a-zA-Z!/<]/.test(next) && !/^<(?:LOD|LOQ)\b/i.test(value.slice(openIdx, openIdx + 5));
 }
 
+const MAX_TAG_SPAN_SCAN = 256;
+
 function stripMarkupTagSpans(value: string): string {
-  let out = "";
+  const parts: string[] = [];
   let cursor = 0;
   while (cursor < value.length) {
     const openIdx = value.indexOf("<", cursor);
     if (openIdx === -1) {
-      out += value.slice(cursor);
+      parts.push(value.slice(cursor));
       break;
     }
-    out += value.slice(cursor, openIdx);
+    parts.push(value.slice(cursor, openIdx));
     if (!isMarkupTagPrefix(value, openIdx)) {
-      out += "<";
+      parts.push("<");
       cursor = openIdx + 1;
       continue;
     }
-    const closeIdx = value.indexOf(">", openIdx + 1);
-    const newlineIdx = value.indexOf("\n", openIdx + 1);
-    if (closeIdx === -1 || (newlineIdx !== -1 && newlineIdx < closeIdx)) {
+    const windowEnd = Math.min(value.length, openIdx + MAX_TAG_SPAN_SCAN);
+    const segment = value.slice(openIdx + 1, windowEnd);
+    const closeOffset = segment.indexOf(">");
+    const newlineOffset = segment.indexOf("\n");
+    if (closeOffset === -1 || (newlineOffset !== -1 && newlineOffset < closeOffset)) {
       cursor = openIdx + 1;
       continue;
     }
-    cursor = closeIdx + 1;
+    cursor = openIdx + 1 + closeOffset + 1;
   }
-  return out;
+  return parts.join("");
 }
 
 function stripUnsafeMarkup(value: string): string {
@@ -87,7 +91,8 @@ function stripUnsafeMarkup(value: string): string {
  * Strips path traversal, HTML tags, control chars, and script patterns.
  */
 export function sanitizeText(value: string, maxLength = 500): string {
-  return stripUnsafeMarkup(value.replace(/[\u0000-\u001F\u007F]/g, " "))
+  const bounded = value.slice(0, Math.max(maxLength * 2, maxLength + 1024));
+  return stripUnsafeMarkup(bounded.replace(/[\u0000-\u001F\u007F]/g, " "))
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
@@ -95,7 +100,8 @@ export function sanitizeText(value: string, maxLength = 500): string {
 
 /** Sanitizes multi-line extracted PDF text while preserving row/line boundaries for deterministic table parsing. */
 export function sanitizePreservingLines(value: string, maxLength = 16000): string {
-  return stripUnsafeMarkup(value.replace(/\r\n/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " "))
+  const bounded = value.slice(0, Math.max(maxLength * 2, maxLength + 4096));
+  return stripUnsafeMarkup(bounded.replace(/\r\n/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " "))
     .replace(/[^\S\n]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim()

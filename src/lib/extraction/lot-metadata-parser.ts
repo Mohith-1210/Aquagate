@@ -7,9 +7,8 @@ const DATE_CAPTURE_SRC =
 const FARM_LABEL_RX =
   /(?:CAA Farm Registration No\.?|CAA Farm Registration|CAA Farm Reg\.? No\.?|CAA Farm Reg\.?|CAA Farm ID|MPEDA Farm Registration No\.?|MPEDA Farm ID)[:#\s\-–]{0,12}(CAA[-_][A-Z0-9-]+|[A-Z]{2,5}[-_][0-9A-Z-]{3,20})/i;
 
-const LOT_REF_RX =
-  /(?:Export Lot Reference No\.?|Export Lot Reference ID|Export Lot Ref\.? No\.?|Export Lot Ref\.? ID|Export Lot ID|Export Lot No\.?|Export Lot Code|Export Lot)[:#\s\-–]{1,12}(LOT[-_A-Z0-9]{3,26})/i;
-const LOT_SHORT_RX = /(?:Lot Reference|Lot ID|Lot No\.?|Lot Code|Lot)[:#\s\-–]{1,12}(LOT[-_A-Z0-9]{3,26})/i;
+const LOT_LABEL_RX =
+  /(?:Export Lot Reference No\.?|Export Lot Reference ID|Export Lot Ref\.? No\.?|Export Lot Ref\.? ID|Export Lot ID|Export Lot No\.?|Export Lot Code|Export Lot|Lot Reference|Lot ID|Lot No\.?|Lot Code|Lot)[:#\s\-–]{1,12}(LOT[-_A-Z0-9]{3,26})/i;
 
 function matchFarmClaim(src: string): RegExpMatchArray | null {
   return (
@@ -41,8 +40,7 @@ export function parseSingleDocumentMetadata(
   const farmAny = farmText ?? matchFarmClaim(fileName);
   const pondText = matchPondClaim(flatText);
   const pondAny = pondText ?? matchPondClaim(fileName);
-  const matchLot = (src: string) =>
-    src.match(LOT_REF_RX) ?? src.match(LOT_SHORT_RX) ?? src.match(/\bLOT[-_][A-Z0-9-]{3,26}\b/i);
+  const matchLot = (src: string) => src.match(LOT_LABEL_RX) ?? src.match(/\bLOT[-_][A-Z0-9-]{3,26}\b/i);
   const lotText = matchLot(flatText);
   const lotAny = lotText ?? matchLot(fileName);
   const matchSpecies = (src: string) =>
@@ -192,9 +190,19 @@ function mergeWrappedClauses(harvestClauses: string[]): string[] {
   return kept;
 }
 
+function selectEarliestMatch(
+  a: RegExpMatchArray | null,
+  b: RegExpMatchArray | null
+): RegExpMatchArray | null {
+  if (!a) return b;
+  if (!b) return a;
+  return (a.index ?? 0) <= (b.index ?? 0) ? a : b;
+}
+
 function findPrimaryBiomassMatch(flatOnly: string): RegExpMatchArray | null {
   const rawCand =
-    flatOnly.match(NET_BIOMASS_RX) ?? flatOnly.match(HARVEST_BIOMASS_RX) ?? flatOnly.match(LOT_BIOMASS_RX);
+    flatOnly.match(NET_BIOMASS_RX) ??
+    selectEarliestMatch(flatOnly.match(HARVEST_BIOMASS_RX), flatOnly.match(LOT_BIOMASS_RX));
   if (!rawCand) return null;
   const idx = rawCand.index ?? 0;
   const precede =
