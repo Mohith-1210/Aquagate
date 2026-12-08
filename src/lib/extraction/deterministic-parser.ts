@@ -15,7 +15,7 @@ import {
   extractCanonicalInputSubstanceNames,
   parseInputLogEntries,
 } from "@/lib/extraction/input-log-parser";
-import { extractVerifiedTonnageMt } from "@/lib/extraction/tonnage-parser";
+import { extractVerifiedTonnageMt } from "@/lib/extraction/lot-metadata-parser";
 import type { DocumentClaimRecord, ExtractedAnalyte, ExtractedLotData, MandatoryDocKey } from "@/types/audit";
 
 export {
