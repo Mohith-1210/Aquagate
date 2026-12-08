@@ -1,12 +1,13 @@
 import { CAA_BANNED_NAME_RX } from "@/lib/compliance/caa-ban-registry";
-import { addDaysIso, diffCalendarDays } from "@/lib/extraction/deterministic-parser";
+import { addDaysIso, diffCalendarDays } from "@/lib/extraction/date-utils";
 import {
   formatDateHuman,
   hasVerifiedEphtIssueDate,
   isLegacyEphtProvenanceUnknown,
+  summarizeTraceabilityCoverage,
   type QmFindingItem,
 } from "@/lib/guidance/qm-formatters";
-import type { AuditRunResult, ExtractedInputUsage } from "@/types/audit";
+import type { AuditRunResult, ExtractedInputUsage, SafeHarvestTimeline } from "@/types/audit";
 
 export interface WithdrawalEvaluationState {
   matchedTimelineInput: ExtractedInputUsage | undefined;
@@ -161,8 +162,10 @@ export function evaluateWithdrawalState(
   };
 }
 
-function buildInferredTimelineFinding(audit: AuditRunResult, ws: WithdrawalEvaluationState): QmFindingItem {
-  const timeline = audit.safeHarvestTimeline!;
+function buildInferredTimelineFinding(
+  timeline: SafeHarvestTimeline,
+  ws: WithdrawalEvaluationState
+): QmFindingItem {
   const missingParts = [
     !ws.appDateVerified ? "application date" : null,
     !ws.wdVerified ? "withdrawal period" : null,
@@ -186,8 +189,11 @@ function buildInferredTimelineFinding(audit: AuditRunResult, ws: WithdrawalEvalu
   };
 }
 
-function buildMatchedPostWdFinding(audit: AuditRunResult, documentedWdDays: number): QmFindingItem {
-  const timeline = audit.safeHarvestTimeline!;
+function buildMatchedPostWdFinding(
+  audit: AuditRunResult,
+  timeline: SafeHarvestTimeline,
+  documentedWdDays: number
+): QmFindingItem {
   const matched = findMatchedTimelineInput(audit);
   const appText =
     matched?.applicationDateVerified === true && matched.applicationDate
@@ -246,9 +252,9 @@ export function appendWithdrawalFindings(
       severity: "warning",
     });
   } else if (ws.hasInferredTimelineEstimate && ws.matchedTimelineInput) {
-    findings.push(buildInferredTimelineFinding(audit, ws));
+    findings.push(buildInferredTimelineFinding(timeline, ws));
   } else if (ws.matchedTimelineInput) {
-    findings.push(buildMatchedPostWdFinding(audit, ws.documentedWdDays));
+    findings.push(buildMatchedPostWdFinding(audit, timeline, ws.documentedWdDays));
   } else {
     findings.push({
       title: `Residue-Based Withdrawal Hold Estimate (${timeline.drugName} · Doc 04 Lab Report)`,
@@ -299,34 +305,42 @@ export function evaluateEphtAndPostWdState(
   };
 }
 
+function buildUnverifiedEphtFinding(
+  audit: AuditRunResult,
+  epht: EphtPostWdState,
+  harvestDateVerified: boolean
+): QmFindingItem {
+  if (!harvestDateVerified && Boolean(audit.extracted.ephtIssueDate?.trim())) {
+    return {
+      title: "Planned Harvest Date Missing — e-PHT Window Unverifiable (Doc 05 vs Doc 04)",
+      detail: `Doc 04 prints MPEDA e-PHT issue date ${epht.issueText}, but Doc 05 omits the planned harvest date — MPEDA's 20-day validity window cannot be confirmed.`,
+      severity: "critical",
+    };
+  }
+  if (!harvestDateVerified) {
+    return {
+      title: "Planned Harvest & e-PHT Issue Dates Unverified (Docs 04 & 05)",
+      detail:
+        "Neither a verified Doc 05 planned harvest date nor a verified Doc 04 e-PHT issue date was extracted — MPEDA's mandatory 20-day validity window cannot be confirmed.",
+      severity: "critical",
+    };
+  }
+  return {
+    title: "MPEDA e-PHT Issue Date Unverified",
+    detail: audit.extracted.ephtSampleDate?.trim()
+      ? `Doc 04 records a sample collection date (${formatDateHuman(audit.extracted.ephtSampleDate)}), but lacks a verified certificate issue date — a sample collection date alone cannot establish MPEDA's mandatory 20-day validity window.`
+      : "No verified certificate issue date provenance is present on Doc 04 — MPEDA's mandatory 20-day validity window cannot be confirmed (and any sample date alone cannot establish certificate validity).",
+    severity: "critical",
+  };
+}
+
 function buildEphtFinding(
   audit: AuditRunResult,
   epht: EphtPostWdState,
   harvestDateVerified: boolean
 ): QmFindingItem {
   if (!epht.ephtIssueVerified && !epht.legacyEphtUnknown) {
-    if (!harvestDateVerified && Boolean(audit.extracted.ephtIssueDate?.trim())) {
-      return {
-        title: "Planned Harvest Date Missing — e-PHT Window Unverifiable (Doc 05 vs Doc 04)",
-        detail: `Doc 04 prints MPEDA e-PHT issue date ${epht.issueText}, but Doc 05 omits the planned harvest date — MPEDA's 20-day validity window cannot be confirmed.`,
-        severity: "critical",
-      };
-    }
-    if (!harvestDateVerified) {
-      return {
-        title: "Planned Harvest & e-PHT Issue Dates Unverified (Docs 04 & 05)",
-        detail:
-          "Neither a verified Doc 05 planned harvest date nor a verified Doc 04 e-PHT issue date was extracted — MPEDA's mandatory 20-day validity window cannot be confirmed.",
-        severity: "critical",
-      };
-    }
-    return {
-      title: "MPEDA e-PHT Issue Date Unverified",
-      detail: audit.extracted.ephtSampleDate?.trim()
-        ? `Doc 04 records a sample collection date (${formatDateHuman(audit.extracted.ephtSampleDate)}), but lacks a verified certificate issue date — a sample collection date alone cannot establish MPEDA's mandatory 20-day validity window.`
-        : "No verified certificate issue date provenance is present on Doc 04 — MPEDA's mandatory 20-day validity window cannot be confirmed (and any sample date alone cannot establish certificate validity).",
-      severity: "critical",
-    };
+    return buildUnverifiedEphtFinding(audit, epht, harvestDateVerified);
   }
   if (epht.ephtAge > 20) {
     return {
@@ -356,6 +370,21 @@ function buildEphtFinding(
   };
 }
 
+function buildTraceabilitySummaryFinding(audit: AuditRunResult): QmFindingItem {
+  const { totalDocs, farmDocs, pondDocs, speciesDocs, lotDocs, allCovered } =
+    summarizeTraceabilityCoverage(audit);
+  return {
+    title: allCovered
+      ? "Traceability Verified (Docs 01–05)"
+      : "Traceability Clean Across Available Document Claims",
+    detail: allCovered
+      ? `Farm ID (${audit.farmId}), Pond (${audit.extracted.pondNumber}), Species (${audit.extracted.species}), and Lot ID (${audit.lotId}) match across all ${totalDocs} submitted records.`
+      : `No conflicts detected among available claims (Farm ID ${audit.farmId} in ${farmDocs}/${totalDocs} records, Pond ${audit.extracted.pondNumber} in ${pondDocs}/${totalDocs}, Species ${audit.extracted.species} in ${speciesDocs}/${totalDocs}, Lot ${audit.lotId} in ${lotDocs}/${totalDocs}).`,
+    severity: allCovered ? "ok" : "warning",
+  };
+}
+
+/** Appends e-PHT certificate validity, post-withdrawal verification, and cross-document traceability findings. */
 export function appendEphtAndTraceabilityFindings(
   audit: AuditRunResult,
   epht: EphtPostWdState,
@@ -379,8 +408,9 @@ export function appendEphtAndTraceabilityFindings(
     });
   }
 
-  if (audit.integrityAlert?.detected && audit.integrityAlert.conflicts.length > 0) {
-    for (const conflict of audit.integrityAlert.conflicts) {
+  const conflicts = audit.integrityAlert?.conflicts ?? [];
+  if (audit.integrityAlert?.detected && conflicts.length > 0) {
+    for (const conflict of conflicts) {
       findings.push({
         title: `Traceability Mismatch Detected (${conflict.field})`,
         detail: `${conflict.details} [${conflict.conflictingFiles.join(" · ")}]`,
@@ -390,27 +420,7 @@ export function appendEphtAndTraceabilityFindings(
     return false;
   }
 
-  const claims = audit.extracted.documentClaims ?? [];
-  const totalDocs = audit.files.length;
-  const farmDocs = claims.filter((c) => Boolean(c.farmId?.trim()) && c.farmIdFromText === true).length;
-  const pondDocs = claims.filter((c) => Boolean(c.pondNumber?.trim()) && c.pondFromText === true).length;
-  const speciesDocs = claims.filter((c) => Boolean(c.species?.trim()) && c.speciesFromText === true).length;
-  const lotDocs = claims.filter((c) => Boolean(c.lotId?.trim()) && c.lotFromText === true).length;
-  const allCovered =
-    totalDocs > 0 &&
-    farmDocs >= totalDocs &&
-    pondDocs >= totalDocs &&
-    speciesDocs >= totalDocs &&
-    lotDocs >= totalDocs;
-
-  findings.push({
-    title: allCovered
-      ? "Traceability Verified (Docs 01–05)"
-      : "Traceability Clean Across Available Document Claims",
-    detail: allCovered
-      ? `Farm ID (${audit.farmId}), Pond (${audit.extracted.pondNumber}), Species (${audit.extracted.species}), and Lot ID (${audit.lotId}) match across all ${totalDocs} submitted records.`
-      : `No conflicts detected among available claims (Farm ID ${audit.farmId} in ${farmDocs}/${totalDocs} records, Pond ${audit.extracted.pondNumber} in ${pondDocs}/${totalDocs}, Species ${audit.extracted.species} in ${speciesDocs}/${totalDocs}, Lot ${audit.lotId} in ${lotDocs}/${totalDocs}).`,
-    severity: allCovered ? "ok" : "warning",
-  });
-  return allCovered;
+  const summaryFinding = buildTraceabilitySummaryFinding(audit);
+  findings.push(summaryFinding);
+  return summaryFinding.severity === "ok";
 }

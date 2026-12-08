@@ -6,11 +6,19 @@ import {
   formatTonnageMt,
   hasVerifiedEphtIssueDate,
   isLegacyEphtProvenanceUnknown,
+  summarizeTraceabilityCoverage,
   type QualityManagerBrief,
 } from "@/lib/guidance/qm-formatters";
 import type { AuditRunResult } from "@/types/audit";
 
-export { formatDateHuman, formatTonnageMt, hasVerifiedEphtIssueDate, isLegacyEphtProvenanceUnknown };
+export {
+  formatDateHuman,
+  formatTonnageMt,
+  hasVerifiedEphtIssueDate,
+  isLegacyEphtProvenanceUnknown,
+  summarizeTraceabilityCoverage,
+  type QualityManagerBrief,
+};
 
 /**
  * Generates plain-English Quality Manager findings, destination routing, and operational

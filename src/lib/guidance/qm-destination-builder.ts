@@ -1,8 +1,7 @@
-import { isCoreResiduePanelComplete } from "@/lib/compliance/compliance-engine";
 import type { QmBriefContext } from "@/lib/guidance/qm-findings-builder";
 import { formatDateHuman, formatTonnageMt, type QmDestinationGuidance } from "@/lib/guidance/qm-formatters";
-import { buildHoldDestinationResult } from "@/lib/guidance/qm-hold-destination";
-import type { AuditRunResult } from "@/types/audit";
+import { buildHoldDestinationIfApplicable } from "@/lib/guidance/qm-hold-guidance";
+import type { AuditRunResult, SafeHarvestTimeline } from "@/types/audit";
 
 function hasBannedSubstancePresent(audit: AuditRunResult, ctx: QmBriefContext): boolean {
   const agent2Flag = (audit.steps ?? []).some(
@@ -22,64 +21,6 @@ function hasBannedSubstancePresent(audit: AuditRunResult, ctx: QmBriefContext): 
     ctx.otherBannedInput ||
     agent2Flag
   );
-}
-
-function computeEphtHoldSignals(audit: AuditRunResult, ctx: QmBriefContext) {
-  const hasRawIssueDate = Boolean(audit.extracted.ephtIssueDate?.trim());
-  const unverifiedEphtForHold = !ctx.ephtIssueVerified && !ctx.legacyEphtUnknown;
-  const hasMissingHarvestOnlyWithIssueDate =
-    !ctx.harvestDateVerified && hasRawIssueDate && !ctx.legacyEphtUnknown;
-  const ageOutOfRange = ctx.ephtAge > 20 || ctx.ephtAge < 0;
-  const expiredKnownOrLegacy = ageOutOfRange && (ctx.ephtIssueVerified || ctx.legacyEphtUnknown);
-  const missingBothKnownLegacy =
-    !ctx.legacyEphtUnknown &&
-    ((unverifiedEphtForHold && ctx.harvestDateVerified) || (!ctx.harvestDateVerified && !hasRawIssueDate));
-  const needsFreshEphtSampleOrCert = expiredKnownOrLegacy || missingBothKnownLegacy;
-  const hasEphtHold = unverifiedEphtForHold || needsFreshEphtSampleOrCert;
-  return { hasEphtHold, needsFreshEphtSampleOrCert, hasMissingHarvestOnlyWithIssueDate };
-}
-
-function evaluateHoldConditionFlags(audit: AuditRunResult, ctx: QmBriefContext, passingCount: number) {
-  const allCoreResiduesPrinted = isCoreResiduePanelComplete(audit.extracted);
-  const { hasEphtHold, needsFreshEphtSampleOrCert, hasMissingHarvestOnlyWithIssueDate } =
-    computeEphtHoldSignals(audit, ctx);
-  const alert = audit.integrityAlert;
-  const hasCrossDocMismatch = Boolean(alert?.detected) && (alert?.conflicts.length ?? 0) > 0;
-  const hasGenericBlockedHold =
-    audit.verdictStatus === "Blocked" &&
-    [
-      allCoreResiduesPrinted,
-      !hasEphtHold,
-      !hasCrossDocMismatch,
-      !ctx.hasTreatmentChronologyConflict,
-      !ctx.hasUnverifiedHarvestWithTreatment,
-    ].every(Boolean);
-
-  const noMarketPassedWithoutHold =
-    allCoreResiduesPrinted &&
-    !audit.safeHarvestTimeline?.required &&
-    ctx.otcFail.length === 0 &&
-    passingCount === 0;
-  const needsEphtOrRecordHold = [
-    hasEphtHold,
-    !ctx.harvestDateVerified,
-    hasCrossDocMismatch,
-    ctx.hasTreatmentChronologyConflict,
-    ctx.hasUnverifiedHarvestWithTreatment,
-    ctx.hasUnverifiedWdHold,
-    ctx.hasPostWithdrawalSampleHold,
-    hasGenericBlockedHold,
-    noMarketPassedWithoutHold,
-  ].some(Boolean);
-
-  return {
-    allCoreResiduesPrinted,
-    needsEphtOrRecordHold,
-    needsFreshEphtSampleOrCert,
-    hasMissingHarvestOnlyWithIssueDate,
-    hasCrossDocMismatch,
-    hasGenericBlockedHold,
-  };
 }
 
 function buildBannedDestinationResult(audit: AuditRunResult, ctx: QmBriefContext) {
@@ -112,25 +53,28 @@ function buildClearedDestinationResult(audit: AuditRunResult, ctx: QmBriefContex
     audit.extracted.tonnageVerified === true
       ? ` for ${formatTonnageMt(audit.extracted.tonnageMt, true)}`
       : "";
+  const legacy = ctx.legacyEphtUnknown;
+  const explanation = legacy
+    ? "This saved legacy record lists all 4 markets as passed under its historical verdict, but it lacks strict Doc 04 e-PHT issue-date provenance flags (and/or verified harvest mass). Confirm the printed Doc 04 certificate issue date (<=20 days prior to harvest) before relying on this saved verdict to authorize dispatch."
+    : ctx.traceabilityFullyVerified
+      ? `All statutory MRLs, India CAA 75-drug zero-tolerance rules, cross-document traceability checks, and the 20-day MPEDA e-PHT validity window passed cleanly. Safe to authorize pond harvest nets and reefer dispatch${weightClause}.`
+      : `All statutory MRLs, India CAA 75-drug zero-tolerance rules, and the 20-day MPEDA e-PHT validity window passed, and no conflicts were found among the available traceability claims (full cross-document pond/lot/species text coverage is incomplete — review traceability summary before dispatch)${weightClause}.`;
+
   return {
     destination: {
       caseType: "cleared_all" as const,
-      headline: ctx.legacyEphtUnknown
+      headline: legacy
         ? "Saved Verdict: Export Ready (Legacy Record — Verify e-PHT Date Before Dispatch)"
         : "Eligible for All 4 Target Markets (USA, European Union, Japan & China)",
-      eligibleMarketsLabel: ctx.legacyEphtUnknown
+      eligibleMarketsLabel: legacy
         ? "Saved as Passed: USA (FDA), EU (EFSA), Japan (MHLW), China (GACC) — verify e-PHT provenance"
         : "USA (FDA), EU (EFSA), Japan (MHLW), China (GACC)",
-      blockedMarketsLabel: ctx.legacyEphtUnknown
+      blockedMarketsLabel: legacy
         ? "None recorded in legacy snapshot (re-check e-PHT date provenance)"
         : "None (4 of 4 markets cleared)",
-      explanation: ctx.legacyEphtUnknown
-        ? "This saved legacy record lists all 4 markets as passed under its historical verdict, but it lacks strict Doc 04 e-PHT issue-date provenance flags (and/or verified harvest mass). Confirm the printed Doc 04 certificate issue date (<=20 days prior to harvest) before relying on this saved verdict to authorize dispatch."
-        : ctx.traceabilityFullyVerified
-          ? `All statutory MRLs, India CAA 75-drug zero-tolerance rules, cross-document traceability checks, and the 20-day MPEDA e-PHT validity window passed cleanly. Safe to authorize pond harvest nets and reefer dispatch${weightClause}.`
-          : `All statutory MRLs, India CAA 75-drug zero-tolerance rules, and the 20-day MPEDA e-PHT validity window passed, and no conflicts were found among the available traceability claims (full cross-document pond/lot/species text coverage is incomplete — review traceability summary before dispatch)${weightClause}.`,
+      explanation,
     },
-    nextSteps: ctx.legacyEphtUnknown
+    nextSteps: legacy
       ? [
           `Confirm the original Doc 04 MPEDA e-PHT certificate confirms an issue date ≤20 days prior to ${ctx.harvestText} before authorizing harvest for ${audit.extracted.pondNumber} (${audit.lotId}).`,
           "Re-run this legacy dossier once in AquaGate to attach verified Doc 04 e-PHT date and weight provenance.",
@@ -144,37 +88,40 @@ function buildClearedDestinationResult(audit: AuditRunResult, ctx: QmBriefContex
   };
 }
 
-function buildAllMarketsHoldResult(audit: AuditRunResult, ctx: QmBriefContext) {
-  const t = audit.safeHarvestTimeline!;
-  const delayDays = t.daysShort;
-  const safeDate = formatDateHuman(t.earliestSafeHarvestDate);
-  const bookingText = formatDateHuman(t.earliestEphtBookingDate);
-  const collectDate =
-    t.withdrawalCompleteDate > t.earliestSafeHarvestDate
-      ? t.withdrawalCompleteDate
-      : t.earliestSafeHarvestDate;
-  const collectText = formatDateHuman(collectDate);
+function buildAllMarketsHoldResult(
+  audit: AuditRunResult,
+  ctx: QmBriefContext,
+  timeline: SafeHarvestTimeline
+) {
+  const delayDays = timeline.daysShort;
+  const safeDate = formatDateHuman(timeline.earliestSafeHarvestDate);
+  const bookingText = formatDateHuman(timeline.earliestEphtBookingDate);
+  const collectText = formatDateHuman(
+    timeline.withdrawalCompleteDate > timeline.earliestSafeHarvestDate
+      ? timeline.withdrawalCompleteDate
+      : timeline.earliestSafeHarvestDate
+  );
   const heldList = audit.markets.map((m) => m.name).join(", ");
 
   let explanation = `Estimated residue clearance hold requires waiting ${delayDays} days until ${safeDate} followed by a passing post-withdrawal laboratory retest and fresh MPEDA e-PHT before harvest dispatch.`;
   if (ctx.hasVerifiedDocWithdrawal) {
-    explanation = `Doc 03 confirms the ${t.withdrawalDays}-day ${t.drugName} withdrawal period does not complete until ${formatDateHuman(t.withdrawalCompleteDate)}. Shipment to all markets must hold ${delayDays} days until ${safeDate} and pass a post-withdrawal laboratory retest + fresh MPEDA e-PHT before export.`;
+    explanation = `Doc 03 confirms the ${timeline.withdrawalDays}-day ${timeline.drugName} withdrawal period does not complete until ${formatDateHuman(timeline.withdrawalCompleteDate)}. Shipment to all markets must hold ${delayDays} days until ${safeDate} and pass a post-withdrawal laboratory retest + fresh MPEDA e-PHT before export.`;
   } else if (ctx.hasInferredTimelineEstimate) {
     explanation =
       !ctx.appDateVerified && ctx.wdVerified
-        ? `Doc 03 references ${t.drugName} with a printed ${t.withdrawalDays}-day withdrawal period, but the application date could not be extracted. Using a conservative estimated baseline, hold all markets ~${delayDays} days until ${safeDate} (or confirm the exact dosing date) and pass a post-withdrawal laboratory retest before dispatch.`
-        : `Doc 03 references ${t.drugName} without complete date or withdrawal-period fields. Using conservative estimated defaults (${t.withdrawalDays}-day withdrawal), hold all markets ~${delayDays} days until ${safeDate} (or confirm exact Doc 03 dosing dates) and pass a post-withdrawal laboratory retest before dispatch.`;
+        ? `Doc 03 references ${timeline.drugName} with a printed ${timeline.withdrawalDays}-day withdrawal period, but the application date could not be extracted. Using a conservative estimated baseline, hold all markets ~${delayDays} days until ${safeDate} (or confirm the exact dosing date) and pass a post-withdrawal laboratory retest before dispatch.`
+        : `Doc 03 references ${timeline.drugName} without complete date or withdrawal-period fields. Using conservative estimated defaults (${timeline.withdrawalDays}-day withdrawal), hold all markets ~${delayDays} days until ${safeDate} (or confirm exact Doc 03 dosing dates) and pass a post-withdrawal laboratory retest before dispatch.`;
   }
 
   const wdStep = ctx.hasVerifiedDocWithdrawal
     ? [
-        `Complete the mandatory ${t.withdrawalDays}-day ${t.drugName} withdrawal ending ${formatDateHuman(t.withdrawalCompleteDate)}.`,
+        `Complete the mandatory ${timeline.withdrawalDays}-day ${timeline.drugName} withdrawal ending ${formatDateHuman(timeline.withdrawalCompleteDate)}.`,
       ]
     : ctx.hasInferredTimelineEstimate
       ? [
           !ctx.appDateVerified && ctx.wdVerified
-            ? `Verify the exact application date for ${t.drugName} in Doc 03 farm records (applying Doc 03's printed ${t.withdrawalDays}d withdrawal period).`
-            : `Verify the exact ${!ctx.appDateVerified ? "application date and " : ""}label withdrawal period for ${t.drugName} in Doc 03 farm records (estimated default: ${t.withdrawalDays}d).`,
+            ? `Verify the exact application date for ${timeline.drugName} in Doc 03 farm records (applying Doc 03's printed ${timeline.withdrawalDays}d withdrawal period).`
+            : `Verify the exact ${!ctx.appDateVerified ? "application date and " : ""}label withdrawal period for ${timeline.drugName} in Doc 03 farm records (estimated default: ${timeline.withdrawalDays}d).`,
         ]
       : [];
 
@@ -197,13 +144,15 @@ function buildAllMarketsHoldResult(audit: AuditRunResult, ctx: QmBriefContext) {
   };
 }
 
-function formatSplitExplanation(
-  audit: AuditRunResult,
-  ctx: QmBriefContext,
-  passNames: string[],
-  blockNames: string[],
-  safeDate: string
-): string {
+interface SplitCopyParams {
+  audit: AuditRunResult;
+  ctx: QmBriefContext;
+  passNames: string[];
+  blockNames: string[];
+  safeDate: string;
+}
+
+function formatSplitExplanation({ audit, ctx, passNames, blockNames, safeDate }: SplitCopyParams): string {
   const delayDays = audit.safeHarvestTimeline?.daysShort ?? 0;
   if (ctx.legacyEphtUnknown && passNames.length > 0) {
     return `Saved historical snapshot lists ${passNames.join(" and ")} as passing for ${ctx.harvestText}, while ${blockNames.join(" and ")} remain blocked — however this legacy record lacks strict Doc 04 e-PHT issue-date provenance. Confirm the printed Doc 04 certificate issue date (<=20 days prior to harvest) and obtain a passing retest for held buyers before dispatch.`;
@@ -223,34 +172,13 @@ function formatSplitExplanation(
     : `For audited harvest date ${ctx.harvestText}, shipment clears ONLY ${passNames.join(" and ")} buyers (re-validate if planned harvest changes). ${blockNames.join(" and ")} orders must remain held until Doc 03 dosing logs are confirmed, harvest is delayed ~${delayDays} days until ${safeDate} (est. ${t.withdrawalDays}d default withdrawal), AND a passing post-withdrawal lab retest + fresh MPEDA e-PHT verify residues below statutory MRL limits.`;
 }
 
-function formatSplitHeadline(
-  passNames: string[],
-  blockNames: string[],
-  ctx: QmBriefContext,
-  safeDate: string
-): string {
-  if (passNames.length === 0) return `Temporary Withdrawal Hold — No Markets Eligible Until ${safeDate}`;
-  return ctx.legacyEphtUnknown
-    ? `Saved Split-Market Record (${ctx.harvestText} · Verify e-PHT Date): ${passNames.join(" & ")} · Hold ${blockNames.join(" & ")}`
-    : `Split-Market Eligibility (Planned ${ctx.harvestText}): ${passNames.join(" & ")} Clear · Hold ${blockNames.join(" & ")}`;
-}
-
-function formatSplitLeadStep(audit: AuditRunResult, ctx: QmBriefContext, passNames: string[]): string {
-  if (passNames.length === 0) {
-    return `Hold harvest nets for ${audit.extracted.pondNumber} (${audit.lotId}) until a passing lab retest verifies permitted residues below MRL limits.`;
-  }
-  return ctx.legacyEphtUnknown
-    ? `Confirm the printed Doc 04 MPEDA e-PHT certificate issue date (<=20 days prior to planned harvest ${ctx.harvestText}) before relying on this saved verdict to dispatch Lot ${audit.lotId} to ${passNames.join(", ")}, or re-run the dossier in AquaGate.`
-    : `Commercial decision (for planned harvest ${ctx.harvestText}): Route Lot ${audit.lotId} strictly to passing buyers (${passNames.join(", ")}) on that schedule, hold/re-validate if the harvest date changes, OR hold all harvest.`;
-}
-
-function formatSplitTimelineSteps(
-  audit: AuditRunResult,
-  ctx: QmBriefContext,
-  passNames: string[],
-  blockNames: string[],
-  safeDate: string
-): string[] {
+function formatSplitTimelineSteps({
+  audit,
+  ctx,
+  passNames,
+  blockNames,
+  safeDate,
+}: SplitCopyParams): string[] {
   const t = audit.safeHarvestTimeline;
   if (!t?.required) {
     return [
@@ -288,24 +216,36 @@ function buildSplitMarketResult(
   const safeDate = audit.safeHarvestTimeline
     ? formatDateHuman(audit.safeHarvestTimeline.earliestSafeHarvestDate)
     : "after withdrawal completion";
-  const eligibleMarketsLabel =
-    passing.length > 0
-      ? ctx.legacyEphtUnknown
-        ? `Saved as Passed (verify e-PHT provenance): ${passWithLimits}`
-        : `${passWithLimits} (scoped to ${ctx.harvestText})`
-      : passWithLimits;
+  const splitParams: SplitCopyParams = { audit, ctx, passNames, blockNames, safeDate };
+  const headline =
+    passNames.length === 0
+      ? `Temporary Withdrawal Hold — No Markets Eligible Until ${safeDate}`
+      : ctx.legacyEphtUnknown
+        ? `Saved Split-Market Record (${ctx.harvestText} · Verify e-PHT Date): ${passNames.join(" & ")} · Hold ${blockNames.join(" & ")}`
+        : `Split-Market Eligibility (Planned ${ctx.harvestText}): ${passNames.join(" & ")} Clear · Hold ${blockNames.join(" & ")}`;
+  const leadStep =
+    passNames.length === 0
+      ? `Hold harvest nets for ${audit.extracted.pondNumber} (${audit.lotId}) until a passing lab retest verifies permitted residues below MRL limits.`
+      : ctx.legacyEphtUnknown
+        ? `Confirm the printed Doc 04 MPEDA e-PHT certificate issue date (<=20 days prior to planned harvest ${ctx.harvestText}) before relying on this saved verdict to dispatch Lot ${audit.lotId} to ${passNames.join(", ")}, or re-run the dossier in AquaGate.`
+        : `Commercial decision (for planned harvest ${ctx.harvestText}): Route Lot ${audit.lotId} strictly to passing buyers (${passNames.join(", ")}) on that schedule, hold/re-validate if the harvest date changes, OR hold all harvest.`;
 
   return {
     destination: {
       caseType: "partial_split" as const,
-      headline: formatSplitHeadline(passNames, blockNames, ctx, safeDate),
-      eligibleMarketsLabel,
+      headline,
+      eligibleMarketsLabel:
+        passing.length > 0
+          ? ctx.legacyEphtUnknown
+            ? `Saved as Passed (verify e-PHT provenance): ${passWithLimits}`
+            : `${passWithLimits} (scoped to ${ctx.harvestText})`
+          : passWithLimits,
       blockedMarketsLabel: blocked.map((m) => `${m.name} (${m.limit})`).join(", "),
-      explanation: formatSplitExplanation(audit, ctx, passNames, blockNames, safeDate),
+      explanation: formatSplitExplanation(splitParams),
     },
     nextSteps: [
-      formatSplitLeadStep(audit, ctx, passNames),
-      ...formatSplitTimelineSteps(audit, ctx, passNames, blockNames, safeDate),
+      leadStep,
+      ...formatSplitTimelineSteps(splitParams),
       "Strictly isolate blocked buyer orders from split-eligible lots at cold-storage packing.",
     ],
   };
@@ -335,10 +275,9 @@ export function buildQmDestinationAndSteps(
 
   if (hasBannedSubstancePresent(audit, ctx)) return buildBannedDestinationResult(audit, ctx);
 
-  const holdFlags = evaluateHoldConditionFlags(audit, ctx, passing.length);
-  if (holdFlags.needsEphtOrRecordHold || !holdFlags.allCoreResiduesPrinted) {
-    return buildHoldDestinationResult(audit, ctx, holdFlags);
-  }
+  const holdResult = buildHoldDestinationIfApplicable(audit, ctx, passing.length);
+  if (holdResult) return holdResult;
+
   if (
     passing.length === 4 &&
     audit.verdictStatus === "Export Ready" &&
@@ -347,7 +286,7 @@ export function buildQmDestinationAndSteps(
     return buildClearedDestinationResult(audit, ctx);
   }
   if (shouldHoldAllMarketsForWithdrawal(audit, ctx, blocked.length) && audit.safeHarvestTimeline) {
-    return buildAllMarketsHoldResult(audit, ctx);
+    return buildAllMarketsHoldResult(audit, ctx, audit.safeHarvestTimeline);
   }
   return buildSplitMarketResult(audit, ctx, passing, blocked);
 }

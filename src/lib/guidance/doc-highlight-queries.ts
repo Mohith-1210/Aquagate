@@ -207,67 +207,103 @@ function buildInputLogQueries(ext: ExtractedLotData): CandidateQuery[] {
   return list;
 }
 
+interface AnalyteQuerySpec {
+  matches: (r: AnalyteReadingsSummary) => boolean;
+  buildQueries: (r: AnalyteReadingsSummary, marketLine: string) => CandidateQuery[];
+}
+
+const ANALYTE_QUERY_SPECS: ReadonlyArray<AnalyteQuerySpec> = [
+  {
+    matches: (r) => r.cap > 0,
+    buildQueries: (r, marketLine) => {
+      const tag = `Extracted: Chloramphenicol = ${r.cap.toFixed(2)} µg/kg · ${marketLine}`;
+      return [
+        {
+          term: r.cap.toFixed(2),
+          tagLabel: tag,
+          tone: "crimson",
+          contextRx: /chloramphenicol|\bcap\b/i,
+          excludeLineRx: EXCLUDE_LIMIT_RX,
+        },
+        { term: "Chloramphenicol", tagLabel: tag, tone: "crimson" },
+      ];
+    },
+  },
+  {
+    matches: (r) => r.nitro > 0,
+    buildQueries: (r, marketLine) => {
+      const tag = `Extracted: ${r.nitroLabel} = ${r.nitro.toFixed(2)} µg/kg · ${marketLine}`;
+      return [
+        {
+          term: r.nitro.toFixed(2),
+          tagLabel: tag,
+          tone: "crimson",
+          contextRx: /(aoz|amoz|ahd|sem|dnsh|nitrofuran)/i,
+          excludeLineRx: EXCLUDE_LIMIT_RX,
+        },
+        { term: r.nitroToken, tagLabel: tag, tone: "crimson" },
+        { term: "Nitrofuran", tagLabel: tag, tone: "crimson" },
+      ];
+    },
+  },
+  {
+    matches: (r) => r.mg > 0,
+    buildQueries: (r, marketLine) => {
+      const tag = `Extracted: Malachite Green = ${r.mg.toFixed(2)} µg/kg · ${marketLine}`;
+      return [
+        {
+          term: r.mg.toFixed(2),
+          tagLabel: tag,
+          tone: "crimson",
+          contextRx: /malachite|crystal\s*violet|\blmg\b/i,
+          excludeLineRx: EXCLUDE_LIMIT_RX,
+        },
+        { term: "Malachite", tagLabel: tag, tone: "crimson" },
+      ];
+    },
+  },
+  {
+    matches: (r) => r.enro > 0,
+    buildQueries: (r, marketLine) => {
+      const tag = `Extracted: ${r.enroName} = ${r.enro.toFixed(2)} µg/kg · ${marketLine}`;
+      return [
+        {
+          term: r.enro.toFixed(2),
+          tagLabel: tag,
+          tone: "crimson",
+          contextRx: FQ_CONTEXT_MAP.get(r.enroKey) ?? /enrofloxacin|fluoroquinolone/i,
+          excludeLineRx: EXCLUDE_LIMIT_RX,
+        },
+        { term: r.enroName.split(" ")[0] ?? r.enroName, tagLabel: tag, tone: "crimson" },
+      ];
+    },
+  },
+  {
+    matches: (r) => r.otc > 100,
+    buildQueries: (r, marketLine) => {
+      const tone: CandidateQuery["tone"] = r.otc > 2000 ? "crimson" : "ochre";
+      const tag = `Extracted: Oxytetracycline = ${r.otc.toFixed(1)} µg/kg · ${marketLine}`;
+      return [
+        {
+          term: r.otc.toFixed(1),
+          tagLabel: tag,
+          tone,
+          contextRx: /oxytetracycline|\botc\b/i,
+          excludeLineRx: EXCLUDE_LIMIT_RX,
+        },
+        { term: "Oxytetracycline", tagLabel: tag, tone },
+      ];
+    },
+  },
+];
+
 function appendAnalyteHitQueries(
   list: CandidateQuery[],
   r: AnalyteReadingsSummary,
   marketLine: string
 ): void {
-  if (r.cap > 0) {
-    const tag = `Extracted: Chloramphenicol = ${r.cap.toFixed(2)} µg/kg · ${marketLine}`;
-    list.push({
-      term: r.cap.toFixed(2),
-      tagLabel: tag,
-      tone: "crimson",
-      contextRx: /chloramphenicol|\bcap\b/i,
-      excludeLineRx: EXCLUDE_LIMIT_RX,
-    });
-    list.push({ term: "Chloramphenicol", tagLabel: tag, tone: "crimson" });
-  }
-  if (r.nitro > 0) {
-    const tag = `Extracted: ${r.nitroLabel} = ${r.nitro.toFixed(2)} µg/kg · ${marketLine}`;
-    list.push({
-      term: r.nitro.toFixed(2),
-      tagLabel: tag,
-      tone: "crimson",
-      contextRx: /(aoz|amoz|ahd|sem|dnsh|nitrofuran)/i,
-      excludeLineRx: EXCLUDE_LIMIT_RX,
-    });
-    list.push({ term: r.nitroToken, tagLabel: tag, tone: "crimson" });
-    list.push({ term: "Nitrofuran", tagLabel: tag, tone: "crimson" });
-  }
-  if (r.mg > 0) {
-    const tag = `Extracted: Malachite Green = ${r.mg.toFixed(2)} µg/kg · ${marketLine}`;
-    list.push({
-      term: r.mg.toFixed(2),
-      tagLabel: tag,
-      tone: "crimson",
-      contextRx: /malachite|crystal\s*violet|\blmg\b/i,
-      excludeLineRx: EXCLUDE_LIMIT_RX,
-    });
-    list.push({ term: "Malachite", tagLabel: tag, tone: "crimson" });
-  }
-  if (r.enro > 0) {
-    const tag = `Extracted: ${r.enroName} = ${r.enro.toFixed(2)} µg/kg · ${marketLine}`;
-    list.push({
-      term: r.enro.toFixed(2),
-      tagLabel: tag,
-      tone: "crimson",
-      contextRx: FQ_CONTEXT_MAP.get(r.enroKey) ?? /enrofloxacin|fluoroquinolone/i,
-      excludeLineRx: EXCLUDE_LIMIT_RX,
-    });
-    list.push({ term: r.enroName.split(" ")[0] ?? r.enroName, tagLabel: tag, tone: "crimson" });
-  }
-  if (r.otc > 100) {
-    const tone: CandidateQuery["tone"] = r.otc > 2000 ? "crimson" : "ochre";
-    const tag = `Extracted: Oxytetracycline = ${r.otc.toFixed(1)} µg/kg · ${marketLine}`;
-    list.push({
-      term: r.otc.toFixed(1),
-      tagLabel: tag,
-      tone,
-      contextRx: /oxytetracycline|\botc\b/i,
-      excludeLineRx: EXCLUDE_LIMIT_RX,
-    });
-    list.push({ term: "Oxytetracycline", tagLabel: tag, tone });
+  for (const spec of ANALYTE_QUERY_SPECS) {
+    if (spec.matches(r)) list.push(...spec.buildQueries(r, marketLine));
   }
 }
 
@@ -293,31 +329,34 @@ function buildEphtQueries(
     const incompleteTag = "Incomplete or unreadable Doc 04 lab panel — manual review required";
     list.push({ term: "LC-MS", tagLabel: incompleteTag, tone: "crimson" });
     list.push({ term: "Chloramphenicol", tagLabel: incompleteTag, tone: "crimson" });
-  } else if (!r.expiredEpht && !r.unverifiedEpht && !hasAnyAnalyteIssue) {
+    return list;
+  }
+  if (!r.expiredEpht && !r.unverifiedEpht && !hasAnyAnalyteIssue) {
     const cleanTag = `Verified: Core CAA screen ND · e-PHT ${ext.ephtIssueDate} (${ext.ePhtAgeDays}d ≤ ${rules.mpedaShaphari.ePhtMaxValidityDays}d cap)`;
     if (ext.ephtIssueDate) list.push({ term: ext.ephtIssueDate, tagLabel: cleanTag, tone: "sage" });
     list.push({ term: "Chloramphenicol", tagLabel: cleanTag, tone: "sage" });
     list.push({ term: "Not Detected", tagLabel: cleanTag, tone: "sage" });
     list.push({ term: "LC-MS", tagLabel: cleanTag, tone: "sage" });
-  } else if (r.expiredEpht) {
-    list.push({
-      term: "LC-MS",
-      tagLabel: `Scanned e-PHT table · Report age ${ext.ePhtAgeDays}d exceeds ${rules.mpedaShaphari.ePhtMaxValidityDays}d limit`,
-      tone: "crimson",
-    });
-  } else {
-    list.push({ term: "LC-MS", tagLabel: `Scanned LC-MS table · ${marketLine}`, tone: "terracotta" });
+    return list;
   }
+  list.push({
+    term: "LC-MS",
+    tagLabel: r.expiredEpht
+      ? `Scanned e-PHT table · Report age ${ext.ePhtAgeDays}d exceeds ${rules.mpedaShaphari.ePhtMaxValidityDays}d limit`
+      : `Scanned LC-MS table · ${marketLine}`,
+    tone: r.expiredEpht ? "crimson" : "terracotta",
+  });
   return list;
 }
 
-function resolveHarvestSlipTag(
-  ext: ExtractedLotData,
-  claim: DocumentClaimRecord | undefined,
-  mismatch: boolean,
-  unverifiedEpht: boolean,
-  auditResult: AuditRunResult | null
-): string {
+function resolveHarvestSlipTag(params: {
+  ext: ExtractedLotData;
+  claim: DocumentClaimRecord | undefined;
+  mismatch: boolean;
+  unverifiedEpht: boolean;
+  auditResult: AuditRunResult | null;
+}): string {
+  const { ext, claim, mismatch, unverifiedEpht, auditResult } = params;
   if (mismatch) {
     const entity = claim?.pondNumber ?? claim?.farmId ?? ext.lotId;
     const conflictField = auditResult?.integrityAlert?.conflicts[0]?.field ?? "Conflict";
@@ -327,14 +366,21 @@ function resolveHarvestSlipTag(
   return `Extracted: Lot ${ext.lotId} · Harvest Date ${ext.harvestDate} (${ext.tonnageMt} MT)`;
 }
 
-function buildHarvestSlipQueries(
-  ext: ExtractedLotData,
-  claim: DocumentClaimRecord | undefined,
-  mismatch: boolean,
-  r: AnalyteReadingsSummary,
-  auditResult: AuditRunResult | null
-): CandidateQuery[] {
-  const harvestTag = resolveHarvestSlipTag(ext, claim, mismatch, r.unverifiedEpht, auditResult);
+function buildHarvestSlipQueries(params: {
+  ext: ExtractedLotData;
+  claim: DocumentClaimRecord | undefined;
+  mismatch: boolean;
+  readings: AnalyteReadingsSummary;
+  auditResult: AuditRunResult | null;
+}): CandidateQuery[] {
+  const { ext, claim, mismatch, readings: r, auditResult } = params;
+  const harvestTag = resolveHarvestSlipTag({
+    ext,
+    claim,
+    mismatch,
+    unverifiedEpht: r.unverifiedEpht,
+    auditResult,
+  });
   const harvestTone: CandidateQuery["tone"] = mismatch || r.unverifiedEpht ? "crimson" : "sage";
 
   const list: CandidateQuery[] = [];
@@ -372,6 +418,6 @@ export function buildCandidateQueriesForDoc(
     case "mpeda_epht":
       return buildEphtQueries(ext, r, auditResult);
     case "harvest_slip":
-      return buildHarvestSlipQueries(ext, claim, mismatch, r, auditResult);
+      return buildHarvestSlipQueries({ ext, claim, mismatch, readings: r, auditResult });
   }
 }

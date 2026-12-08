@@ -1,4 +1,5 @@
 import type { jsPDF as JsPdfDoc } from "jspdf";
+import { PDF_RGB, splitPdfLines } from "@/lib/report/report-pdf-theme";
 import type { AuditRunResult } from "@/types/audit";
 
 /** Optional Human-in-the-Loop Quality Manager attestation stamped onto the PDF certificate. */
@@ -26,6 +27,10 @@ export interface PdfRenderContext {
   ensureSpace: (neededHeight: number) => void;
 }
 
+function encodeUtf16Escape(charCode: number): string {
+  return `\\u${charCode.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
 /** Normalizes text for PDF Type1 WinAnsi fonts with fixed-width UTF-16 `\uXXXX` escaping matching filename sanitization. */
 export function sanitizePdfText(raw: string): string {
   const normalized = raw
@@ -41,13 +46,10 @@ export function sanitizePdfText(raw: string): string {
   for (let i = 0; i < normalized.length; i++) {
     const cu = normalized.charCodeAt(i);
     const ch = normalized.charAt(i);
-    if ((cu <= 0x7e && cu >= 0x20) || (cu >= 0xa0 && cu <= 0xff)) {
-      out += ch;
-    } else if (ch === "\n" || ch === "\r" || ch === "\t") {
-      out += ch;
-    } else {
-      out += `\\u${cu.toString(16).toUpperCase().padStart(4, "0")}`;
-    }
+    const printableAscii = cu <= 0x7e && cu >= 0x20;
+    const latin1Ext = cu >= 0xa0 && cu <= 0xff;
+    const whitespace = ch === "\n" || ch === "\r" || ch === "\t";
+    out += printableAscii || latin1Ext || whitespace ? ch : encodeUtf16Escape(cu);
   }
   return out;
 }
@@ -64,7 +66,7 @@ export function sanitizePdfFilename(raw: string): string {
     } else if (cu >= 0x21 && cu <= 0x7e) {
       out += raw.charAt(i);
     } else {
-      out += `\\u${cu.toString(16).toUpperCase().padStart(4, "0")}`;
+      out += encodeUtf16Escape(cu);
     }
   }
   return out;
@@ -134,19 +136,16 @@ export function createPdfLayoutContext(doc: JsPdfDoc, audit: AuditRunResult): Pd
   const maxBodyBottomY = 272;
 
   const paintWarmCanvas = () => {
-    doc.setFillColor(244, 237, 226);
+    doc.setFillColor(...PDF_RGB.warmCanvas);
     doc.rect(0, 0, pageWidth, pageHeight, "F");
   };
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  const contLeftLines = doc.splitTextToSize(
-    sanitizePdfText(`AquaGate · Lot ${audit.lotId} (Continued)`),
-    108
-  ) as string[];
+  const contLeftLines = splitPdfLines(doc, sanitizePdfText(`AquaGate · Lot ${audit.lotId} (Continued)`), 108);
   doc.setFont("courier", "normal");
   doc.setFontSize(8);
-  const contRightLines = doc.splitTextToSize(sanitizePdfText(audit.farmId), 64) as string[];
+  const contRightLines = splitPdfLines(doc, sanitizePdfText(audit.farmId), 64);
   const contHeaderBarH = Math.max(12, 6 + Math.max(contLeftLines.length, contRightLines.length) * 3.8);
 
   let y = 0;
@@ -155,15 +154,15 @@ export function createPdfLayoutContext(doc: JsPdfDoc, audit: AuditRunResult): Pd
     if (y + neededHeight <= maxBodyBottomY) return;
     doc.addPage();
     paintWarmCanvas();
-    doc.setFillColor(38, 26, 20);
+    doc.setFillColor(...PDF_RGB.headerFill);
     doc.rect(0, 0, pageWidth, contHeaderBarH, "F");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
-    doc.setTextColor(250, 246, 240);
+    doc.setTextColor(...PDF_RGB.surfaceCream);
     doc.text(contLeftLines, margin, 7.2);
     doc.setFont("courier", "normal");
     doc.setFontSize(8);
-    doc.setTextColor(217, 203, 184);
+    doc.setTextColor(...PDF_RGB.borderSand);
     doc.text(contRightLines, pageWidth - margin, 7.2, { align: "right" });
     y = contHeaderBarH + 6;
   };
