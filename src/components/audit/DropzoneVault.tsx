@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { MANDATORY_DOCS } from "@/lib/extraction/doc-taxonomy";
 import {
@@ -128,6 +128,7 @@ export function DropzoneVault({
               <AppIcon name="folder_open" className="w-[18px] h-[18px]" />
               <span>Upload PDFs / Images</span>
               <input
+                ref={uploadInputRef}
                 type="file"
                 multiple
                 accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"

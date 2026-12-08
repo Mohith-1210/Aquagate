@@ -1,4 +1,3 @@
-import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
@@ -11,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <AppShell activeNav="audit">
+    <AppShell activeNav={null}>
       <article className="max-w-3xl w-full mx-auto px-6 sm:px-gutter-xl py-8 flex flex-col gap-6">
         <header className="border-b border-outline pb-4 flex flex-col gap-1.5">
           <p className="font-mono text-mono-sm text-on-terracotta-soft uppercase tracking-wider">

@@ -1,12 +1,30 @@
 "use client";
 
-import React, { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { MANDATORY_DOCS } from "@/lib/extraction/doc-taxonomy";
 import type { UploadedDocumentItem } from "@/lib/client/directory-upload";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function handleModalTabNavigation(e: KeyboardEvent, dialogEl: HTMLDivElement | null): void {
+  if (e.key !== "Tab" || !dialogEl) return;
+  const focusables = Array.from(dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (!first || !last) {
+    e.preventDefault();
+    dialogEl.focus();
+    return;
+  }
+  const wrapTarget = e.shiftKey ? first : last;
+  const nextTarget = e.shiftKey ? last : first;
+  if (document.activeElement === wrapTarget || !dialogEl.contains(document.activeElement)) {
+    e.preventDefault();
+    nextTarget.focus();
+  }
+}
 
 /** Moves initial focus into a modal dialog, traps Tab navigation inside it, supports Escape & backdrop clicks, and restores prior focus on close. */
 function useModalFocusTrap(
@@ -25,9 +43,7 @@ function useModalFocusTrap(
     }
 
     const onOverlayClick = (e: MouseEvent) => {
-      if (e.target === overlayEl) {
-        onClose();
-      }
+      if (e.target === overlayEl) onClose();
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -36,27 +52,7 @@ function useModalFocusTrap(
         onClose();
         return;
       }
-      if (e.key !== "Tab" || !dialogEl) return;
-
-      const focusables = Array.from(dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      if (focusables.length === 0) {
-        e.preventDefault();
-        dialogEl.focus();
-        return;
-      }
-
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (!first || !last) return;
-      if (e.shiftKey) {
-        if (document.activeElement === first || !dialogEl.contains(document.activeElement)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (document.activeElement === last || !dialogEl.contains(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
-      }
+      handleModalTabNavigation(e, dialogEl);
     };
 
     overlayEl?.addEventListener("click", onOverlayClick);

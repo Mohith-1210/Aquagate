@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { InspectionRuleComparator } from "@/components/audit/InspectionRuleComparator";
 import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";

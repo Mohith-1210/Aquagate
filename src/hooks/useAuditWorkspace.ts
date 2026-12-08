@@ -1,36 +1,31 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import fdaFallback from "@/data/fda-refusals-fallback.json";
-import {
-  DOCS_GUIDE_DISMISSED_KEY,
-  GREETING_STORAGE_KEY,
-  useWorkspaceEffects,
-} from "@/hooks/useWorkspaceEffects";
 import {
   buildUploadedAdditions,
   classifyFilesBatches,
   submitDossierAuditRequest,
 } from "@/lib/client/audit-client";
 import { isSupportedAuditFile, type UploadedDocumentItem } from "@/lib/client/directory-upload";
-import { saveAuditRunToHistory } from "@/lib/client/history-storage";
+import { getAuditRunById, saveAuditRunToHistory } from "@/lib/client/history-storage";
+import {
+  DOCS_GUIDE_DISMISSED_KEY,
+  WORKSPACE_GREETINGS,
+  allMandatorySlotsCovered,
+  computeNextGreetingIdx,
+  resolveAuditFdaContext,
+  rotateStoredGreetingIdx,
+} from "@/lib/client/workspace-helpers";
 import { MANDATORY_DOCS, MANDATORY_DOC_KEYS } from "@/lib/extraction/doc-taxonomy";
 import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";
 import { buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
 import type {
   AuditRunResult,
   ClassifiedDocType,
-  FdaRefusalsContext,
   IncompleteDossierResponse,
   MandatoryDocKey,
 } from "@/types/audit";
-
-const GREETINGS = [
-  "Ready to clear the next shipment?",
-  "Which pond lot are we verifying today?",
-  "Drop pre-harvest records to verify compliance.",
-];
 
 /**
  * Manages uploaded files, 1-to-1 classification, inline dossier completeness validation,
@@ -75,34 +70,57 @@ export function useAuditWorkspace() {
     }
   }, []);
 
-  const previewObjectUrl = useWorkspaceEffects({
-    reportIdParam,
-    resetParam,
-    previewDoc,
-    runIdRef,
-    uploadEpochRef,
-    pendingUploadOwnersRef,
-    clearReplayTimer,
-    setGreetingIdx,
-    setDocsGuideOpen,
-    setIsClassifying,
-    setActiveAudit,
-    setLiveAuditDraft,
-    setSubmittedFiles,
-    setBoundAuditId,
-    setUploadedDocs,
-    setPreviewDoc,
-    setIsReplaying,
-    setIsLoading,
-    setAccordionOpen,
-    setExpandedAgentId,
-    setFdaContextOpen,
-    setIncompleteNotice,
-    setErrorMsg,
-    setMode,
-  });
+  useEffect(() => clearReplayTimer, [clearReplayTimer]);
 
-  const handleResetToComposer = useCallback(() => {
+  const previewObjectUrl = useMemo(() => {
+    if (!previewDoc || typeof URL === "undefined") return null;
+    return URL.createObjectURL(previewDoc.file);
+  }, [previewDoc]);
+
+  useEffect(() => {
+    if (!previewObjectUrl) return;
+    return () => URL.revokeObjectURL(previewObjectUrl);
+  }, [previewObjectUrl]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setGreetingIdx(rotateStoredGreetingIdx());
+      try {
+        if (window.localStorage.getItem(DOCS_GUIDE_DISMISSED_KEY) !== "true" && !reportIdParam) {
+          setDocsGuideOpen(true);
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [reportIdParam]);
+
+  const syncSavedReportFromQuery = useCallback(
+    (saved: AuditRunResult) => {
+      runIdRef.current += 1;
+      uploadEpochRef.current += 1;
+      pendingUploadOwnersRef.current.clear();
+      clearReplayTimer();
+      setIsClassifying(false);
+      setActiveAudit(saved);
+      setLiveAuditDraft(saved);
+      setSubmittedFiles(null);
+      setBoundAuditId(null);
+      setUploadedDocs([]);
+      setPreviewDoc(null);
+      setIsReplaying(false);
+      setIsLoading(false);
+      setAccordionOpen(true);
+      setExpandedAgentId(null);
+      setFdaContextOpen(false);
+      setIncompleteNotice(null);
+      setMode("active");
+    },
+    [clearReplayTimer]
+  );
+
+  const resetWorkspaceState = useCallback(() => {
     runIdRef.current += 1;
     uploadEpochRef.current += 1;
     pendingUploadOwnersRef.current.clear();
@@ -118,26 +136,30 @@ export function useAuditWorkspace() {
     setIncompleteNotice(null);
     setPreviewDoc(null);
     setErrorMsg(null);
-    setGreetingIdx((prev) => {
-      const next = (prev + 1) % GREETINGS.length;
-      try {
-        window.sessionStorage.setItem(GREETING_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
   }, [clearReplayTimer]);
 
-  const handleUploadFiles = useCallback(async (input: FileList | File[] | Promise<File[]> | null) => {
-    if (!input) return;
-    const ownerId = ++nextUploadOwnerIdRef.current;
-    const ownerEpoch = uploadEpochRef.current;
-    pendingUploadOwnersRef.current.add(ownerId);
-    setIsClassifying(true);
-    setErrorMsg(null);
+  const handleResetToComposer = useCallback(() => {
+    resetWorkspaceState();
+    setGreetingIdx(computeNextGreetingIdx);
+  }, [resetWorkspaceState]);
 
-    try {
+  useEffect(() => {
+    if (!reportIdParam && resetParam !== "1") return;
+    const timer = window.setTimeout(() => {
+      if (reportIdParam) {
+        const saved = getAuditRunById(reportIdParam);
+        if (saved) {
+          syncSavedReportFromQuery(saved);
+          return;
+        }
+      }
+      if (resetParam === "1") resetWorkspaceState();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [reportIdParam, resetParam, syncSavedReportFromQuery, resetWorkspaceState]);
+
+  const appendClassifiedFiles = useCallback(
+    async (input: FileList | File[] | Promise<File[]>, ownerEpoch: number) => {
       const resolvedInput = input instanceof Promise ? await input : input;
       if (uploadEpochRef.current !== ownerEpoch) return;
       const files = (Array.isArray(resolvedInput) ? resolvedInput : Array.from(resolvedInput)).filter(
@@ -152,25 +174,38 @@ export function useAuditWorkspace() {
       if (!batchResults || uploadEpochRef.current !== ownerEpoch) return;
 
       setUploadedDocs((prev) => {
-        const additions = buildUploadedAdditions(files, batchResults, prev);
-        const next = [...prev, ...additions];
-        const covered = new Set(
-          next.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized")
-        );
-        if (MANDATORY_DOC_KEYS.every((k) => covered.has(k))) setIncompleteNotice(null);
+        const next = [...prev, ...buildUploadedAdditions(files, batchResults, prev)];
+        if (allMandatorySlotsCovered(next)) setIncompleteNotice(null);
         return next;
       });
-    } catch (err) {
-      if (uploadEpochRef.current === ownerEpoch) {
-        setErrorMsg(err instanceof Error ? err.message : "Failed to classify uploaded files");
+    },
+    []
+  );
+
+  const handleUploadFiles = useCallback(
+    async (input: FileList | File[] | Promise<File[]> | null) => {
+      if (!input) return;
+      const ownerId = ++nextUploadOwnerIdRef.current;
+      const ownerEpoch = uploadEpochRef.current;
+      pendingUploadOwnersRef.current.add(ownerId);
+      setIsClassifying(true);
+      setErrorMsg(null);
+
+      try {
+        await appendClassifiedFiles(input, ownerEpoch);
+      } catch (err) {
+        if (uploadEpochRef.current === ownerEpoch) {
+          setErrorMsg(err instanceof Error ? err.message : "Failed to classify uploaded files");
+        }
+      } finally {
+        pendingUploadOwnersRef.current.delete(ownerId);
+        if (uploadEpochRef.current === ownerEpoch && pendingUploadOwnersRef.current.size === 0) {
+          setIsClassifying(false);
+        }
       }
-    } finally {
-      pendingUploadOwnersRef.current.delete(ownerId);
-      if (uploadEpochRef.current === ownerEpoch && pendingUploadOwnersRef.current.size === 0) {
-        setIsClassifying(false);
-      }
-    }
-  }, []);
+    },
+    [appendClassifiedFiles]
+  );
 
   const handleRemoveDoc = useCallback((id: string) => {
     setUploadedDocs((prev) => prev.filter((d) => d.id !== id));
@@ -193,10 +228,7 @@ export function useAuditWorkspace() {
             }
           : d
       );
-      const covered = new Set(
-        next.map((d) => d.docType).filter((k): k is MandatoryDocKey => k !== "unrecognized")
-      );
-      if (MANDATORY_DOC_KEYS.every((k) => covered.has(k))) setIncompleteNotice(null);
+      if (allMandatorySlotsCovered(next)) setIncompleteNotice(null);
       return next;
     });
   }, []);
@@ -344,19 +376,13 @@ export function useAuditWorkspace() {
     setIsReplaying(false);
   }, [clearReplayTimer]);
 
-  const fdaContext: FdaRefusalsContext = activeAudit?.fdaContext ?? {
-    source: "local-fallback-cache",
-    sourceLabel: `FDA Refusals Cache (${fdaFallback.cachedAt})`,
-    checkedAt: activeAudit?.timestamp ?? fdaFallback.cachedAt,
-    activeAlerts: fdaFallback.activeAlerts.map((a) => a.importAlert),
-    recentRefusals: fdaFallback.recentRefusals,
-  };
+  const fdaContext = resolveAuditFdaContext(activeAudit);
 
   const qmBrief = useMemo(() => (activeAudit ? buildQualityManagerBrief(activeAudit) : null), [activeAudit]);
 
   return {
     mode,
-    greeting: GREETINGS.at(greetingIdx) ?? GREETINGS[0],
+    greeting: WORKSPACE_GREETINGS.at(greetingIdx) ?? WORKSPACE_GREETINGS[0],
     uploadedDocs,
     submittedFiles,
     isClassifying,

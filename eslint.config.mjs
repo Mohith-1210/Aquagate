@@ -30,6 +30,23 @@ const eslintConfig = defineConfig([
     rules: {
       complexity: ["error", 15],
       "max-lines": ["error", { max: 400, skipBlankLines: true, skipComments: true }],
+      "max-params": ["error", 4],
+      "max-depth": ["error", 3],
+      eqeqeq: ["error", "always"],
+      "no-param-reassign": ["error", { props: false }],
+      "no-console": "error",
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
+      "@typescript-eslint/consistent-type-imports": [
+        "error",
+        { prefer: "type-imports", fixStyle: "inline-type-imports" },
+      ],
+    },
+  },
+  {
+    files: ["src/lib/security/logger.ts"],
+    rules: {
+      "no-console": "off",
     },
   },
   {

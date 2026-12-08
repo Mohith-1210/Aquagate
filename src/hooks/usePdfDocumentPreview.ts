@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { buildCandidateQueriesForDoc } from "@/lib/guidance/doc-highlight-queries";
 import {
   buildPdfLineClusters,
@@ -12,7 +13,7 @@ import type { AuditRunResult, MandatoryDocKey } from "@/types/audit";
 
 /**
  * Coordinates client-side `pdfjs-dist` text-coordinate extraction and high-DPI
- * canvas rendering for the active inspection document, revoking image blob URLs on change.
+ * canvas rendering using one shared PDF document parse per file, revoking image blob URLs on change.
  */
 export function usePdfDocumentPreview({
   activeFile,
@@ -29,6 +30,7 @@ export function usePdfDocumentPreview({
   viewportRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
 }) {
+  const loadedPdfRef = useRef<{ file: File; doc: PDFDocumentProxy } | null>(null);
   const [extractedPagesState, setExtractedPagesState] = useState<{
     file: File;
     numPages: number;
@@ -97,6 +99,7 @@ export function usePdfDocumentPreview({
           await loadingTask.destroy();
           return;
         }
+        loadedPdfRef.current = { file: activeFile, doc: pdfDoc };
 
         const containerWidth = viewportRef.current?.clientWidth
           ? Math.max(460, viewportRef.current.clientWidth - 40)
@@ -138,6 +141,9 @@ export function usePdfDocumentPreview({
     void inspectTextLayers();
     return () => {
       cancelled = true;
+      if (loadedPdfRef.current?.file === activeFile) {
+        loadedPdfRef.current = null;
+      }
       if (activeLoadingTask) void activeLoadingTask.destroy().catch(() => {});
     };
   }, [activeFile, isImageFile, viewportRef]);
@@ -151,20 +157,25 @@ export function usePdfDocumentPreview({
     onTaskCreated: (task: { cancel: () => void; promise: Promise<unknown> }) => void;
     onLoadingCreated: (loadingTask: { destroy: () => Promise<void> }) => void;
     onReady: (page: number) => void;
+    onContextMissing: () => void;
   }) {
-    const pdfjsLib = await import("pdfjs-dist");
-    if (params.isCancelled()) return;
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+    let pdfDoc = loadedPdfRef.current?.file === params.activeFile ? loadedPdfRef.current.doc : null;
+    if (!pdfDoc) {
+      const pdfjsLib = await import("pdfjs-dist");
+      if (params.isCancelled()) return;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
-    const buffer = await params.activeFile.arrayBuffer();
-    if (params.isCancelled()) return;
+      const buffer = await params.activeFile.arrayBuffer();
+      if (params.isCancelled()) return;
 
-    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
-    params.onLoadingCreated(loadingTask);
-    const pdfDoc = await loadingTask.promise;
-    if (params.isCancelled()) {
-      await loadingTask.destroy();
-      return;
+      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+      params.onLoadingCreated(loadingTask);
+      pdfDoc = await loadingTask.promise;
+      if (params.isCancelled()) {
+        await loadingTask.destroy();
+        return;
+      }
+      loadedPdfRef.current = { file: params.activeFile, doc: pdfDoc };
     }
 
     const safePage = Math.min(Math.max(1, params.targetPageNumber), pdfDoc.numPages);
@@ -177,7 +188,10 @@ export function usePdfDocumentPreview({
     const viewport = page.getViewport({ scale });
     const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1.5) : 1.5;
     const ctx = params.targetCanvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) {
+      params.onContextMissing();
+      return;
+    }
 
     params.targetCanvas.width = Math.floor(viewport.width * dpr);
     params.targetCanvas.height = Math.floor(viewport.height * dpr);
@@ -222,6 +236,16 @@ export function usePdfDocumentPreview({
             activeLoadingTask = loader;
           },
           onReady: (page) => setPdfRenderState({ file: activeFile, pageNumber: page, phase: "ready" }),
+          onContextMissing: () => {
+            if (!cancelled) {
+              setPdfRenderState({
+                file: activeFile,
+                pageNumber: targetPageNumber,
+                phase: "error",
+                errorMessage: "Preview unavailable — audited via multimodal reader",
+              });
+            }
+          },
         });
       } catch (err) {
         if (!cancelled && (err instanceof Error ? err.name : "") !== "RenderingCancelledException") {

@@ -1,5 +1,3 @@
-import React from "react";
-
 /** Single row within a jurisdiction guidelines reference table. */
 export interface GuidelineRow {
   substance: string;

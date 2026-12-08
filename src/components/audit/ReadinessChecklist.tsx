@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import { MANDATORY_DOCS } from "@/lib/extraction/doc-taxonomy";
 import { CATEGORY_OVERRIDE_OPTIONS, type UploadedDocumentItem } from "@/lib/client/directory-upload";

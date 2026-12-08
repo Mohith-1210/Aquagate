@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { AppIcon } from "@/components/AppIcon";
 import type { AuditRunResult, SafeHarvestTimeline } from "@/types/audit";
 

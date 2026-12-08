@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { AppIcon } from "@/components/AppIcon";
 
@@ -10,7 +10,7 @@ export function MaintenanceGate({
   children,
 }: {
   initialMaintenance: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   const [inMaintenance, setInMaintenance] = useState(initialMaintenance);
 
