@@ -13,6 +13,7 @@ import {
 } from "@/lib/guidance/qm-withdrawal-findings";
 import type { AuditRunResult, ExtractedInputUsage } from "@/types/audit";
 
+/** Precomputed Quality Manager findings and extracted flag context shared across destination builders. */
 export interface QmBriefContext {
   findings: QmFindingItem[];
   capVal: number;

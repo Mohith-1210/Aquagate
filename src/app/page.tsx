@@ -8,6 +8,7 @@ const CTA_REVEAL_SEC = 2.6;
 const CTA_SAFETY_TIMEOUT_MS = 3600;
 const READY_FALLBACK_MS = 600;
 
+/** Editorial opening splash screen with reduced-motion static frame support and `/audit` entry CTA. */
 export default function OpeningSplashPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoReady, setVideoReady] = useState(false);

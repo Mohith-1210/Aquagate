@@ -1,5 +1,6 @@
 import type { ClassifyFileResult, MandatoryDocKey } from "@/types/audit";
 
+/** UI metadata and slot specification for one of the 5 mandatory pre-harvest documents. */
 export interface MandatoryDocSpec {
   num: string;
   key: MandatoryDocKey;
@@ -8,6 +9,7 @@ export interface MandatoryDocSpec {
   detail: string;
 }
 
+/** Canonical ordered list of the 5 mandatory AquaGate dossier slots (`01` through `05`). */
 export const MANDATORY_DOCS: MandatoryDocSpec[] = [
   {
     num: "01",
@@ -49,6 +51,7 @@ export const MANDATORY_DOCS: MandatoryDocSpec[] = [
   },
 ];
 
+/** Ordered tuple of canonical mandatory slot keys derived from `MANDATORY_DOCS`. */
 export const MANDATORY_DOC_KEYS: MandatoryDocKey[] = MANDATORY_DOCS.map((d) => d.key);
 
 const DOC_KEY_LABELS: Record<MandatoryDocKey, string> = {

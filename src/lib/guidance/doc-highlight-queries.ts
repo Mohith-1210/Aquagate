@@ -62,6 +62,7 @@ function computeDateFlags(ext: ExtractedLotData | undefined) {
   return { datesVerified, expiredEpht, unverifiedEpht: !datesVerified };
 }
 
+/** Extracts normalized analyte readings and core-panel verification flags for UI inspection theater panels. */
 export function getAnalyteReadings(auditResult: AuditRunResult | null) {
   const ext = auditResult?.extracted;
   const analytes = ext?.labAnalytesUgKg ?? [];
@@ -105,8 +106,10 @@ export function getAnalyteReadings(auditResult: AuditRunResult | null) {
   };
 }
 
+/** Structured analyte summary inferred from `getAnalyteReadings`. */
 export type AnalyteReadingsSummary = ReturnType<typeof getAnalyteReadings>;
 
+/** Formats per-market outcome statuses into a compact live inspection status banner line. */
 export function formatMarketOutcomesLine(auditResult: AuditRunResult | null): string {
   if (!auditResult?.markets?.length) {
     return "Comparing against USA 0.00 | EU RPA | Japan ND | China ND...";
@@ -119,6 +122,7 @@ export function formatMarketOutcomesLine(auditResult: AuditRunResult | null): st
   return `vs USA (${tag("USA")}) | EU (${tag("EU")}) | Japan (${tag("Japan")}) | China (${tag("China")})`;
 }
 
+/** Partitions Doc 03 farm inputs into CAA-banned usages vs. permitted treatments with withdrawal periods. */
 export function classifyInputsUsed(inputsUsed: ExtractedInputUsage[] | undefined) {
   const list = inputsUsed ?? [];
   const banned = list.filter((inp) => CAA_BANNED_NAME_RX.test(inp.name));

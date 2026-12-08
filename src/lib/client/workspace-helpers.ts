@@ -3,12 +3,14 @@ import type { UploadedDocumentItem } from "@/lib/client/directory-upload";
 import { MANDATORY_DOC_KEYS } from "@/lib/extraction/doc-taxonomy";
 import type { AuditRunResult, FdaRefusalsContext, MandatoryDocKey } from "@/types/audit";
 
+/** Rotating composer greeting headings displayed before an audit runs. */
 export const WORKSPACE_GREETINGS = [
   "Ready to clear the next shipment?",
   "Which pond lot are we verifying today?",
   "Drop pre-harvest records to verify compliance.",
 ] as const;
 
+/** `sessionStorage` flag tracking dismissal of the first-visit Required Docs Guide modal. */
 export const DOCS_GUIDE_DISMISSED_KEY = "aquagate_docs_guide_dismissed_v1";
 const GREETING_STORAGE_KEY = "aquagate_greeting_idx_v1";
 

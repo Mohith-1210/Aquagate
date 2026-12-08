@@ -14,6 +14,7 @@ import type { ExtractedLotData, MarketVerdictCard } from "@/types/audit";
 
 export type { MarketCode };
 
+/** Structured deterministic evaluation output covering CAA zero-tolerance bans and 4-market MRLs. */
 export interface ComplianceEvaluationResult {
   caaBannedDetected: boolean;
   bannedFindings: BannedFindingRecord[];

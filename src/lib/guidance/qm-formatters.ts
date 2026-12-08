@@ -1,11 +1,13 @@
 import type { AuditRunResult } from "@/types/audit";
 
+/** Single structured Quality Manager finding item rendered in executive brief cards. */
 export interface QmFindingItem {
   title: string;
   detail: string;
   severity: "critical" | "warning" | "ok";
 }
 
+/** Export routing summary specifying cleared vs. blocked buyer markets for the Quality Manager. */
 export interface QmDestinationGuidance {
   caseType: "cleared_all" | "partial_split" | "hold_recertify" | "blocked_permanent";
   headline: string;
@@ -14,6 +16,7 @@ export interface QmDestinationGuidance {
   explanation: string;
 }
 
+/** Complete Quality Manager executive brief including findings, market split guidance, and action steps. */
 export interface QualityManagerBrief {
   findings: QmFindingItem[];
   destination: QmDestinationGuidance;
@@ -103,6 +106,7 @@ export function summarizeTraceabilityCoverage(audit: AuditRunResult) {
   };
 }
 
+/** Canonical internal classification key selecting HOLD — Re-Certification guidance copy. */
 export type HoldReasonKey =
   | "panel_only"
   | "combined_panel_and_record"

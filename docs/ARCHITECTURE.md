@@ -33,19 +33,19 @@ flowchart LR
 | Directory | Domain Responsibility | Key Entrypoints |
 | :--- | :--- | :--- |
 | `src/lib/extraction/` | Tier-1 `unpdf` text, regex parsers, Gemini OCR client, trace verifier, dossier reconciler | `pdf-extractor.ts`, `deterministic-parser.ts`, `doc-taxonomy.ts` |
-| `src/lib/compliance/` | India CAA 75-drug registry, USA/EU/JP/CN market rules, live FDA client, conflict detector | `compliance-engine.ts`, `integrity-engine.ts`, `safe-harvest-calc.ts` |
-| `src/lib/guidance/` | Quality Manager plain-English findings, split-market routing, PDF highlight queries | `qm-guidance.ts`, `qm-destination-builder.ts`, `doc-highlight-queries.ts` |
-| `src/lib/report/` | Agent 1–4 trace payload builder, SHA-256 seal, multi-page `jsPDF` certificate sections | `audit-trace-builder.ts`, `report-pdf.ts`, `report-pdf-banner.ts` |
-| `src/lib/security/` | Magic-byte validation, CORS guard, rate limiter, PII-safe structured logger, Zod schemas | `security.ts`, `rate-limit.ts`, `logger.ts`, `schemas.ts` |
-| `src/lib/client/` | Browser classification batches, `/api/audit` submitter, directory walker, `localStorage` history | `audit-client.ts`, `directory-upload.ts`, `history-storage.ts` |
+| `src/lib/compliance/` | India CAA 75-drug registry, USA/EU/JP/CN market rules, live FDA client, conflict detector, threshold registry | `compliance-engine.ts`, `integrity-engine.ts`, `safe-harvest-calc.ts`, `substance-registry.ts` |
+| `src/lib/guidance/` | Quality Manager plain-English findings, split-market routing, PDF highlight queries | `qm-guidance.ts`, `qm-destination-builder.ts`, `qm-hold-guidance.ts`, `doc-highlight-queries.ts` |
+| `src/lib/report/` | Agent 1–4 trace payload builder, SHA-256 seal, multi-page `jsPDF` certificate sections & theme | `audit-trace-builder.ts`, `report-pdf.ts`, `report-pdf-banner.ts`, `report-pdf-theme.ts` |
+| `src/lib/security/` | Magic-byte validation, CORS guard, rate limiter, typed Zod env loader, PII-safe structured logger, Zod schemas | `security.ts`, `api-guards.ts`, `env.ts`, `rate-limit.ts`, `logger.ts`, `schemas.ts` |
+| `src/lib/client/` | Browser classification batches, `/api/audit` submitter, workspace helpers, directory walker, `localStorage` history | `audit-client.ts`, `workspace-helpers.ts`, `directory-upload.ts`, `history-storage.ts` |
 
 ## Code Quality Refactoring Summary
 
-Every file under `src/` enforces strict ESLint modularity rules (`complexity <= 15`, `max-lines <= 400` excluding blanks/comments).
+Every file under `src/` enforces strict TypeScript (`noUnusedLocals`, `noUnusedParameters`, `noImplicitOverride`, `verbatimModuleSyntax`) and ESLint modularity rules (`complexity <= 15`, `max-params <= 4`, `max-depth <= 3`, `max-lines <= 400` excluding blanks/comments).
 
 | Refactored Module / Function | Before Complexity / LOC | After Refactoring |
 | :--- | :--- | :--- |
-| `buildQmDestinationAndSteps` (`guidance/`) | Complexity `176` | Decomposed into `qm-hold-destination.ts` + focused market builders (`<= 15`) |
+| `buildQmDestinationAndSteps` (`guidance/`) | Complexity `176` | Decomposed into `qm-hold-guidance.ts` + focused market builders (`<= 15`) |
 | `buildQmFindingsContext` (`guidance/`) | Complexity `162` / `534` LOC | Split into `qm-withdrawal-findings.ts` + small builders (`<= 15`, `< 260` LOC) |
 | `evaluateIntegrityAndVerdict` (`compliance/`) | Complexity `103` / `412` LOC | Extracted `conflict-detector.ts` + verdict assemblers (`<= 15`, `< 390` LOC) |
 | `extractStructuredDossier3Tier` (`extraction/`) | Complexity `102` | Split reconcilers into `claim-input-reconciler.ts` + trace helpers (`<= 15`) |

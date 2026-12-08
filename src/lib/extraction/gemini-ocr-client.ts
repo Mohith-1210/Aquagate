@@ -5,6 +5,7 @@ import { logger } from "@/lib/security/logger";
 import { GeminiDoc04OcrSchema, GeminiParsedResponseSchema } from "@/lib/security/schemas";
 import { withTimeoutAndSingleRetry, wrapUntrustedDocumentText } from "@/lib/security/security";
 
+/** Zod-validated structured JSON response returned by Gemini 2.5 Flash dossier extraction. */
 export type GeminiParsedResponse = z.infer<typeof GeminiParsedResponseSchema>;
 
 type GeminiPart = { text: string } | { inlineData: { data: string; mimeType: string } };

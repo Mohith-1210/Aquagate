@@ -72,6 +72,7 @@ export function buildUploadedAdditions(
   });
 }
 
+/** Discriminated response union returned by `submitDossierAuditRequest`. */
 export type DossierAuditOutcome =
   | { kind: "incomplete"; incomplete: IncompleteDossierResponse }
   | { kind: "complete"; result: AuditRunResult };

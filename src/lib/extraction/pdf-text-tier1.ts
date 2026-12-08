@@ -4,6 +4,7 @@ import { logger } from "@/lib/security/logger";
 import { sanitizePreservingLines } from "@/lib/security/security";
 import type { ExtractedLotData, MandatoryDocKey } from "@/types/audit";
 
+/** Validated raw uploaded document buffer paired with its resolved slot key. */
 export interface ExtractedDocBufferEntry {
   file: File;
   buffer: Buffer;
@@ -11,12 +12,14 @@ export interface ExtractedDocBufferEntry {
   docType: MandatoryDocKey;
 }
 
+/** Document entry enriched with Tier-1 `unpdf` digital text and page count metadata. */
 export interface Tier1ExtractedDoc extends ExtractedDocBufferEntry {
   extractedText: string;
   totalPages: number;
   isDigitalText: boolean;
 }
 
+/** Successful 3-tier dossier extraction bundle passed downstream to Compliance and Integrity agents. */
 export interface ThreeTierExtractionOutcome {
   ok: true;
   extracted: ExtractedLotData;
@@ -24,6 +27,7 @@ export interface ThreeTierExtractionOutcome {
   analytesMap: Record<CanonicalAnalyteKey, number>;
 }
 
+/** Zero-fabrication failure response returned when mandatory Doc 04 evidence cannot be verified. */
 export interface ThreeTierExtractionFailure {
   ok: false;
   status: number;

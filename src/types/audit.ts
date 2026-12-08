@@ -4,6 +4,7 @@ export type MandatoryDocKey = "caa_farm_id" | "hatchery_cert" | "input_log" | "m
 /** Possible slot assignment outcomes including unrecognized uploads. */
 export type ClassifiedDocType = MandatoryDocKey | "unrecognized";
 
+/** Result returned by `POST /api/classify` for a single uploaded dossier file. */
 export interface ClassifyFileResult {
   fileName: string;
   docType: ClassifiedDocType;
@@ -13,11 +14,15 @@ export interface ClassifyFileResult {
   scores?: Record<MandatoryDocKey, number>;
 }
 
+/** High-level export readiness status stored in audit ledgers and CSV exports. */
 export type AuditVerdictStatus = "Export Ready" | "Partially Eligible" | "Blocked";
+/** Canonical compliance verdict label displayed across UI banners and PDF certificates. */
 export type CanonicalVerdictLabel =
   "CLEARED FOR EXPORT" | "EXPORT BLOCKED" | "DELAY HARVEST" | "HOLD — RE-CERTIFICATION REQUIRED";
+/** Visual semantic color tone mapped to verdict severity. */
 export type VerdictTone = "sage" | "ochre" | "crimson";
 
+/** Parsed farm medicine, feed, or veterinary input entry from Doc 03. */
 export interface ExtractedInputUsage {
   name: string;
   applicationDate: string;
@@ -40,6 +45,7 @@ export interface ExtractedAnalyte {
   pageCitation: string;
 }
 
+/** Per-document identity claims extracted independently for cross-file consistency verification. */
 export interface DocumentClaimRecord {
   docType: MandatoryDocKey;
   fileName: string;
@@ -86,18 +92,21 @@ export interface ExtractedLotData {
     "gemini-2.5-flash" | "gemini-2.5-flash+deterministic" | "gemini-2.5-flash-ocr" | "deterministic-parser";
 }
 
+/** Cross-document mismatch describing a specific conflicting identifier or date across two files. */
 export interface IntegrityConflict {
   field: string;
   details: string;
   conflictingFiles: string[];
 }
 
+/** Summary of all cross-document Farm, Pond, Lot, Species, or timeline conflicts in a dossier. */
 export interface IntegrityMismatchAlert {
   detected: boolean;
   summary: string;
   conflicts: IntegrityConflict[];
 }
 
+/** Deterministic Safe Harvest booking and withdrawal calendar computed by Agent 3. */
 export interface SafeHarvestTimeline {
   required: boolean;
   activeTreatmentWithdrawalHold?: boolean;
@@ -114,6 +123,7 @@ export interface SafeHarvestTimeline {
   daysShort: number;
 }
 
+/** Structured execution step recorded by Agents 1–4 for the transparent audit trail drawer. */
 export interface AgentTraceStep {
   id: string;
   agent: string;
@@ -124,6 +134,7 @@ export interface AgentTraceStep {
   toolOutput: Record<string, unknown>;
 }
 
+/** Quantitative limit comparison payload driving UI visual MRL bar gauges. */
 export interface MarketThresholdBarData {
   analyte: string;
   measuredValue: number;
@@ -149,6 +160,7 @@ export interface MarketVerdictCard {
   thresholdBar?: MarketThresholdBarData;
 }
 
+/** Normalized US FDA Seafood Import Refusal record surfaced alongside market verdicts. */
 export interface FdaRefusalEntry {
   importAlert: string;
   product: string;
@@ -158,6 +170,7 @@ export interface FdaRefusalEntry {
   action: string;
 }
 
+/** Live or cached US FDA border enforcement summary attached to completed audits. */
 export interface FdaRefusalsContext {
   source: "live-fda-api" | "local-fallback-cache";
   sourceLabel: string;
@@ -194,6 +207,7 @@ export interface AuditRunResult {
   fdaContext?: FdaRefusalsContext;
 }
 
+/** HTTP 422 payload returned when fewer than all 5 mandatory documents are present. */
 export interface IncompleteDossierResponse {
   incompleteDossier: true;
   message: string;

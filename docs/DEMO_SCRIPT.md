@@ -26,7 +26,7 @@
 
 1. Drop the remaining 2 files (`04_MPEDA_ePHT_Lab_Report.pdf` and `05_Harvest_Batch_Slip.pdf`) into the Upload Vault so all **5 of 5** mandatory slots show verified status.
 2. Click **`Run Audit ↑`** to launch the **Live Agent PDF Inspection Theater**:
-   - Point out Agent 1 sequentially rendering high-DPI `pdfjs-dist` canvases, auto-scrolling, and locking bounding-box highlights onto detected values (`Chloram-Vet Premix`, `0.22 µg/kg` Chloramphenicol, `2026-11-08` issue date -> `22d` expired age > `20d` MPEDA cap).
+   - Point out Agent 1 sequentially rendering high-DPI `pdfjs-dist` canvases, auto-scrolling, and locking bounding-box highlights onto detected values (`Chloram-Vet Premix`, `0.22 µg/kg` Chloramphenicol, `2026-11-06` issue date -> `24d` expired age > `20d` MPEDA cap).
 3. Inspect the **`EXPORT BLOCKED`** Verdict Panel:
    - Shows **0 / 4 Export Destinations Cleared** (USA, EU, Japan, China all blocked under CAA June 3, 2026 zero tolerance + EU `0.15 µg/kg` RPA + MPEDA 20-day validity expiration).
    - Expand **`Live US FDA Border Refusals Context`** to show live/cached FDA Import Alerts (`16-124`, `16-127`, `16-129`).

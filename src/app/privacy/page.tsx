@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 
+/** Route metadata for the India DPDP Act 2023 Privacy Policy page. */
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
     "India DPDP Act 2023 transient document processing, automatic PII redaction, and browser-local audit ledger erasure controls.",
 };
 
+/** Renders AquaGate's zero-retention privacy and data-handling notice. */
 export default function PrivacyPolicyPage() {
   return (
     <AppShell activeNav={null}>

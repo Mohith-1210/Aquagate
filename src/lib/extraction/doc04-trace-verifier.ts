@@ -46,10 +46,13 @@ const DIGITAL_DOC04_ANALYTE_SPECS: ReadonlyArray<DigitalAnalyteSpec> = [
   },
 ];
 
+/** Pattern matching MPEDA e-PHT certificate issue date labels across Tier-1/OCR text. */
 export const ISSUE_DATE_LABEL_RX =
   /\b(?:certificate\s+issue\s+date|issue\s+date|date\s+of\s+issue|issued\s+on|issued\s+date|issued|report\s+date|e-?pht\s+date|certified\s+on|certified\s+date)\b/gi;
+/** Pattern matching pond sample collection date labels in Doc 04 lab reports. */
 export const SAMPLE_DATE_LABEL_RX =
   /\b(?:sample\s+collection\s+date|sample\s+collected\s+date|sample\s+collected\s+on|sample\s+date|sampled\s+date|sampled\s+on|sampling\s+date|collection\s+date|date\s+of\s+sampling)\b/gi;
+/** Pattern matching planned pond harvest date labels in Doc 05 batch slips. */
 export const PLANNED_HARVEST_DATE_LABEL_RX =
   /\b(?:planned|scheduled|target|expected)\s*(?:harvest|pond\s*harvest)\s*date\b|(?<!\b(?:actual|prior|last|previous|historical)\s+)harvest\s*date\b/gi;
 
@@ -60,6 +63,7 @@ function readAnalyteRecord(map: Record<CanonicalAnalyteKey, number>, key: Canoni
   return 0;
 }
 
+/** Merges an analyte measurement into `map` by preserving the maximum numeric value per key. */
 export function updateMaxAnalyteRecord(
   map: Record<CanonicalAnalyteKey, number>,
   key: CanonicalAnalyteKey,
@@ -70,6 +74,7 @@ export function updateMaxAnalyteRecord(
   Object.assign(map, Object.fromEntries(updated));
 }
 
+/** Normalizes a Gemini JSON analyte key alias to a canonical AquaGate `CanonicalAnalyteKey`. */
 export function normalizeGeminiKey(rawKey: string): CanonicalAnalyteKey | null {
   const k = rawKey.toLowerCase().trim();
   if (k.includes("chloramphenicol") || k === "cap") return "chloramphenicol";

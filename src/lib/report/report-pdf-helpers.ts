@@ -71,6 +71,7 @@ export function sanitizePdfFilename(raw: string): string {
   return out;
 }
 
+/** Computes a lowercase hex SHA-256 tamper seal digest using the Web Crypto API when available. */
 export async function computeClientSha256Hex(payload: string): Promise<string> {
   if (typeof window !== "undefined" && window.crypto?.subtle) {
     const data = new TextEncoder().encode(payload);
@@ -87,6 +88,7 @@ function getNitrofuranGroupHits(audit: AuditRunResult) {
   return audit.extracted.labAnalytesUgKg.filter((a) => keys.has(a.key));
 }
 
+/** Returns `true` when an analyte or nitrofuran group had explicitly detected/printed Doc 04 evidence. */
 export function isAnalytePrinted(audit: AuditRunResult, key: string): boolean {
   const isLegacyUnprovenanced = audit.extracted.ephtIssueDateVerified === undefined;
   if (key === "nitrofurans") {
@@ -102,6 +104,7 @@ export function isAnalytePrinted(audit: AuditRunResult, key: string): boolean {
   return false;
 }
 
+/** Retrieves the maximum measured residue (`µg/kg`) for a canonical analyte or nitrofuran group. */
 export function getAnalyteValue(audit: AuditRunResult, key: string): number {
   if (key === "nitrofurans") {
     const hits = getNitrofuranGroupHits(audit);
@@ -112,11 +115,13 @@ export function getAnalyteValue(audit: AuditRunResult, key: string): number {
   return hit ? hit.measuredUgKg : 0;
 }
 
+/** Formats numeric residue values into PDF table strings (`0.00 (ND)` or `X.XX µg/kg`). */
 export function formatAnalyteCell(val: number): string {
   if (val <= 0) return "0.00 (ND)";
   return `${val.toFixed(val >= 10 ? 1 : 2)} µg/kg`;
 }
 
+/** Formats a market threshold comparison cell (`limit · PASS/FAIL`) for certificate tables. */
 export function formatMarketThresholdCell(val: number, limit: number): string {
   const pass = val <= limit;
   const limText = limit === 0 ? "0.00 ND" : limit < 1 ? limit.toFixed(2) : limit.toFixed(0);

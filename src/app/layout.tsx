@@ -28,6 +28,7 @@ const jetbrainsMono = JetBrains_Mono({
   preload: true,
 });
 
+/** Application-wide Next.js metadata defaults and title template. */
 export const metadata: Metadata = {
   title: {
     default: "AquaGate — Pre-Harvest Shrimp Export Compliance Auditor",
@@ -37,6 +38,7 @@ export const metadata: Metadata = {
     "Autonomous pre-harvest antibiotic-residue and MPEDA/SHAPHARI export-lot compliance gate for seafood export quality managers.",
 };
 
+/** Root HTML shell loading Editorial typography variables and maintenance/skip-link scaffolding. */
 export default function RootLayout({
   children,
 }: Readonly<{

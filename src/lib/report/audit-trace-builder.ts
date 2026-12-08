@@ -13,6 +13,7 @@ import type {
   MarketVerdictCard,
 } from "@/types/audit";
 
+/** Formats the current timestamp in IST (`DD MMM YYYY · HH:MM IST`) for UI headers and certificates. */
 export function formatIstNow(): string {
   const now = new Date();
   const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;

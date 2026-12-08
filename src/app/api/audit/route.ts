@@ -30,8 +30,10 @@ import {
 } from "@/lib/security/security";
 import type { IncompleteDossierResponse, MandatoryDocKey } from "@/types/audit";
 
+/** Next.js serverless execution timeout ceiling in seconds for 3-tier extraction. */
 export const maxDuration = 30;
 
+/** Handles CORS preflight requests for `/api/audit`. */
 export function OPTIONS(request: Request) {
   return corsOptionsResponse(request);
 }
@@ -164,6 +166,7 @@ function validateCompleteAuditDossier(
   return null;
 }
 
+/** Validates a 5-document dossier bundle and executes the 4-agent compliance audit pipeline. */
 export async function POST(request: Request) {
   const requestId = createRequestId();
   const route = "/api/audit";

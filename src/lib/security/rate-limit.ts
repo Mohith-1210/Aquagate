@@ -11,9 +11,9 @@ const MAX_TRACKED_KEYS = 5000;
 const rateBuckets = new Map<string, SlidingWindowEntry>();
 const dailyGeminiBuckets = new Map<string, DailyQuotaEntry>();
 
-/** Standardized rate-limit & quota check result surfaced in API responses and headers. */
 import { getServerEnv } from "@/lib/security/env";
 
+/** Standardized rate-limit & quota check result surfaced in API responses and headers. */
 export interface RateLimitResult {
   allowed: boolean;
   limit: number;
