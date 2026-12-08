@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 
+/** Route metadata for the Terms of Service & statutory decision-support notice. */
 export const metadata: Metadata = {
   title: "Terms of Service",
   description:
     "Decision-support boundary, mandatory 5-document pre-harvest verification terms, and Quality Manager statutory authority notice.",
 };
 
+/** Renders AquaGate's regulatory decision-support terms and Quality Manager authority notice. */
 export default function TermsOfServicePage() {
   return (
     <AppShell activeNav={null}>

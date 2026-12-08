@@ -1,5 +1,6 @@
 import { normalizeExtractedText } from "@/lib/extraction/date-utils";
 
+/** Canonical lower-snake-case analyte identifiers normalized across lab reports and regulatory bans. */
 export type CanonicalAnalyteKey =
   | "chloramphenicol"
   | "thiamphenicol"
@@ -35,6 +36,7 @@ interface AnalyteParseDetail {
   raw: string;
 }
 
+/** Aggregated residue map, match flags, and unit-conversion notes returned by `parseAnalyteReadings`. */
 export interface AnalyteParseOutput {
   analytes: Record<CanonicalAnalyteKey, number>;
   details: Record<CanonicalAnalyteKey, AnalyteParseDetail>;

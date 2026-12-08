@@ -15,6 +15,7 @@ const ServerEnvSchema = z.object({
   NEXT_PUBLIC_MAINTENANCE_MODE: z.string().optional(),
 });
 
+/** Validated, typed view over AquaGate's server runtime environment variables. */
 export interface ServerRuntimeEnv {
   isProduction: boolean;
   geminiApiKey: string;

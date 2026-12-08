@@ -19,6 +19,7 @@ import type {
   VerdictTone,
 } from "@/types/audit";
 
+/** Cross-document identity check, e-PHT window validity, and final canonical export verdict output. */
 export interface IntegrityAndVerdictResult {
   crossDocMismatch: boolean;
   integrityAlert: IntegrityMismatchAlert;

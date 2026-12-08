@@ -5,11 +5,14 @@ import { getServerEnv } from "@/lib/security/env";
 import { logger } from "@/lib/security/logger";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per individual upload check
+/** Aggregate multi-file upload ceiling (4.2 MB) staying safely inside serverless body limits. */
 export const MAX_TOTAL_DOSSIER_BYTES = 4_404_019; // 4.2 MB aggregate cap under Vercel 4.5 MB body ceiling
+/** Maximum number of files accepted in a single multipart `/api/audit` or `/api/classify` call. */
 export const MAX_FILES_PER_REQUEST = 5;
 
 const ALLOWED_MIME_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/jpg"]);
 
+/** Generates a RFC-4122 UUID correlation identifier for API request telemetry. */
 export function createRequestId(): string {
   return randomUUID();
 }
@@ -112,6 +115,7 @@ export function sanitizePreservingLines(value: string, maxLength = 16000): strin
     .slice(0, maxLength);
 }
 
+/** Strips directory traversal segments and unsafe filesystem characters from upload filenames. */
 export function sanitizeFilename(name: string): string {
   const base = name.split(/[/\\]/).pop() ?? "document";
   const cleaned = base
@@ -123,6 +127,7 @@ export function sanitizeFilename(name: string): string {
 
 type ValidatedMime = "application/pdf" | "image/png" | "image/jpeg";
 
+/** Outcome returned by binary magic-byte and size-cap upload validation. */
 export interface FileValidationOutcome {
   ok: boolean;
   status?: 400 | 413;
@@ -242,6 +247,7 @@ function getAllowedOrigins(request: Request): string[] {
   return Array.from(allowed);
 }
 
+/** Verifies that an incoming request `Origin` matches allowed origins or strict same-host deployment. */
 export function checkCorsOrigin(request: Request): {
   allowed: boolean;
   allowedOrigin?: string;
@@ -268,6 +274,7 @@ export function checkCorsOrigin(request: Request): {
   return { allowed: false };
 }
 
+/** Attaches validated CORS response headers when the request carries an allowed `Origin`. */
 export function withCorsHeaders(response: NextResponse, request: Request): NextResponse {
   const cors = checkCorsOrigin(request);
   if (cors.allowed && cors.allowedOrigin) {
@@ -279,6 +286,7 @@ export function withCorsHeaders(response: NextResponse, request: Request): NextR
   return response;
 }
 
+/** Handles HTTP `OPTIONS` CORS preflight requests, returning `204` for allowed origins or `403` otherwise. */
 export function corsOptionsResponse(request: Request): NextResponse {
   const cors = checkCorsOrigin(request);
   if (!cors.allowed) {

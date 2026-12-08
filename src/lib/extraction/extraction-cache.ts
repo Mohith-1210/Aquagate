@@ -8,6 +8,7 @@ import type {
 } from "@/lib/extraction/pdf-text-tier1";
 import type { ExtractedLotData } from "@/types/audit";
 
+/** Maximum number of distinct SHA-256 dossier extraction snapshots retained in memory. */
 export const MAX_EXTRACTION_CACHE_ENTRIES = 32;
 
 interface CachedTier1Meta {
@@ -47,6 +48,7 @@ export function buildDossierCacheKey(entries: ExtractedDocBufferEntry[], hasApiK
   return digest.digest("hex");
 }
 
+/** Looks up a cached extraction result by SHA-256 key and refreshes its LRU recency order. */
 export function getCachedExtractionOutcome(
   cacheKey: string,
   entries: ExtractedDocBufferEntry[]
@@ -80,6 +82,7 @@ export function getCachedExtractionOutcome(
   };
 }
 
+/** Stores an extraction result under its SHA-256 key, evicting the oldest entry if full. */
 export function setCachedExtractionOutcome(cacheKey: string, outcome: ThreeTierExtractionOutcome): void {
   if (extractionLruCache.has(cacheKey)) {
     extractionLruCache.delete(cacheKey);

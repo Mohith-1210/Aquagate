@@ -1,9 +1,11 @@
 import { EU_RPA_UG_KG, OTC_LIMITS_UG_KG } from "@/lib/compliance/substance-registry";
 import type { MarketVerdictCard } from "@/types/audit";
 
+/** Target importing jurisdictions evaluated independently for every export lot. */
 export type MarketCode = "USA" | "EU" | "Japan" | "China";
 type BinaryMarketStatus = "PASS" | "FAIL";
 
+/** Single prohibited antimicrobial finding detected in Doc 04 lab results or Doc 03 input logs. */
 export interface BannedFindingRecord {
   key: string;
   name: string;
@@ -11,6 +13,7 @@ export interface BannedFindingRecord {
   source: "lab" | "input_log";
 }
 
+/** Per-market rule evaluation summary paired with UI card data. */
 export interface EvaluatedMarketDecision {
   code: MarketCode;
   displayName: string;
@@ -25,6 +28,7 @@ export interface EvaluatedMarketDecision {
   card: MarketVerdictCard;
 }
 
+/** Statutory residue limits and legal citations configured per export jurisdiction. */
 export interface MarketThresholdSpec {
   code: MarketCode;
   displayName: string;
@@ -67,6 +71,7 @@ interface MarketBreachRecord {
   unit: "µg/kg" | "days" | "conflict";
 }
 
+/** Ordered statutory market specification list for USA, EU, Japan, and China. */
 export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
   {
     code: "USA",
@@ -123,6 +128,7 @@ export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
   },
 ];
 
+/** Primary Indian statutory citation prohibiting 75 aquaculture antimicrobial classes. */
 export const CAA_ORDER_CITATION =
   "CAA Order dated June 3, 2026 (S.O. 1158(E) & S.O. 4338(E) — 75 Prohibited Antimicrobials)";
 

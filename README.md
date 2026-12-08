@@ -132,6 +132,23 @@ npm run test:e2e
 5. **Graceful Degradation Under Key Absence / Quota Limits:** When `GEMINI_API_KEY` is unset or an upstream Gemini call fails/times out, digital Unicode PDFs fall back deterministically to `unpdf` + regex parsers (and record `extractionFallbackNote` in the trace), whereas image-only Doc 04 lab reports return an explicit `HTTP 422` refusal rather than fabricating `0.00 µg/kg`.
 6. **AI-Generated Splash Artwork Disclosure:** The opening splash animation (`public/videos/shrimp-intro.mp4` and `.webm`) is AI-generated artwork.
 
+## Key Design Decisions
+
+- **AI-Extracted, Never AI-Decided:** `gemini-2.5-flash` only performs structured document extraction and multimodal OCR inside prompt-isolated boundaries (`<UNTRUSTED_DOCUMENT_TEXT>`). Every MRL comparison, unit conversion (`mg/kg`/`ppm`/`ng/kg -> µg/kg`), 20-day MPEDA e-PHT calculation, cross-doc identity check, and withdrawal timeline offset runs in deterministic TypeScript tested without network mocks.
+- **Zero-Fabrication Refusal (`HTTP 422`):** If Doc 04 (`MPEDA e-PHT Lab Test Report`) yields no extractable analyte readings (for example an illegible scan with `GEMINI_API_KEY` unset), AquaGate returns an explicit `HTTP 422` failure rather than synthesizing `0.00 µg/kg` or `PASS`.
+- **Single-Source Regulatory Matrix:** Statutory caps (`75` CAA-banned compounds, USA/EU/Japan/China MRLs, and `20d` e-PHT validity) live in `src/data/regulatory-rules.json` and `src/lib/compliance/substance-registry.ts`, keeping runtime rules and `/guidelines` documentation synchronized.
+- **On-Demand Heavy Assets:** `jsPDF` ([report-pdf.ts](./src/lib/report/report-pdf.ts)) and `pdfjs-dist` ([usePdfDocumentPreview.ts](./src/hooks/usePdfDocumentPreview.ts)) load dynamically via `import()` only when inspecting PDFs or downloading a compliance certificate, keeping initial route loads light.
+
+## Domain Glossary
+
+| Term / Acronym | Definition in AquaGate |
+| :--- | :--- |
+| **CAA (`S.O. 1158(E)`)** | Coastal Aquaculture Authority of India; statutory Orders dated June 3, 2026 ban 75 antimicrobial classes (`Chloramphenicol`, `Nitrofurans`, `Malachite Green`, `Fluoroquinolones`, etc.). |
+| **MPEDA / SHAPHARI** | Marine Products Export Development Authority & its antibiotic-free shrimp certification scheme enforcing the 20-day pre-harvest test (`e-PHT`) window and `ceil(√N) + 1` container sampling. |
+| **e-PHT** | Pre-Harvest Test laboratory certificate issued within `<= 20` calendar days of planned pond harvest (`>= 5d` sample collection lead). |
+| **MRL / RPA** | Maximum Residue Limit (`µg/kg`) for permitted treatments such as Oxytetracycline, and Reference Point for Action (`EU Reg. 2019/1871`, e.g. `0.15 µg/kg` CAP). |
+| **DWPE (IA 16-124..129)** | US FDA Detention Without Physical Examination ("Red List") Import Alerts triggered by banned veterinary residues in shrimp imports. |
+
 ## Architecture, Security & Contributing Docs
 
 - [System Architecture & Refactoring Summary](./docs/ARCHITECTURE.md)
@@ -144,8 +161,8 @@ npm run test:e2e
 
 | Check / Route | Command / Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Static Quality & Hygiene** | `prettier --check`, `tsc --noEmit`, `eslint` (`complexity <= 15`, `max-lines <= 400`), `knip` | `0` formatting issues, `0` TS errors, `0` ESLint errors/warnings (`knip` enforced in Linux CI) |
-| **Unit & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `11` test files, `54/54` tests passed — **88.01% Stmts / 72.33% Branches / 91.23% Funcs / 90.66% Lines** |
+| **Static Quality & Hygiene** | `prettier --check`, `tsc --noEmit`, `eslint` (`complexity <= 15`, `max-params <= 4`, `max-depth <= 3`, `max-lines <= 400`), `knip` | `0` formatting issues, `0` TS errors, `0` ESLint errors/warnings (`knip` enforced in Linux CI) |
+| **Unit & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `11` test files, `57/57` tests passed — **88.60% Stmts / 72.56% Branches / 91.87% Funcs / 91.06% Lines** |
 | **Playwright & Axe WCAG 2.2 AA** | `npm run test:e2e` (Chromium production build, all 5 sample lots + splash reduced motion) | `4/4` suites passed — `0` `wcag2a`/`wcag2aa`/`wcag21aa`/`wcag22aa` violations |
 | **Local Desktop Lighthouse (`/`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
 | **Local Desktop Lighthouse (`/audit`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.8s** · CLS **0** |

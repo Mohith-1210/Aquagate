@@ -204,6 +204,7 @@ function scoreDocumentAcrossCategories(fileName: string, textContent: string): D
   };
 }
 
+/** Scores extracted text and filename keywords to classify a single upload into one of 5 slots. */
 export function classifyDocumentByContentAndName(fileName: string, textContent: string): ClassifyFileResult {
   const evaluation = scoreDocumentAcrossCategories(fileName, textContent);
 
@@ -232,6 +233,7 @@ export function classifyDocumentByContentAndName(fileName: string, textContent: 
   };
 }
 
+/** Type guard verifying an arbitrary value is a recognized document slot key (or `unrecognized`). */
 export function isValidMandatoryDocKey(val: unknown): val is ClassifiedDocType {
   return (
     val === "caa_farm_id" ||

@@ -23,6 +23,7 @@ export const PDF_RGB = {
   crimsonBg: [251, 234, 232] as const,
 } as const;
 
+/** Badge RGB fill and text pairs keyed by audit verdict tone. */
 export const PDF_BADGE_TONES: Record<
   AuditRunResult["tone"],
   { bg: readonly [number, number, number]; fg: readonly [number, number, number] }
@@ -32,6 +33,7 @@ export const PDF_BADGE_TONES: Record<
   crimson: { bg: PDF_RGB.crimsonStrong, fg: PDF_RGB.surfaceCream },
 };
 
+/** Callout card background, border, and foreground RGB colors keyed by verdict tone. */
 export const PDF_CARD_TONES: Record<
   AuditRunResult["tone"],
   {

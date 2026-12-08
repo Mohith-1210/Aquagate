@@ -1,58 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { evaluateCompliance, isCoreResiduePanelComplete } from "@/lib/compliance/compliance-engine";
 import { normalizeLiveFdaRows } from "@/lib/compliance/fda-client";
+import { computeSafeHarvestSchedule } from "@/lib/compliance/safe-harvest-calc";
 import { calculateShaphariClusterSamples } from "@/lib/compliance/shaphari-sampling";
 import type { ExtractedLotData } from "@/types/audit";
+import { buildBaselineExtractedLot } from "./fixtures/audit-fixtures";
 
 function makeBaseExtracted(overrides: Partial<ExtractedLotData> = {}): ExtractedLotData {
-  return {
-    lotId: "LOT-BASE-01",
-    farmId: "MPEDA-AP-NLR-09214",
-    pondNumber: "P-04",
-    species: "Litopenaeus vannamei",
-    gpsCoordinates: "14.44 N, 80.15 E",
-    hatchery: "SHAPHARI Hatchery",
-    stockingDate: "2026-08-10",
-    inputsUsed: [],
-    inputsAndDates: ["Probiotics only"],
-    labAnalytesUgKg: [
-      {
-        key: "chloramphenicol",
-        name: "Chloramphenicol",
-        measuredUgKg: 0,
-        explicitlyPrinted: true,
-        pageCitation: "Doc 04",
-      },
-      { key: "aoz", name: "Nitrofurans", measuredUgKg: 0, explicitlyPrinted: true, pageCitation: "Doc 04" },
-      {
-        key: "malachite_green",
-        name: "Malachite Green",
-        measuredUgKg: 0,
-        explicitlyPrinted: true,
-        pageCitation: "Doc 04",
-      },
-      {
-        key: "oxytetracycline",
-        name: "Oxytetracycline",
-        measuredUgKg: 0,
-        explicitlyPrinted: true,
-        pageCitation: "Doc 04",
-      },
-    ],
-    ephtIssueDate: "2026-11-20",
-    ephtIssueDateVerified: true,
-    ePhtAgeDays: 10,
-    samplingLeadDays: 10,
-    harvestDate: "2026-11-30",
-    harvestDateVerified: true,
-    tonnageMt: 4.5,
-    tonnageVerified: true,
-    labDataExtracted: true,
-    documentClaims: [],
-    pageCitations: ["Doc 04"],
-    extractionSource: "deterministic-parser",
-    ...overrides,
-  };
+  return buildBaselineExtractedLot(overrides);
 }
 
 describe("4-Market compliance rules, CAA 75 bans & SHAPHARI sampling", () => {
@@ -240,5 +195,69 @@ describe("4-Market compliance rules, CAA 75 bans & SHAPHARI sampling", () => {
     ]);
     expect(normalized[0]?.product).toContain("Penaeus vannamei");
     expect(normalized[0]?.substance).toContain("CHLORAMPHENICOL");
+  });
+
+  it("computes Safe Harvest timelines for Florfenicol, Sulfonamide defaults, and cleared withdrawals", () => {
+    const florf = computeSafeHarvestSchedule(
+      makeBaseExtracted({
+        harvestDate: "2026-11-30",
+        harvestDateVerified: true,
+        inputsUsed: [
+          {
+            name: "Florfenicol",
+            applicationDate: "2026-11-22",
+            applicationDateVerified: true,
+            sourceFile: "03.pdf",
+            pageCitation: "Doc 03",
+          },
+        ],
+      }),
+      false,
+      true
+    );
+    expect(florf.activeTreatmentWithdrawalHold).toBe(true);
+    expect(florf.safeHarvestDelayDays).toBe(4);
+
+    const sulfa = computeSafeHarvestSchedule(
+      makeBaseExtracted({
+        harvestDate: "2026-11-30",
+        harvestDateVerified: true,
+        inputsUsed: [
+          {
+            name: "Sulfadimethoxine",
+            applicationDate: "2026-11-25",
+            applicationDateVerified: true,
+            sourceFile: "03.pdf",
+            pageCitation: "Doc 03",
+          },
+        ],
+      }),
+      false,
+      true
+    );
+    expect(sulfa.safeHarvestTimeline?.withdrawalDays).toBe(14);
+    expect(sulfa.safeHarvestDelayDays).toBe(9);
+
+    const cleared = computeSafeHarvestSchedule(
+      makeBaseExtracted({
+        harvestDate: "2026-11-30",
+        harvestDateVerified: true,
+        inputsUsed: [
+          {
+            name: "Oxytetracycline",
+            applicationDate: "2026-11-01",
+            applicationDateVerified: true,
+            withdrawalDays: 14,
+            withdrawalDaysVerified: true,
+            sourceFile: "03.pdf",
+            pageCitation: "Doc 03",
+          },
+        ],
+      }),
+      false,
+      true
+    );
+    expect(cleared.safeHarvestDelayDays).toBe(0);
+    expect(cleared.latestCompletedTreatment?.wdDays).toBe(14);
   });
 });

@@ -24,6 +24,7 @@ export {
 };
 export type { CanonicalAnalyteKey };
 
+/** Full deterministic parse output spanning all 5 pre-harvest records prior to Gemini reconciliation. */
 export interface DeterministicDossierResult {
   extracted: ExtractedLotData;
   analytesMap: Record<CanonicalAnalyteKey, number>;

@@ -49,6 +49,7 @@ function writeAllRaw(records: AuditRunResult[]): void {
   }
 }
 
+/** Loads persisted browser-local audit runs, optionally including soft-archived rows. */
 export function loadAuditHistory(options?: { includeArchived?: boolean }): AuditRunResult[] {
   const all = readAllRaw();
   if (options?.includeArchived) {
@@ -57,6 +58,7 @@ export function loadAuditHistory(options?: { includeArchived?: boolean }): Audit
   return all.filter((r) => r.deleted_at === null);
 }
 
+/** Inserts or updates an audit run in browser `localStorage` and returns active rows. */
 export function saveAuditRunToHistory(run: AuditRunResult): AuditRunResult[] {
   const existing = readAllRaw();
   const normalized = normalizeRecord(run);
@@ -66,6 +68,7 @@ export function saveAuditRunToHistory(run: AuditRunResult): AuditRunResult[] {
   return next.filter((r) => r.deleted_at === null);
 }
 
+/** Retrieves a single persisted audit run record by unique ID from `localStorage`. */
 export function getAuditRunById(id: string): AuditRunResult | undefined {
   return readAllRaw().find((item) => item.id === id);
 }
@@ -145,6 +148,7 @@ function triggerFileDownload(content: string, mimeType: string, filename: string
   URL.revokeObjectURL(url);
 }
 
+/** Exports stored audit history records as a pretty-printed JSON download. */
 export function downloadBackupJson(records: AuditRunResult[]): void {
   if (typeof window === "undefined") return;
   const payload = {
@@ -160,6 +164,7 @@ export function downloadBackupJson(records: AuditRunResult[]): void {
   );
 }
 
+/** Exports stored audit history records as an RFC-4180 formula-safe CSV download. */
 export function downloadBackupCsv(records: AuditRunResult[]): void {
   if (typeof window === "undefined") return;
   const headers = [

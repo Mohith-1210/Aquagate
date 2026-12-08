@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  /* Exact Stitch Warm Coastal Editorial Palette */
+  /* AquaGate Warm Coastal Editorial Palette */
   --color-surface: #f4ede2;
   --color-on-surface: #261a14;
   --color-surface-elevated: #faf6f0;
@@ -46,14 +46,14 @@
   --font-sans: var(--font-body), "Plus Jakarta Sans", sans-serif;
   --font-mono: var(--font-mono), "JetBrains Mono", monospace;
 
-  /* Stitch Spacing Tokens */
+  /* Warm Coastal Editorial Spacing Tokens */
   --spacing-gutter-xs: 4px;
   --spacing-gutter-sm: 8px;
   --spacing-gutter-md: 16px;
   --spacing-gutter-lg: 24px;
   --spacing-gutter-xl: 32px;
 
-  /* Stitch Type Scale */
+  /* Editorial Type Scale */
   --text-display-lg: 48px;
   --text-display-lg--line-height: 54px;
   --text-display-lg--letter-spacing: -0.5px;

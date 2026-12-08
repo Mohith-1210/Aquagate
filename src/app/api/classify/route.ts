@@ -130,10 +130,12 @@ async function classifySingleValidatedItem(
   return { ...heuristic, fileName: safeName, reason: sanitizeText(heuristic.reason, 220) };
 }
 
+/** Handles CORS preflight requests for `/api/classify`. */
 export function OPTIONS(request: Request) {
   return corsOptionsResponse(request);
 }
 
+/** Classifies up to 5 uploaded pre-harvest records into canonical AquaGate document slots. */
 export async function POST(request: Request) {
   const requestId = createRequestId();
   const route = "/api/classify";

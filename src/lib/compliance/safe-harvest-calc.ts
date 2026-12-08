@@ -17,6 +17,7 @@ interface IncompleteTreatmentMatch {
   daysShort: number;
 }
 
+/** Deterministic safe harvest timeline, withdrawal delay days, and active-hold evaluation result. */
 export interface SafeHarvestComputation {
   permittedInputs: ExtractedInputUsage[];
   otcReading: number;

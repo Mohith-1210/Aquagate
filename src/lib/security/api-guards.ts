@@ -12,6 +12,7 @@ import {
   withCorsHeaders,
 } from "@/lib/security/security";
 
+/** Binary-validated multipart upload payload with sanitized filename and magic MIME type. */
 export interface ValidatedUploadItem {
   file: File;
   safeName: string;

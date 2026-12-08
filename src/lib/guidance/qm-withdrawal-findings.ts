@@ -9,6 +9,7 @@ import {
 } from "@/lib/guidance/qm-formatters";
 import type { AuditRunResult, ExtractedInputUsage, SafeHarvestTimeline } from "@/types/audit";
 
+/** Evaluated Doc 03 treatment withdrawal completion and chronology state for QM guidance. */
 export interface WithdrawalEvaluationState {
   matchedTimelineInput: ExtractedInputUsage | undefined;
   permittedInputs: ExtractedInputUsage[];
@@ -23,6 +24,7 @@ export interface WithdrawalEvaluationState {
   hasUnverifiedHarvestWithTreatment: boolean;
 }
 
+/** Evaluated Doc 04 e-PHT issue/post-withdrawal sampling provenance flags for QM guidance. */
 export interface EphtPostWdState {
   ephtAge: number;
   ephtIssueVerified: boolean;
@@ -119,6 +121,7 @@ function computeTimelineFlags(params: {
   return { hasVerifiedDocWithdrawal, hasInferredTimelineEstimate, hasUnverifiedHarvestWithTreatment };
 }
 
+/** Computes withdrawal timeline completeness and chronology conflicts from Doc 03 & Doc 05. */
 export function evaluateWithdrawalState(
   audit: AuditRunResult,
   harvestDateVerified: boolean
@@ -221,6 +224,7 @@ function buildUnverifiedHarvestFinding(audit: AuditRunResult, ws: WithdrawalEval
   };
 }
 
+/** Appends plain-English withdrawal or chronology findings onto the Quality Manager brief. */
 export function appendWithdrawalFindings(
   audit: AuditRunResult,
   ws: WithdrawalEvaluationState,
@@ -264,6 +268,7 @@ export function appendWithdrawalFindings(
   }
 }
 
+/** Evaluates Doc 04 e-PHT validity, sampling provenance, and post-withdrawal sample timing flags. */
 export function evaluateEphtAndPostWdState(
   audit: AuditRunResult,
   permittedInputs: ExtractedInputUsage[]
