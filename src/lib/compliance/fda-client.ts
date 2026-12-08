@@ -1,6 +1,8 @@
 import fdaFallback from "@/data/fda-refusals-fallback.json";
 import rules from "@/data/regulatory-rules.json";
+import { getServerEnv } from "@/lib/security/env";
 import { logger } from "@/lib/security/logger";
+import { FdaApiEnvelopeSchema } from "@/lib/security/schemas";
 import type { FdaRefusalEntry, FdaRefusalsContext } from "@/types/audit";
 
 const LIVE_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -33,15 +35,9 @@ function buildFallbackContext(checkedAt = fdaFallback.cachedAt, limit = 3): FdaR
 }
 
 function extractFdaResultRows(payload: unknown): UnknownRow[] {
-  if (typeof payload !== "object" || payload === null) return [];
-  const candidate = payload as { result?: unknown; Result?: unknown };
-  const rawList = Array.isArray(candidate.result)
-    ? candidate.result
-    : Array.isArray(candidate.Result)
-      ? candidate.Result
-      : null;
-  if (!rawList) return [];
-  return rawList.filter((entry): entry is UnknownRow => typeof entry === "object" && entry !== null);
+  const parsed = FdaApiEnvelopeSchema.safeParse(payload);
+  if (!parsed.success) return [];
+  return parsed.data.result ?? parsed.data.Result ?? [];
 }
 
 /**
@@ -93,8 +89,7 @@ export async function getLiveFdaRefusals(limit = 3): Promise<FdaRefusalsContext>
     };
   }
 
-  const fdaUser = process.env.FDA_DASHBOARD_USER?.trim() ?? "";
-  const fdaKey = process.env.FDA_DASHBOARD_KEY?.trim() ?? "";
+  const { fdaDashboardUser: fdaUser, fdaDashboardKey: fdaKey } = getServerEnv();
   const todayStr = new Date().toISOString().slice(0, 10);
 
   if (!fdaUser || !fdaKey) {

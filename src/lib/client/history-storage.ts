@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import { StoredAuditRecordSchema } from "@/lib/security/schemas";
 import type { AuditRunResult } from "@/types/audit";
 
@@ -5,7 +6,9 @@ const STORAGE_KEY = "aquagate_audit_history_v1";
 const GUIDE_DISMISSED_KEY = "aquagate_docs_guide_dismissed_v1";
 const GREETING_IDX_KEY = "aquagate_greeting_idx_v1";
 
-function normalizeRecord(raw: AuditRunResult): AuditRunResult {
+type ParsedStoredAuditRecord = z.infer<typeof StoredAuditRecordSchema>;
+
+function normalizeRecord(raw: ParsedStoredAuditRecord | AuditRunResult): AuditRunResult {
   const nowIso = new Date().toISOString();
   return {
     ...raw,
@@ -28,7 +31,7 @@ function readAllRaw(): AuditRunResult[] {
     for (const item of parsed) {
       const check = StoredAuditRecordSchema.safeParse(item);
       if (check.success) {
-        validated.push(normalizeRecord(check.data as unknown as AuditRunResult));
+        validated.push(normalizeRecord(check.data));
       }
     }
     return validated;

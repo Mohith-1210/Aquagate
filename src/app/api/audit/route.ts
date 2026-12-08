@@ -16,6 +16,7 @@ import {
   readAndValidateUploads,
   type ValidatedUploadItem,
 } from "@/lib/security/api-guards";
+import { getServerEnv } from "@/lib/security/env";
 import { logger } from "@/lib/security/logger";
 import { SlotManifestSchema, SlotOrderSchema } from "@/lib/security/schemas";
 import {
@@ -195,7 +196,7 @@ export async function POST(request: Request) {
     );
     if (dossierErr) return dossierErr;
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
+    const apiKey = getServerEnv().geminiApiKey;
     const quotaFailure = enforceDailyAiQuota({
       request,
       route,
@@ -242,6 +243,6 @@ export async function POST(request: Request) {
     });
     return withCorsHeaders(NextResponse.json(result), request);
   } catch (err) {
-    return safeErrorResponse(route, requestId, err, 400, request);
+    return safeErrorResponse({ route, requestId }, err, 400, request);
   }
 }

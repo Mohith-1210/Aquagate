@@ -2,6 +2,11 @@
 import type { UploadedDocumentItem } from "@/lib/client/directory-upload";
 import { MAX_CLIENT_DOSSIER_BYTES, downscaleCameraImageIfNeeded } from "@/lib/client/image-downscale";
 import { assignOptimalOneToOneSlots } from "@/lib/extraction/doc-taxonomy";
+import {
+  ClassifyApiResponseSchema,
+  IncompleteDossierResponseSchema,
+  StoredAuditRecordSchema,
+} from "@/lib/security/schemas";
 import type {
   AuditRunResult,
   ClassifyFileResult,
@@ -23,11 +28,13 @@ export async function classifyFilesBatches(
     }
     const res = await fetch("/api/classify", { method: "POST", body: fd });
     if (shouldAbort()) return null;
-    const data = (await res.json()) as { results?: ClassifyFileResult[]; error?: string };
-    if (!res.ok || !data.results) {
-      throw new Error(data.error || "Document classification failed");
+    const rawJson: unknown = await res.json();
+    const parsed = ClassifyApiResponseSchema.safeParse(rawJson);
+    if (!parsed.success || !res.ok || !parsed.data.results) {
+      const errorMsg = parsed.success ? parsed.data.error : undefined;
+      throw new Error(errorMsg || "Document classification failed");
     }
-    batchResults.push(...data.results);
+    batchResults.push(...parsed.data.results);
   }
   return shouldAbort() ? null : batchResults;
 }
@@ -94,14 +101,32 @@ export async function submitDossierAuditRequest(
   fd.append("slotManifest", JSON.stringify(Object.fromEntries(manifestMap)));
 
   const res = await fetch("/api/audit", { method: "POST", body: fd });
-  const payload = (await res.json()) as
-    AuditRunResult | (IncompleteDossierResponse & { error?: string }) | { error: string };
+  const rawPayload: unknown = await res.json();
+  const incompleteParsed = IncompleteDossierResponseSchema.safeParse(rawPayload);
+  if (incompleteParsed.success) {
+    return { kind: "incomplete", incomplete: incompleteParsed.data };
+  }
 
-  if ("incompleteDossier" in payload && payload.incompleteDossier) {
-    return { kind: "incomplete", incomplete: payload };
+  const recordParsed = StoredAuditRecordSchema.safeParse(rawPayload);
+  if (!res.ok || !recordParsed.success) {
+    const errMsg =
+      typeof rawPayload === "object" &&
+      rawPayload !== null &&
+      "error" in rawPayload &&
+      typeof rawPayload.error === "string"
+        ? rawPayload.error
+        : undefined;
+    throw new Error(errMsg || "Audit failed");
   }
-  if (!res.ok || "error" in payload || !("verdictStatus" in payload)) {
-    throw new Error(("error" in payload && payload.error) || "Audit failed");
-  }
-  return { kind: "complete", result: payload };
+  const nowIso = new Date().toISOString();
+  const d = recordParsed.data;
+  const result: AuditRunResult = {
+    ...d,
+    created_at: d.created_at || nowIso,
+    updated_at: d.updated_at || nowIso,
+    created_by: d.created_by || "quality-manager",
+    updated_by: d.updated_by || "quality-manager",
+    deleted_at: d.deleted_at ?? null,
+  };
+  return { kind: "complete", result };
 }

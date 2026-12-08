@@ -11,6 +11,7 @@ import {
   readAndValidateUploads,
   type ValidatedUploadItem,
 } from "@/lib/security/api-guards";
+import { getServerEnv } from "@/lib/security/env";
 import { logger } from "@/lib/security/logger";
 import { GeminiClassificationSchema } from "@/lib/security/schemas";
 import {
@@ -158,7 +159,7 @@ export async function POST(request: Request) {
     const uploads = await readAndValidateUploads({ uploadedFiles, request, route, requestId });
     if (!uploads.ok) return uploads.response;
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
+    const apiKey = getServerEnv().geminiApiKey;
     const quotaFailure = enforceDailyAiQuota({
       request,
       route,
@@ -176,6 +177,6 @@ export async function POST(request: Request) {
     logger.info(route, "classification_completed", requestId, { fileCount: results.length });
     return withCorsHeaders(NextResponse.json({ results }), request);
   } catch (err) {
-    return safeErrorResponse(route, requestId, err, 400, request);
+    return safeErrorResponse({ route, requestId }, err, 400, request);
   }
 }

@@ -87,7 +87,111 @@ export const GeminiDoc04OcrSchema = GeminiParsedResponseSchema.pick({
   labAnalytesUgKg: true,
 });
 
-/** Minimal structural runtime check guarding persisted localStorage AuditRunResult snapshots against corruption. */
+const MandatoryDocEnum = z.enum(["caa_farm_id", "hatchery_cert", "input_log", "mpeda_epht", "harvest_slip"]);
+
+/** Runtime Zod schema validating US FDA OASIS dashboard envelope arrays safely. */
+export const FdaApiEnvelopeSchema = z
+  .object({
+    result: z.array(z.record(z.string(), z.unknown())).optional(),
+    Result: z.array(z.record(z.string(), z.unknown())).optional(),
+  })
+  .passthrough();
+
+/** Runtime Zod schema validating `/api/classify` JSON payloads returned to the browser client. */
+export const ClassifyApiResponseSchema = z.object({
+  results: z
+    .array(
+      z.object({
+        fileName: z.string(),
+        docType: ClassifiedDocEnum,
+        confidence: z.enum(["high", "medium", "low"]),
+        reason: z.string(),
+        method: z.enum(["gemini-2.5-flash", "content-keyword-fallback"]).default("content-keyword-fallback"),
+        scores: z
+          .object({
+            caa_farm_id: z.number(),
+            hatchery_cert: z.number(),
+            input_log: z.number(),
+            mpeda_epht: z.number(),
+            harvest_slip: z.number(),
+          })
+          .optional(),
+      })
+    )
+    .optional(),
+  error: z.string().optional(),
+});
+
+const StoredAnalyteSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  measuredUgKg: z.number(),
+  explicitlyPrinted: z.boolean().optional(),
+  sourceFile: z.string().optional(),
+  pageCitation: z.string(),
+});
+
+const StoredInputUsageSchema = z.object({
+  name: z.string(),
+  applicationDate: z.string(),
+  applicationDateVerified: z.boolean().optional(),
+  relativeDaysBeforeHarvest: z.number().optional(),
+  dosage: z.string().optional(),
+  withdrawalDays: z.number().optional(),
+  withdrawalDaysVerified: z.boolean().optional(),
+  sourceFile: z.string(),
+  pageCitation: z.string(),
+});
+
+const StoredDocumentClaimSchema = z.object({
+  docType: MandatoryDocEnum,
+  fileName: z.string(),
+  farmId: z.string().optional(),
+  farmIdFromText: z.boolean().optional(),
+  pondNumber: z.string().optional(),
+  pondFromText: z.boolean().optional(),
+  lotId: z.string().optional(),
+  lotFromText: z.boolean().optional(),
+  species: z.string().optional(),
+  speciesFromText: z.boolean().optional(),
+  documentDate: z.string().optional(),
+});
+
+const StoredMarketCardSchema = z.object({
+  name: z.string(),
+  code: z.enum(["USA", "EU", "Japan", "China"]),
+  status: z.enum(["Pass", "Delay", "Fail"]),
+  tone: z.enum(["sage", "ochre", "crimson"]),
+  measured: z.string(),
+  limit: z.string(),
+  reason: z.string(),
+  failingRule: z.string().optional(),
+  legalCitation: z.string().optional(),
+  extractedValueUgKg: z.number().optional(),
+  thresholdValueUgKg: z.number().optional(),
+  thresholdBar: z
+    .object({
+      analyte: z.string(),
+      measuredValue: z.number(),
+      limitValue: z.number(),
+      unit: z.string(),
+      isZeroTolerance: z.boolean().optional(),
+      unavailable: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+const StoredAgentStepSchema = z.object({
+  id: z.string(),
+  agent: z.string(),
+  detail: z.string(),
+  status: z.enum(["completed", "warning", "failed"]),
+  toolName: z.string(),
+  toolInput: z.record(z.string(), z.unknown()),
+  toolOutput: z.record(z.string(), z.unknown()),
+});
+
+/** Structural runtime Zod schema guarding persisted localStorage `AuditRunResult` snapshots. */
 export const StoredAuditRecordSchema = z
   .object({
     id: z.string(),
@@ -96,6 +200,9 @@ export const StoredAuditRecordSchema = z
     timestamp: z.string(),
     countriesSummary: z.string(),
     verdictStatus: z.enum(["Export Ready", "Partially Eligible", "Blocked"]),
+    verdictLabel: z
+      .enum(["CLEARED FOR EXPORT", "EXPORT BLOCKED", "DELAY HARVEST", "HOLD — RE-CERTIFICATION REQUIRED"])
+      .optional(),
     tone: z.enum(["sage", "ochre", "crimson"]),
     header: z.string(),
     summary: z.string(),
@@ -108,25 +215,89 @@ export const StoredAuditRecordSchema = z
       gpsCoordinates: z.string(),
       hatchery: z.string(),
       stockingDate: z.string(),
-      inputsUsed: z.array(z.unknown()).optional(),
+      inputsUsed: z.array(StoredInputUsageSchema).default([]),
       inputsAndDates: z.array(z.string()),
-      labAnalytesUgKg: z.array(z.unknown()),
+      labAnalytesUgKg: z.array(StoredAnalyteSchema),
       ephtIssueDate: z.string(),
       ePhtAgeDays: z.number(),
       samplingLeadDays: z.number(),
       harvestDate: z.string(),
       tonnageMt: z.number(),
-      documentClaims: z.array(z.unknown()),
+      documentClaims: z.array(StoredDocumentClaimSchema),
       pageCitations: z.array(z.string()),
-      extractionSource: z.string(),
+      extractionSource: z.enum([
+        "gemini-2.5-flash",
+        "gemini-2.5-flash+deterministic",
+        "gemini-2.5-flash-ocr",
+        "deterministic-parser",
+      ]),
     }),
-    steps: z.array(z.unknown()),
-    markets: z.array(z.unknown()),
+    integrityAlert: z
+      .object({
+        detected: z.boolean(),
+        summary: z.string(),
+        conflicts: z.array(
+          z.object({
+            field: z.string(),
+            details: z.string(),
+            conflictingFiles: z.array(z.string()),
+          })
+        ),
+      })
+      .optional(),
+    safeHarvestTimeline: z
+      .object({
+        required: z.boolean(),
+        activeTreatmentWithdrawalHold: z.boolean().optional(),
+        drugName: z.string(),
+        withdrawalDays: z.number(),
+        drugAppliedDate: z.string(),
+        dosage: z.string().optional(),
+        drugAppliedDateVerified: z.boolean().optional(),
+        withdrawalDaysVerified: z.boolean().optional(),
+        withdrawalCompleteDate: z.string(),
+        earliestEphtBookingDate: z.string(),
+        earliestSafeHarvestDate: z.string(),
+        plannedHarvestDate: z.string(),
+        daysShort: z.number(),
+      })
+      .optional(),
+    steps: z.array(StoredAgentStepSchema),
+    markets: z.array(StoredMarketCardSchema),
     preventedLossInrCr: z.number(),
+    sha256Seal: z.string().optional(),
+    fdaContext: z
+      .object({
+        source: z.enum(["live-fda-api", "local-fallback-cache"]),
+        sourceLabel: z.string(),
+        checkedAt: z.string(),
+        activeAlerts: z.array(z.string()),
+        recentRefusals: z.array(
+          z.object({
+            importAlert: z.string(),
+            product: z.string(),
+            substance: z.string(),
+            origin: z.string(),
+            refusalDate: z.string(),
+            action: z.string(),
+          })
+        ),
+      })
+      .optional(),
     created_at: z.string().optional(),
     updated_at: z.string().optional(),
     created_by: z.string().optional(),
     updated_by: z.string().optional(),
     deleted_at: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+/** Runtime Zod schema validating incomplete `<5` dossier refusal envelopes returned by `/api/audit`. */
+export const IncompleteDossierResponseSchema = z
+  .object({
+    incompleteDossier: z.literal(true),
+    message: z.string().default("Incomplete pre-harvest dossier."),
+    presentDocs: z.array(MandatoryDocEnum).default([]),
+    missingDocs: z.array(MandatoryDocEnum).default([]),
   })
   .passthrough();

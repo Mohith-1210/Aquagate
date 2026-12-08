@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import pkg from "../../../../package.json";
+import { getServerEnv } from "@/lib/security/env";
 import { checkCorsOrigin, corsOptionsResponse, withCorsHeaders } from "@/lib/security/security";
 
 export function OPTIONS(request: Request) {
@@ -12,7 +13,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Origin not allowed" }, { status: 403 });
   }
 
-  const maintenanceMode = process.env.NEXT_PUBLIC_MAINTENANCE_MODE === "true";
+  const { maintenanceMode } = getServerEnv();
 
   const res = NextResponse.json(
     {

@@ -71,17 +71,23 @@ async function readAllDirectoryEntries(reader: FileSystemDirectoryReader): Promi
   return entries;
 }
 
+function isFileSystemFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
+  return entry.isFile && "file" in entry && typeof entry.file === "function";
+}
+
+function isFileSystemDirectoryEntry(entry: FileSystemEntry): entry is FileSystemDirectoryEntry {
+  return entry.isDirectory && "createReader" in entry && typeof entry.createReader === "function";
+}
+
 async function collectFilesFromEntry(entry: FileSystemEntry): Promise<File[]> {
-  if (entry.isFile) {
-    const fileEntry = entry as FileSystemFileEntry;
+  if (isFileSystemFileEntry(entry)) {
     const file = await new Promise<File>((resolve, reject) => {
-      fileEntry.file(resolve, reject);
+      entry.file(resolve, reject);
     });
     return isSupportedAuditFile(file) ? [file] : [];
   }
-  if (entry.isDirectory) {
-    const dirEntry = entry as FileSystemDirectoryEntry;
-    const children = await readAllDirectoryEntries(dirEntry.createReader());
+  if (isFileSystemDirectoryEntry(entry)) {
+    const children = await readAllDirectoryEntries(entry.createReader());
     const nested = await Promise.all(children.map(collectFilesFromEntry));
     return nested.flat();
   }
