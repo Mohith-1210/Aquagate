@@ -113,13 +113,16 @@ function shouldSkipNonDrugLine(line: string): boolean {
   );
 }
 
-function oppositeNeighborOwnsMeta(
-  lines: string[],
-  adjIdx: number,
-  dir: -1 | 1,
-  adjHasDate: boolean,
-  adjHasWd: boolean
-): boolean {
+interface AdjacentSearchParams {
+  lines: string[];
+  adjIdx: number;
+  dir: -1 | 1;
+  adjHasDate: boolean;
+  adjHasWd: boolean;
+}
+
+function oppositeNeighborOwnsMeta(params: AdjacentSearchParams): boolean {
+  const { lines, adjIdx, dir, adjHasDate, adjHasWd } = params;
   for (let oppOffset = 1; oppOffset <= 3; oppOffset++) {
     const oppIdx = adjIdx + dir * oppOffset;
     const oppLine = oppIdx >= 0 ? lines.at(oppIdx) : undefined;
@@ -135,42 +138,55 @@ function oppositeNeighborOwnsMeta(
   return false;
 }
 
-function canClaimAdjacentLine(
-  lines: string[],
-  adjIdx: number,
-  dir: -1 | 1,
-  claimedLines: Set<number>,
-  lineWantsDate: boolean,
-  lineWantsWd: boolean
-): string {
+interface LineClaimParams {
+  lines: string[];
+  adjIdx: number;
+  dir: -1 | 1;
+  claimedLines: Set<number>;
+  lineWantsDate: boolean;
+  lineWantsWd: boolean;
+}
+
+function canClaimAdjacentLine(params: LineClaimParams): string {
+  const { lines, adjIdx, dir, claimedLines, lineWantsDate, lineWantsWd } = params;
   const adjLine = adjIdx >= 0 ? lines.at(adjIdx) : undefined;
   if (!adjLine || claimedLines.has(adjIdx) || lineHasTrackedDrug(adjLine)) return "";
   const adjHasDate = hasLineDateEvidence(adjLine);
   const adjHasWd = WD_REGEX.test(adjLine);
   const ownerNeedsAdj =
     (adjHasDate && lineWantsDate) || (adjHasWd && lineWantsWd) || DOSAGE_REGEX.test(adjLine);
-  if (!ownerNeedsAdj || oppositeNeighborOwnsMeta(lines, adjIdx, dir, adjHasDate, adjHasWd)) return "";
+  if (!ownerNeedsAdj || oppositeNeighborOwnsMeta({ lines, adjIdx, dir, adjHasDate, adjHasWd })) {
+    return "";
+  }
   claimedLines.add(adjIdx);
   return adjLine;
 }
 
-function claimAdjacentContextLines(
-  lines: string[],
-  startLineIdx: number,
-  dir: -1 | 1,
-  maxClaims: number,
-  claimedLines: Set<number>,
-  lineWantsDate: boolean,
-  lineWantsWd: boolean
-): string[] {
+function claimAdjacentContextLines(params: {
+  lines: string[];
+  startLineIdx: number;
+  dir: -1 | 1;
+  maxClaims: number;
+  claimedLines: Set<number>;
+  lineWantsDate: boolean;
+  lineWantsWd: boolean;
+}): string[] {
+  const { lines, startLineIdx, dir, maxClaims, claimedLines, lineWantsDate, lineWantsWd } = params;
   const claimed: string[] = [];
   for (let offset = 1; offset <= 3; offset++) {
-    const idx = startLineIdx + dir * offset;
-    const raw = idx >= 0 ? lines.at(idx) : undefined;
+    const adjIdx = startLineIdx + dir * offset;
+    const raw = adjIdx >= 0 ? lines.at(adjIdx) : undefined;
     if (raw === undefined) break;
     if (!raw.trim()) continue;
     if (lineHasTrackedDrug(raw) || isSectionBreak(raw)) break;
-    const claimedText = canClaimAdjacentLine(lines, idx, dir, claimedLines, lineWantsDate, lineWantsWd);
+    const claimedText = canClaimAdjacentLine({
+      lines,
+      adjIdx,
+      dir,
+      claimedLines,
+      lineWantsDate,
+      lineWantsWd,
+    });
     if (!claimedText) break;
     claimed.push(claimedText);
     if (claimed.length >= maxClaims) break;
@@ -205,71 +221,75 @@ function resolveInputTiming(
   return { isoDate, applicationDateVerified: hasRelative, daysAgoNumStr };
 }
 
-function chooseMergedWithdrawalDays(
-  prev: ExtractedInputUsage | undefined,
-  parsedWd: number,
-  withdrawalDaysVerified: boolean,
-  defaultWd: number
-): number {
-  const curWd = withdrawalDaysVerified ? parsedWd : defaultWd;
-  if (prev?.withdrawalDaysVerified && withdrawalDaysVerified) {
-    return Math.max(prev.withdrawalDays ?? curWd, curWd);
+/** Merges two candidate withdrawal periods while strictly preferring explicitly verified durations. */
+export function chooseMergedWithdrawalDays(params: {
+  prevWd: number | undefined;
+  prevVerified: boolean | undefined;
+  nextWd: number | undefined;
+  nextVerified: boolean | undefined;
+}): { withdrawalDays: number | undefined; withdrawalDaysVerified: boolean } {
+  const { prevWd, prevVerified, nextWd, nextVerified } = params;
+  if (prevVerified && nextVerified) {
+    return {
+      withdrawalDays: Math.max(prevWd ?? 0, nextWd ?? 0) || prevWd || nextWd,
+      withdrawalDaysVerified: true,
+    };
   }
-  if (withdrawalDaysVerified) return curWd;
-  return prev?.withdrawalDaysVerified ? (prev.withdrawalDays ?? defaultWd) : defaultWd;
+  if (nextVerified) return { withdrawalDays: nextWd, withdrawalDaysVerified: true };
+  if (prevVerified) return { withdrawalDays: prevWd, withdrawalDaysVerified: true };
+  return { withdrawalDays: nextWd ?? prevWd, withdrawalDaysVerified: false };
 }
 
-function buildInputDedupeKey(
-  drugName: string,
-  applicationDateVerified: boolean,
-  isoDate: string,
-  daysAgoNumStr: string | undefined,
-  dosage: string | undefined
-): string {
-  const relPart = !applicationDateVerified && daysAgoNumStr ? `:rel-${daysAgoNumStr}` : "";
-  const dateToken = applicationDateVerified ? isoDate : `UNVERIFIED${relPart}`;
+/** Builds a normalized deduplication key across Doc 03 log entries and Gemini reconciler rows. */
+export function buildInputDedupeKey(name: string, dateToken: string, dosage?: string | null): string {
   const dosagePart = (dosage ?? "").trim().toLowerCase();
-  return `${drugName}::${dateToken}${dosagePart ? `::${dosagePart}` : ""}`;
+  return `${name}::${dateToken}${dosagePart ? `::${dosagePart}` : ""}`;
 }
 
-function mergeInputEntryForDrug(
-  drug: (typeof TRACKED_INPUT_SUBSTANCES)[number],
-  line: string,
-  adjText: string,
-  sourceFile: string,
-  harvestDateIso: string | undefined,
-  harvestDateVerified: boolean,
-  found: Map<string, ExtractedInputUsage>
-): void {
+interface MergeDrugInputParams {
+  drug: (typeof TRACKED_INPUT_SUBSTANCES)[number];
+  line: string;
+  adjText: string;
+  sourceFile: string;
+  harvestDateIso: string | undefined;
+  harvestDateVerified: boolean;
+  found: Map<string, ExtractedInputUsage>;
+}
+
+function extractExplicitWdDays(wdMatch: RegExpMatchArray | null): number {
+  if (!wdMatch) return 0;
+  return Number(wdMatch[1] ?? wdMatch[2] ?? wdMatch[3] ?? 0);
+}
+
+function mergeInputEntryForDrug(params: MergeDrugInputParams): void {
+  const { drug, line, adjText, sourceFile, harvestDateIso, harvestDateVerified, found } = params;
   const timing = resolveInputTiming(line, adjText, harvestDateIso, harvestDateVerified);
-  const wdMatch = pickMatchWithAdjFallback(line, adjText, WD_REGEX);
   const dosageMatch = pickMatchWithAdjFallback(line, adjText, DOSAGE_REGEX);
-  const parsedWd = Number(wdMatch?.[1] ?? wdMatch?.[2] ?? wdMatch?.[3]);
+  const parsedWd = extractExplicitWdDays(pickMatchWithAdjFallback(line, adjText, WD_REGEX));
   const withdrawalDaysVerified = parsedWd > 0;
-  const dedupeKey = buildInputDedupeKey(
-    drug.name,
-    timing.applicationDateVerified,
-    timing.isoDate,
-    timing.daysAgoNumStr,
-    dosageMatch?.[1]
-  );
+  const relPart = !timing.applicationDateVerified && timing.daysAgoNumStr ? `:rel-${timing.daysAgoNumStr}` : "";
+  const dateToken = timing.applicationDateVerified ? timing.isoDate : `UNVERIFIED${relPart}`;
+  const dedupeKey = buildInputDedupeKey(drug.name, dateToken, dosageMatch?.[1]);
 
   const prev = found.get(dedupeKey);
+  const mergedWd = chooseMergedWithdrawalDays({
+    prevWd: prev?.withdrawalDays,
+    prevVerified: prev?.withdrawalDaysVerified,
+    nextWd: withdrawalDaysVerified ? parsedWd : drug.defaultWithdrawalDays,
+    nextVerified: withdrawalDaysVerified,
+  });
+  const relativeDaysBeforeHarvest = timing.daysAgoNumStr
+    ? Number(timing.daysAgoNumStr)
+    : prev?.relativeDaysBeforeHarvest;
+
   found.set(dedupeKey, {
     name: drug.name,
     applicationDate: timing.isoDate,
     applicationDateVerified: timing.applicationDateVerified,
-    relativeDaysBeforeHarvest: timing.daysAgoNumStr
-      ? Number(timing.daysAgoNumStr)
-      : prev?.relativeDaysBeforeHarvest,
+    relativeDaysBeforeHarvest,
     dosage: dosageMatch?.[1] ?? prev?.dosage,
-    withdrawalDays: chooseMergedWithdrawalDays(
-      prev,
-      parsedWd,
-      withdrawalDaysVerified,
-      drug.defaultWithdrawalDays
-    ),
-    withdrawalDaysVerified: withdrawalDaysVerified || Boolean(prev?.withdrawalDaysVerified),
+    withdrawalDays: mergedWd.withdrawalDays ?? drug.defaultWithdrawalDays,
+    withdrawalDaysVerified: mergedWd.withdrawalDaysVerified,
     sourceFile,
     pageCitation: `${sourceFile} · Input Ledger`,
   });
@@ -279,9 +299,44 @@ function buildAdjacentLineText(lines: string[], i: number, line: string, claimed
   const lineWantsDate = !hasLineDateEvidence(line);
   const lineWantsWd = !WD_REGEX.test(line);
   if (!lineWantsDate && !lineWantsWd) return "";
-  const prevAdj = claimAdjacentContextLines(lines, i, -1, 1, claimedLines, lineWantsDate, lineWantsWd);
-  const nextAdj = claimAdjacentContextLines(lines, i, 1, 2, claimedLines, lineWantsDate, lineWantsWd);
+  const prevAdj = claimAdjacentContextLines({
+    lines,
+    startLineIdx: i,
+    dir: -1,
+    maxClaims: 1,
+    claimedLines,
+    lineWantsDate,
+    lineWantsWd,
+  });
+  const nextAdj = claimAdjacentContextLines({
+    lines,
+    startLineIdx: i,
+    dir: 1,
+    maxClaims: 2,
+    claimedLines,
+    lineWantsDate,
+    lineWantsWd,
+  });
   return [...prevAdj, ...nextAdj].join(" ").replace(/\s+/g, " ").trim();
+}
+
+function collectLineDrugHits(
+  line: string,
+  adjText: string,
+  opts: {
+    sourceFile: string;
+    harvestDateIso: string | undefined;
+    harvestDateVerified: boolean;
+    found: Map<string, ExtractedInputUsage>;
+  }
+): void {
+  for (const drug of TRACKED_INPUT_SUBSTANCES) {
+    const drugHit = drug.pattern.exec(line);
+    if (!drugHit) continue;
+    const tail28 = line.slice(drugHit.index + drugHit[0].length, drugHit.index + drugHit[0].length + 40);
+    if (/^[^\n]{0,28}\b(?:nil|none|not\s+used|zero|no)\b/i.test(tail28)) continue;
+    mergeInputEntryForDrug({ drug, line, adjText, ...opts });
+  }
 }
 
 /** Extracts medication/chemical logs (supporting wrapped table dates & product aliases) from Doc 03. */
@@ -301,14 +356,12 @@ export function parseInputLogEntries(
     const line = (lines.at(i) ?? "").trim();
     if (!line || shouldSkipNonDrugLine(line) || !lineHasTrackedDrug(line)) continue;
     const adjText = buildAdjacentLineText(lines, i, line, claimedContinuationLines);
-
-    for (const drug of TRACKED_INPUT_SUBSTANCES) {
-      const drugHit = drug.pattern.exec(line);
-      if (!drugHit) continue;
-      const tail28 = line.slice(drugHit.index + drugHit[0].length, drugHit.index + drugHit[0].length + 40);
-      if (/^[^\n]{0,28}\b(?:nil|none|not\s+used|zero|no)\b/i.test(tail28)) continue;
-      mergeInputEntryForDrug(drug, line, adjText, sourceFile, harvestDateIso, harvestDateVerified, found);
-    }
+    collectLineDrugHits(line, adjText, {
+      sourceFile,
+      harvestDateIso,
+      harvestDateVerified,
+      found,
+    });
   }
   return Array.from(found.values());
 }

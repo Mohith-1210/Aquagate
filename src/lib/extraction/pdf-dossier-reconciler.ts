@@ -1,4 +1,4 @@
-import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
+import { buildExtractedAnalyteRows, type CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 import {
   hasDoc04DigitalContentTrace,
   normalizeGeminiKey,
@@ -7,8 +7,6 @@ import {
 import type { GeminiParsedResponse } from "@/lib/extraction/gemini-ocr-client";
 import type { Tier1ExtractedDoc } from "@/lib/extraction/pdf-text-tier1";
 import type { ExtractedAnalyte, MandatoryDocKey } from "@/types/audit";
-
-export { reconcileDocumentClaims, reconcileInputUsages } from "@/lib/extraction/claim-input-reconciler";
 
 function buildFileIndex(tier1Docs: Tier1ExtractedDoc[]) {
   const serverFileByDocId = new Map<string, { fileName: string; docType: MandatoryDocKey }>(
@@ -191,19 +189,19 @@ function passesDoc04ContentGates(
   }
   return (
     !opts.checkDigitalTrace ||
-    hasDoc04DigitalContentTrace(
-      opts.doc04Flat,
+    hasDoc04DigitalContentTrace({
+      doc04Flat: opts.doc04Flat,
       canon,
-      reading.rawStatus,
-      reading.val,
-      opts.detAnalytesMap,
-      opts.detGlobalNdSummary
-    )
+      status: reading.rawStatus,
+      val: reading.val,
+      detAnalytesMap: opts.detAnalytesMap,
+      detGlobalNdOk: opts.detGlobalNdSummary,
+    })
   );
 }
 
-function applySingleGeminiLabItem(
-  item: GeminiLabItem,
+interface LabItemApplyParams {
+  item: GeminiLabItem;
   opts: {
     doc04Id: string;
     doc04Base: string;
@@ -213,11 +211,14 @@ function applySingleGeminiLabItem(
     doc04Flat: string;
     detAnalytesMap: Record<CanonicalAnalyteKey, number>;
     detGlobalNdSummary: boolean;
-  },
-  mergedAnalytesMap: Record<CanonicalAnalyteKey, number>,
-  geminiExplicitKeys: Set<CanonicalAnalyteKey>,
-  disagreements: string[]
-): boolean {
+  };
+  mergedAnalytesMap: Record<CanonicalAnalyteKey, number>;
+  geminiExplicitKeys: Set<CanonicalAnalyteKey>;
+  disagreements: string[];
+}
+
+function applySingleGeminiLabItem(params: LabItemApplyParams): boolean {
+  const { item, opts, mergedAnalytesMap, geminiExplicitKeys, disagreements } = params;
   const canon = extractGeminiItemCanonKey(item);
   if (!canon) return false;
   const reading = parseValidatedReadingValue(item);
@@ -268,9 +269,9 @@ export function reconcileLabAnalytesFromGemini(params: {
   const checkDigitalTrace = !doc04IsScanned && Boolean(doc04?.isDigitalText);
 
   for (const item of labCandidateSource?.labAnalytesUgKg ?? []) {
-    const found = applySingleGeminiLabItem(
+    const found = applySingleGeminiLabItem({
       item,
-      {
+      opts: {
         doc04Id,
         doc04Base,
         nonDoc04Names,
@@ -282,8 +283,8 @@ export function reconcileLabAnalytesFromGemini(params: {
       },
       mergedAnalytesMap,
       geminiExplicitKeys,
-      disagreements
-    );
+      disagreements,
+    });
     if (found) geminiFoundLabEvidence = true;
   }
 
@@ -306,69 +307,17 @@ export function buildFinalLabAnalytes(
   doc04Name: string
 ): ExtractedAnalyte[] {
   const detExplicit = (key: string) => detLabAnalytes.find((a) => a.key === key)?.explicitlyPrinted ?? false;
-  const rows: ExtractedAnalyte[] = [
-    {
-      key: "chloramphenicol",
-      name: "Chloramphenicol",
-      measuredUgKg: mergedAnalytesMap.chloramphenicol,
-      explicitlyPrinted:
-        detExplicit("chloramphenicol") ||
-        geminiExplicitKeys.has("chloramphenicol") ||
-        mergedAnalytesMap.chloramphenicol > 0,
-      sourceFile: doc04Name,
-      pageCitation: `${doc04Name} · Lab Residue Table`,
-    },
-    {
-      key: "aoz",
-      name: "Nitrofurans (AOZ/AMOZ/AHD/SEM)",
-      measuredUgKg: mergedAnalytesMap.nitrofurans,
-      explicitlyPrinted:
-        detExplicit("aoz") ||
-        geminiExplicitKeys.has("nitrofurans") ||
-        geminiExplicitKeys.has("aoz") ||
-        mergedAnalytesMap.nitrofurans > 0,
-      sourceFile: doc04Name,
-      pageCitation: `${doc04Name} · Lab Residue Table`,
-    },
-    {
-      key: "malachite_green",
-      name: "Malachite Green / LMG",
-      measuredUgKg: mergedAnalytesMap.malachite_green,
-      explicitlyPrinted:
-        detExplicit("malachite_green") ||
-        geminiExplicitKeys.has("malachite_green") ||
-        mergedAnalytesMap.malachite_green > 0,
-      sourceFile: doc04Name,
-      pageCitation: `${doc04Name} · Lab Residue Table`,
-    },
-    {
-      key: "oxytetracycline",
-      name: "Oxytetracycline",
-      measuredUgKg: mergedAnalytesMap.oxytetracycline,
-      explicitlyPrinted:
-        detExplicit("oxytetracycline") ||
-        geminiExplicitKeys.has("oxytetracycline") ||
-        mergedAnalytesMap.oxytetracycline > 0,
-      sourceFile: doc04Name,
-      pageCitation: `${doc04Name} · Lab Residue Table`,
-    },
-  ];
-  const extras: Array<[CanonicalAnalyteKey, string, number]> = [
-    ["enrofloxacin", "Enrofloxacin", mergedAnalytesMap.enrofloxacin],
-    ["ciprofloxacin", "Ciprofloxacin", mergedAnalytesMap.ciprofloxacin],
-    ["sulfonamides", "Sulfonamides", mergedAnalytesMap.sulfonamides],
-  ];
-  for (const [key, label, val] of extras) {
-    if (val > 0) {
-      rows.push({
-        key,
-        name: label,
-        measuredUgKg: val,
-        explicitlyPrinted: true,
-        sourceFile: doc04Name,
-        pageCitation: `${doc04Name} · Lab Residue Table`,
-      });
-    }
-  }
-  return rows;
+  return buildExtractedAnalyteRows({
+    analytesMap: mergedAnalytesMap,
+    doc04FileName: doc04Name,
+    citationSuffix: "Lab Residue Table",
+    includeZeroExplicitExtras: false,
+    isExplicitKey: (outputKey, mapKey, val) =>
+      outputKey === "aoz"
+        ? detExplicit("aoz") ||
+          geminiExplicitKeys.has("nitrofurans") ||
+          geminiExplicitKeys.has("aoz") ||
+          val > 0
+        : detExplicit(outputKey) || geminiExplicitKeys.has(mapKey) || val > 0,
+  });
 }

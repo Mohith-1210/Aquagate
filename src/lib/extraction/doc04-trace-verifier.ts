@@ -117,6 +117,7 @@ const MEASURED_CONC_RX =
 const MEASURED_UNIT_RX =
   /(?<![<≤.\d])(\d+\.\d+|\d+)\s*(?:(µg|ug|mcg)\s*\/\s*kg\b|(ppb)\b|(mg)\s*\/\s*kg\b|(ppm)\b)/gi;
 const ROW_BOUNDARY_RX = /(?:[;|)\r\n]|\b(?:non-compliant|compliant|pass|fail)\b)/gi;
+const ND_BEFORE_RX = /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i;
 
 function findNextOtherIndex(slice: string, otherAnalyteSpecs: DigitalAnalyteSpec[]): number {
   let earliest = -1;
@@ -129,32 +130,23 @@ function findNextOtherIndex(slice: string, otherAnalyteSpecs: DigitalAnalyteSpec
   return earliest;
 }
 
-function hasNdEvidenceNearMatch(
-  doc04Flat: string,
-  match: RegExpMatchArray,
-  canon: CanonicalAnalyteKey,
-  otherAnalyteSpecs: DigitalAnalyteSpec[]
-): boolean {
-  const start = match.index ?? 0;
-  let after = doc04Flat.slice(start + match[0].length, start + match[0].length + 75);
-  const nextOtherIdx = findNextOtherIndex(after, otherAnalyteSpecs);
-  if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
-
+function hasNdFollowingMatch(after: string): boolean {
   const ndAfter = after.match(ND_TOKEN_RX);
-  if (ndAfter && typeof ndAfter.index === "number") {
-    const beforeNd = after.slice(0, ndAfter.index);
-    const hasPriorConc = Array.from(beforeNd.matchAll(MEASURED_CONC_RX)).some((cm) => {
-      const cIdx = cm.index ?? 0;
-      const lead = beforeNd.slice(Math.max(0, cIdx - 18), cIdx);
-      return !/\b(?:mrl|rpa|limit|max|std|standard|threshold|lod|loq)\s*[:(]?\s*$/i.test(lead);
-    });
-    if (!hasPriorConc && !/\/\s*$/i.test(beforeNd.trimEnd())) return true;
-  }
+  if (!ndAfter || typeof ndAfter.index !== "number") return false;
+  const beforeNd = after.slice(0, ndAfter.index);
+  const hasPriorConc = Array.from(beforeNd.matchAll(MEASURED_CONC_RX)).some((cm) => {
+    const cIdx = cm.index ?? 0;
+    const lead = beforeNd.slice(Math.max(0, cIdx - 18), cIdx);
+    return !/\b(?:mrl|rpa|limit|max|std|standard|threshold|lod|loq)\s*[:(]?\s*$/i.test(lead);
+  });
+  return !hasPriorConc && !/\/\s*$/i.test(beforeNd.trimEnd());
+}
 
-  const beforeRaw = doc04Flat.slice(Math.max(0, start - 36), start);
+function hasNdPrecedingMatch(doc04Flat: string, matchStart: number, canon: CanonicalAnalyteKey): boolean {
+  const beforeRaw = doc04Flat.slice(Math.max(0, matchStart - 36), matchStart);
   const boundMatches = Array.from(
     beforeRaw.matchAll(
-      /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µg|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
+      /(?:[;|)]|\b(?:non-compliant|compliant|pass|fail)\b|(?:µ|ug|mg|ppb|ppm)\s*\/\s*kg\b)/gi
     )
   );
   const lastBound = boundMatches.at(-1);
@@ -162,9 +154,7 @@ function hasNdEvidenceNearMatch(
     lastBound && typeof lastBound.index === "number"
       ? beforeRaw.slice(lastBound.index + lastBound[0].length)
       : beforeRaw;
-  const ndBeforeToken = sameRowBefore.match(
-    /\bn\. ?d\.(?!\w)|\b(?:not\s+detected|nd|absent|nil|negative)\b/i
-  );
+  const ndBeforeToken = sameRowBefore.match(ND_BEFORE_RX);
   if (!ndBeforeToken || typeof ndBeforeToken.index !== "number") return false;
 
   const prefixBeforeNd = sameRowBefore.slice(0, ndBeforeToken.index);
@@ -178,13 +168,42 @@ function hasNdEvidenceNearMatch(
   );
 }
 
-function hasNumericEvidenceNearMatch(
+function hasNdEvidenceNearMatch(params: {
+  doc04Flat: string;
+  match: RegExpMatchArray;
+  canon: CanonicalAnalyteKey;
+  otherAnalyteSpecs: DigitalAnalyteSpec[];
+}): boolean {
+  const { doc04Flat, match, canon, otherAnalyteSpecs } = params;
+  const start = match.index ?? 0;
+  let after = doc04Flat.slice(start + match[0].length, start + match[0].length + 75);
+  const nextOtherIdx = findNextOtherIndex(after, otherAnalyteSpecs);
+  if (nextOtherIdx > 3) after = after.slice(0, nextOtherIdx);
+  return hasNdFollowingMatch(after) || hasNdPrecedingMatch(doc04Flat, start, canon);
+}
+
+function hitBelongsToPrecedingAnalyte(
   doc04Flat: string,
-  match: RegExpMatchArray,
-  val: number,
-  tolerance: number,
+  absHitStart: number,
   otherAnalyteSpecs: DigitalAnalyteSpec[]
 ): boolean {
+  const precedeCtx = doc04Flat.slice(Math.max(0, absHitStart - 60), absHitStart);
+  const lastBound = Array.from(precedeCtx.matchAll(ROW_BOUNDARY_RX)).at(-1);
+  const afterBound =
+    lastBound && typeof lastBound.index === "number"
+      ? precedeCtx.slice(lastBound.index + lastBound[0].length)
+      : precedeCtx;
+  return otherAnalyteSpecs.some((s) => s.testRx.test(afterBound));
+}
+
+function hasNumericEvidenceNearMatch(params: {
+  doc04Flat: string;
+  match: RegExpMatchArray;
+  val: number;
+  tolerance: number;
+  otherAnalyteSpecs: DigitalAnalyteSpec[];
+}): boolean {
+  const { doc04Flat, match, val, tolerance, otherAnalyteSpecs } = params;
   const start = match.index ?? 0;
   const winStart = Math.max(0, start - 20);
   let after = doc04Flat.slice(start + match[0].length, start + match[0].length + 75);
@@ -196,15 +215,11 @@ function hasNumericEvidenceNearMatch(
   for (const hit of localRow.matchAll(MEASURED_UNIT_RX)) {
     const hitIdx = hit.index ?? 0;
     if (isLimitOrNdMatch(localRow, hitIdx, hit[0].length)) continue;
-    if (hitIdx < before.length) {
-      const absHitStart = winStart + hitIdx;
-      const precedeCtx = doc04Flat.slice(Math.max(0, absHitStart - 60), absHitStart);
-      const lastBound = Array.from(precedeCtx.matchAll(ROW_BOUNDARY_RX)).at(-1);
-      const afterBound =
-        lastBound && typeof lastBound.index === "number"
-          ? precedeCtx.slice(lastBound.index + lastBound[0].length)
-          : precedeCtx;
-      if (otherAnalyteSpecs.some((s) => s.testRx.test(afterBound))) continue;
+    if (
+      hitIdx < before.length &&
+      hitBelongsToPrecedingAnalyte(doc04Flat, winStart + hitIdx, otherAnalyteSpecs)
+    ) {
+      continue;
     }
     const numVal = Number(hit[1]);
     if (!Number.isFinite(numVal)) continue;
@@ -215,14 +230,15 @@ function hasNumericEvidenceNearMatch(
 }
 
 /** Verifies that a model-reported reading on a digital Doc 04 genuinely traces to Doc 04's own extracted text. */
-export function hasDoc04DigitalContentTrace(
-  doc04Flat: string,
-  canon: CanonicalAnalyteKey,
-  status: string | undefined,
-  val: number,
-  detAnalytesMap: Record<CanonicalAnalyteKey, number>,
-  detGlobalNdOk: boolean
-): boolean {
+export function hasDoc04DigitalContentTrace(params: {
+  doc04Flat: string;
+  canon: CanonicalAnalyteKey;
+  status: string | undefined;
+  val: number;
+  detAnalytesMap: Record<CanonicalAnalyteKey, number>;
+  detGlobalNdOk: boolean;
+}): boolean {
+  const { doc04Flat, canon, status, val, detAnalytesMap, detGlobalNdOk } = params;
   if (!doc04Flat) return false;
   const spec = DIGITAL_DOC04_ANALYTE_SPECS.find((s) => s.key === canon);
   if (!spec) return false;
@@ -237,16 +253,17 @@ export function hasDoc04DigitalContentTrace(
   if (status === "nd" || (val === 0 && status !== "numeric")) {
     if (readAnalyteRecord(detAnalytesMap, canon) > 0) return false;
     if (!hasAnalyteMention) return detGlobalNdOk;
-    const foundNd = analyteMatches.some((m) =>
-      hasNdEvidenceNearMatch(doc04Flat, m, canon, otherAnalyteSpecs)
+    return (
+      analyteMatches.some((match) =>
+        hasNdEvidenceNearMatch({ doc04Flat, match, canon, otherAnalyteSpecs })
+      ) || detGlobalNdOk
     );
-    return foundNd || detGlobalNdOk;
   }
 
   if (!hasAnalyteMention) return false;
   const tolerance = Math.max(1e-6, val * 1e-4);
-  return analyteMatches.some((m) =>
-    hasNumericEvidenceNearMatch(doc04Flat, m, val, tolerance, otherAnalyteSpecs)
+  return analyteMatches.some((match) =>
+    hasNumericEvidenceNearMatch({ doc04Flat, match, val, tolerance, otherAnalyteSpecs })
   );
 }
 
@@ -260,16 +277,32 @@ function parseFieldSingleDateIso(rawSegment: string): string | undefined {
   return normalizeDateToIso(`${monFirst[2]} ${monFirst[1]} ${monFirst[3]}`);
 }
 
+const DATE_STOP_BOUNDARY_PATTERNS: ReadonlyArray<RegExp> = [
+  /\b(?:sample\s+collection|sample\s+collected|sample\s+date|sampled|sampling|collection)\b/i,
+  /\b(?:certificate\s+no|certificate\s+id|certificate\s+issue|issued\s+date|issued\s+on|issue\s+date|issued)\b/i,
+  /\b(?:certified\s+date|certified\s+on|certified|date\s+of\s+issue|date\s+of\s+sampling|report\s+date|report\s+no)\b/i,
+  /\b(?:harvest|planned|actual|lot|pond|farm|species|quantity|biomass|weight|net|gross)\b/i,
+  /\b(?:testing\s+lab|laboratory|analyte|parameter|method|limit|mrl|status)\b/i,
+  /[|;\r\n]/,
+];
+
+function findEarliestDateStopIndex(slice: string): number {
+  let earliest = -1;
+  for (const rx of DATE_STOP_BOUNDARY_PATTERNS) {
+    const hit = rx.exec(slice);
+    if (hit && (earliest < 0 || hit.index < earliest)) earliest = hit.index;
+  }
+  return earliest;
+}
+
 /** Verifies digital text explicitly prints `isoDate` inside the matching field before the next label. */
 export function hasDigitalFieldDateTrace(flatText: string, labelRx: RegExp, isoDate: string): boolean {
   if (!flatText || !isoDate) return false;
-  const stopBoundaryRx =
-    /\b(?:sample collection|sample collected|sample date|sampled|sampling|collection|certificate no|certificate id|certificate issue|issued date|issued on|issue date|issued|certified date|certified on|certified|date of issue|date of sampling|report date|report no|harvest|planned|actual|lot|pond|farm|species|quantity|biomass|weight|net|gross|testing lab|laboratory|analyte|parameter|method|limit|mrl|status)\b|[|;\r\n]/i;
   for (const lbl of flatText.matchAll(labelRx)) {
     const start = (lbl.index ?? 0) + lbl[0].length;
     let slice = flatText.slice(start, start + 55);
-    const stopHit = slice.match(stopBoundaryRx);
-    if (stopHit && typeof stopHit.index === "number") slice = slice.slice(0, stopHit.index);
+    const stopIdx = findEarliestDateStopIndex(slice);
+    if (stopIdx >= 0) slice = slice.slice(0, stopIdx);
     if (parseFieldSingleDateIso(slice) === isoDate) return true;
   }
   return false;

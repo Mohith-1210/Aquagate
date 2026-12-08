@@ -1,6 +1,9 @@
 /** @module extraction — 3-tier pre-harvest PDF/OCR extraction, slot classification & zero-fabrication trace verification. */
+import { GLOBAL_ND_SUMMARY_RX } from "@/lib/extraction/analyte-parser";
+import { reconcileDocumentClaims, reconcileInputUsages } from "@/lib/extraction/claim-input-reconciler";
 import {
   diffCalendarDays,
+  formatInputUsageSummaries,
   normalizeDateToIso,
   normalizeExtractedText,
   parseLotDossierDeterministic,
@@ -21,8 +24,6 @@ import {
 import {
   buildFinalLabAnalytes,
   hydrateInputsAndClaimsFromServer,
-  reconcileDocumentClaims,
-  reconcileInputUsages,
   reconcileLabAnalytesFromGemini,
 } from "@/lib/extraction/pdf-dossier-reconciler";
 import {
@@ -32,7 +33,6 @@ import {
 } from "@/lib/extraction/extraction-cache";
 import {
   extractAllDocsTier1Concurrent,
-  extractDocumentTextTier1,
   type ExtractedDocBufferEntry,
   type ThreeTierExtractionFailure,
   type ThreeTierExtractionOutcome,
@@ -40,7 +40,7 @@ import {
 } from "@/lib/extraction/pdf-text-tier1";
 import type { ExtractedLotData } from "@/types/audit";
 
-export { extractDocumentTextTier1, type ExtractedDocBufferEntry };
+export type { ExtractedDocBufferEntry };
 
 function resolveHarvestDateWithTrace(
   det: DeterministicDossierResult,
@@ -66,13 +66,14 @@ function resolveHarvestDateWithTrace(
   };
 }
 
-function verifyDoc04FieldDate(
-  rawDate: string | null | undefined,
-  labelRx: RegExp,
-  doc04: Tier1ExtractedDoc | undefined,
-  doc04Flat: string,
-  doc04IsScanned: boolean
-): string | undefined {
+function verifyDoc04FieldDate(params: {
+  rawDate: string | null | undefined;
+  labelRx: RegExp;
+  doc04: Tier1ExtractedDoc | undefined;
+  doc04Flat: string;
+  doc04IsScanned: boolean;
+}): string | undefined {
+  const { rawDate, labelRx, doc04, doc04Flat, doc04IsScanned } = params;
   const iso = normalizeDateToIso(rawDate ?? undefined);
   if (!iso) return undefined;
   if (doc04IsScanned || !doc04?.isDigitalText) return iso;
@@ -100,20 +101,26 @@ function resolveEphtIssueAndSampleDates(params: {
     harvestDateVerified,
   } = params;
   const doc04Source = doc04IsScanned ? geminiDoc04Isolated : gemini;
-  const geminiIssue = verifyDoc04FieldDate(
-    doc04Source?.ephtIssueDate,
-    ISSUE_DATE_LABEL_RX,
+  const geminiIssue = verifyDoc04FieldDate({
+    rawDate: doc04Source?.ephtIssueDate,
+    labelRx: ISSUE_DATE_LABEL_RX,
     doc04,
     doc04Flat,
-    doc04IsScanned
-  );
+    doc04IsScanned,
+  });
   const detIssue = det.hasExplicitIssueDate ? det.extracted.ephtIssueDate : "";
   const ephtIssueDate = detIssue || geminiIssue || "";
   const ephtIssueDateVerified = harvestDateVerified && Boolean(ephtIssueDate);
   const ePhtAgeDays = ephtIssueDateVerified ? diffCalendarDays(resolvedHarvestDate, ephtIssueDate) : -1;
   const ephtSampleDate =
     det.extracted.ephtSampleDate ??
-    verifyDoc04FieldDate(doc04Source?.ephtSampleDate, SAMPLE_DATE_LABEL_RX, doc04, doc04Flat, doc04IsScanned);
+    verifyDoc04FieldDate({
+      rawDate: doc04Source?.ephtSampleDate,
+      labelRx: SAMPLE_DATE_LABEL_RX,
+      doc04,
+      doc04Flat,
+      doc04IsScanned,
+    });
 
   return { ephtIssueDate, ephtIssueDateVerified, ePhtAgeDays, ephtSampleDate };
 }
@@ -137,17 +144,6 @@ function resolveExtractionTonnage(det: DeterministicDossierResult, gemini: Gemin
 
 function pickPrimaryField(detVal: string, placeholder: string, geminiVal: string | null | undefined): string {
   return detVal !== placeholder ? detVal : geminiVal || detVal;
-}
-
-function formatInputsSummary(inputsArr: ExtractedLotData["inputsUsed"], fallback: string[]): string[] {
-  if (inputsArr.length === 0) return fallback;
-  return inputsArr.map((i) => {
-    const dPart = i.applicationDateVerified === false ? "Date unverified" : `Applied: ${i.applicationDate}`;
-    const hasWd = Boolean(i.withdrawalDays && i.withdrawalDays < 999);
-    const est = i.withdrawalDaysVerified === false ? " est." : "";
-    const wPart = hasWd ? `, ${i.withdrawalDays}d${est} WD` : "";
-    return `${i.name} (${dPart}${wPart})`;
-  });
 }
 
 function resolveCoreLotFields(det: DeterministicDossierResult, gemini: GeminiParsedResponse | null) {
@@ -262,7 +258,7 @@ function assembleFinalExtractedLot(params: {
     ...resolveLabCertificateMeta(det, doc04Meta, gemini),
     ...ephtDates,
     inputsUsed: inputsArr,
-    inputsAndDates: formatInputsSummary(inputsArr, det.extracted.inputsAndDates),
+    inputsAndDates: formatInputUsageSummaries(inputsArr, det.extracted.inputsAndDates),
     labAnalytesUgKg,
     samplingLeadDays: Math.max(0, ephtDates.ePhtAgeDays),
     harvestDate,
@@ -329,10 +325,7 @@ function buildDoc04VerificationMeta(tier1Docs: Tier1ExtractedDoc[], doc04: Tier1
     tier1Docs.filter((d) => d.docType !== "mpeda_epht").map((d) => d.file.name.trim().toLowerCase())
   );
   const doc04Flat = doc04 ? normalizeExtractedText(doc04.extractedText).flatText : "";
-  const detGlobalNdSummary =
-    /\b(?:all\s+75\s+caa|all\s+prohibited|antibiotic\s+residues?|banned\s+(?:antibiotics|substances)|chloramphenicol[\s/&]+nitrofurans?)[^.\n]{0,80}\b(?:not\s+detected|nd|absent|nil|negative)\b/i.test(
-      doc04Flat
-    );
+  const detGlobalNdSummary = GLOBAL_ND_SUMMARY_RX.test(doc04Flat);
   return { doc04Id, nonDoc04Names, doc04Flat, detGlobalNdSummary };
 }
 
