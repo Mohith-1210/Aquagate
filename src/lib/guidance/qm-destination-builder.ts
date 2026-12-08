@@ -88,6 +88,34 @@ function buildClearedDestinationResult(audit: AuditRunResult, ctx: QmBriefContex
   };
 }
 
+function formatAllMarketsHoldExplanation(ctx: QmBriefContext, timeline: SafeHarvestTimeline): string {
+  const delayDays = timeline.daysShort;
+  const safeDate = formatDateHuman(timeline.earliestSafeHarvestDate);
+  if (ctx.hasVerifiedDocWithdrawal) {
+    return `Doc 03 confirms the ${timeline.withdrawalDays}-day ${timeline.drugName} withdrawal period does not complete until ${formatDateHuman(timeline.withdrawalCompleteDate)}. Shipment to all markets must hold ${delayDays} days until ${safeDate} and pass a post-withdrawal laboratory retest + fresh MPEDA e-PHT before export.`;
+  }
+  if (!ctx.hasInferredTimelineEstimate) {
+    return `Estimated residue clearance hold requires waiting ${delayDays} days until ${safeDate} followed by a passing post-withdrawal laboratory retest and fresh MPEDA e-PHT before harvest dispatch.`;
+  }
+  return !ctx.appDateVerified && ctx.wdVerified
+    ? `Doc 03 references ${timeline.drugName} with a printed ${timeline.withdrawalDays}-day withdrawal period, but the application date could not be extracted. Using a conservative estimated baseline, hold all markets ~${delayDays} days until ${safeDate} (or confirm the exact dosing date) and pass a post-withdrawal laboratory retest before dispatch.`
+    : `Doc 03 references ${timeline.drugName} without complete date or withdrawal-period fields. Using conservative estimated defaults (${timeline.withdrawalDays}-day withdrawal), hold all markets ~${delayDays} days until ${safeDate} (or confirm exact Doc 03 dosing dates) and pass a post-withdrawal laboratory retest before dispatch.`;
+}
+
+function buildAllMarketsHoldWdStep(ctx: QmBriefContext, timeline: SafeHarvestTimeline): string[] {
+  if (ctx.hasVerifiedDocWithdrawal) {
+    return [
+      `Complete the mandatory ${timeline.withdrawalDays}-day ${timeline.drugName} withdrawal ending ${formatDateHuman(timeline.withdrawalCompleteDate)}.`,
+    ];
+  }
+  if (!ctx.hasInferredTimelineEstimate) return [];
+  const stepText =
+    !ctx.appDateVerified && ctx.wdVerified
+      ? `Verify the exact application date for ${timeline.drugName} in Doc 03 farm records (applying Doc 03's printed ${timeline.withdrawalDays}d withdrawal period).`
+      : `Verify the exact ${!ctx.appDateVerified ? "application date and " : ""}label withdrawal period for ${timeline.drugName} in Doc 03 farm records (estimated default: ${timeline.withdrawalDays}d).`;
+  return [stepText];
+}
+
 function buildAllMarketsHoldResult(
   audit: AuditRunResult,
   ctx: QmBriefContext,
@@ -102,28 +130,9 @@ function buildAllMarketsHoldResult(
       : timeline.earliestSafeHarvestDate
   );
   const heldList = audit.markets.map((m) => m.name).join(", ");
-
-  let explanation = `Estimated residue clearance hold requires waiting ${delayDays} days until ${safeDate} followed by a passing post-withdrawal laboratory retest and fresh MPEDA e-PHT before harvest dispatch.`;
-  if (ctx.hasVerifiedDocWithdrawal) {
-    explanation = `Doc 03 confirms the ${timeline.withdrawalDays}-day ${timeline.drugName} withdrawal period does not complete until ${formatDateHuman(timeline.withdrawalCompleteDate)}. Shipment to all markets must hold ${delayDays} days until ${safeDate} and pass a post-withdrawal laboratory retest + fresh MPEDA e-PHT before export.`;
-  } else if (ctx.hasInferredTimelineEstimate) {
-    explanation =
-      !ctx.appDateVerified && ctx.wdVerified
-        ? `Doc 03 references ${timeline.drugName} with a printed ${timeline.withdrawalDays}-day withdrawal period, but the application date could not be extracted. Using a conservative estimated baseline, hold all markets ~${delayDays} days until ${safeDate} (or confirm the exact dosing date) and pass a post-withdrawal laboratory retest before dispatch.`
-        : `Doc 03 references ${timeline.drugName} without complete date or withdrawal-period fields. Using conservative estimated defaults (${timeline.withdrawalDays}-day withdrawal), hold all markets ~${delayDays} days until ${safeDate} (or confirm exact Doc 03 dosing dates) and pass a post-withdrawal laboratory retest before dispatch.`;
-  }
-
-  const wdStep = ctx.hasVerifiedDocWithdrawal
-    ? [
-        `Complete the mandatory ${timeline.withdrawalDays}-day ${timeline.drugName} withdrawal ending ${formatDateHuman(timeline.withdrawalCompleteDate)}.`,
-      ]
-    : ctx.hasInferredTimelineEstimate
-      ? [
-          !ctx.appDateVerified && ctx.wdVerified
-            ? `Verify the exact application date for ${timeline.drugName} in Doc 03 farm records (applying Doc 03's printed ${timeline.withdrawalDays}d withdrawal period).`
-            : `Verify the exact ${!ctx.appDateVerified ? "application date and " : ""}label withdrawal period for ${timeline.drugName} in Doc 03 farm records (estimated default: ${timeline.withdrawalDays}d).`,
-        ]
-      : [];
+  const dateClause = ctx.hasInferredTimelineEstimate
+    ? `Doc 03 dosing logs are verified (est. ${safeDate})`
+    : `${safeDate} (${delayDays} days delay)`;
 
   return {
     destination: {
@@ -133,11 +142,11 @@ function buildAllMarketsHoldResult(
         ? "NONE on planned date (mandatory antibiotic withdrawal incomplete)"
         : "NONE on planned date (pending confirmed withdrawal / clearance)",
       blockedMarketsLabel: `Held until ${safeDate}: ${heldList}`,
-      explanation,
+      explanation: formatAllMarketsHoldExplanation(ctx, timeline),
     },
     nextSteps: [
-      `Hold pond harvest for ${audit.extracted.pondNumber} (${audit.lotId}) across all markets until ${ctx.hasInferredTimelineEstimate ? `Doc 03 dosing logs are verified (est. ${safeDate})` : `${safeDate} (${delayDays} days delay)`}.`,
-      ...wdStep,
+      `Hold pond harvest for ${audit.extracted.pondNumber} (${audit.lotId}) across all markets until ${dateClause}.`,
+      ...buildAllMarketsHoldWdStep(ctx, timeline),
       `Reserve verification MPEDA e-PHT booking from ${bookingText}, with pond-side sample collection on or after withdrawal completion (${collectText}) before netting.`,
       "Authorize packing and export dispatch ONLY after passing post-withdrawal laboratory MRL retest and clean e-PHT clearance.",
     ],

@@ -1,5 +1,5 @@
-import rules from "@/data/regulatory-rules.json";
 import { CAA_BANNED_NAME_RX } from "@/lib/compliance/caa-ban-registry";
+import { OTC_LIMITS_UG_KG, WITHDRAWAL_DAYS } from "@/lib/compliance/substance-registry";
 import { addDaysIso, diffCalendarDays } from "@/lib/extraction/deterministic-parser";
 import type { ExtractedInputUsage, ExtractedLotData, SafeHarvestTimeline } from "@/types/audit";
 
@@ -29,9 +29,9 @@ export interface SafeHarvestComputation {
 function resolveWithdrawalDaysForInput(inp?: ExtractedInputUsage): number {
   if (inp?.withdrawalDays && inp.withdrawalDays < 999) return inp.withdrawalDays;
   const n = (inp?.name ?? "").toLowerCase();
-  if (n.includes("florfenicol")) return rules.withdrawalPeriodsDays.florfenicol;
-  if (n.includes("sulfa")) return rules.withdrawalPeriodsDays.sulfadimethoxine;
-  return rules.withdrawalPeriodsDays.oxytetracycline ?? 14;
+  if (n.includes("florfenicol")) return WITHDRAWAL_DAYS.florfenicol;
+  if (n.includes("sulfa")) return WITHDRAWAL_DAYS.sulfadimethoxine;
+  return WITHDRAWAL_DAYS.oxytetracycline;
 }
 
 function evaluateSinglePermittedInput(
@@ -160,7 +160,11 @@ export function computeSafeHarvestSchedule(
   const permittedInputs = extracted.inputsUsed.filter((inp) => !CAA_BANNED_NAME_RX.test(inp.name));
   const otcReading = extracted.labAnalytesUgKg.find((a) => a.key === "oxytetracycline")?.measuredUgKg ?? 0;
 
-  if (!harvestDateVerified || caaBannedDetected || (permittedInputs.length === 0 && otcReading <= 100)) {
+  if (
+    !harvestDateVerified ||
+    caaBannedDetected ||
+    (permittedInputs.length === 0 && otcReading <= OTC_LIMITS_UG_KG.euStrictFloor)
+  ) {
     return {
       permittedInputs,
       otcReading,
@@ -186,7 +190,7 @@ export function computeSafeHarvestSchedule(
     });
   }
 
-  if (otcReading > 100) {
+  if (otcReading > OTC_LIMITS_UG_KG.euStrictFloor) {
     return {
       permittedInputs,
       otcReading,

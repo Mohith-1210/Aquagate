@@ -1,6 +1,6 @@
 /** @module compliance — Pure deterministic CAA 75-ban screening, 4-market MRL rules, FDA cache, SHAPHARI & Safe Harvest math. */
-import rules from "@/data/regulatory-rules.json";
 import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_INPUT_SPECS } from "@/lib/compliance/caa-ban-registry";
+import { REGULATORY_TIMING } from "@/lib/compliance/substance-registry";
 import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 import {
   CAA_ORDER_CITATION,
@@ -116,7 +116,7 @@ export function evaluateCompliance(
 ): ComplianceEvaluationResult {
   const bannedFindings = collectBannedFindings(extracted);
   const caaBannedDetected = bannedFindings.length > 0;
-  const ephtMaxDays = rules.mpedaShaphari.ePhtMaxValidityDays;
+  const ephtMaxDays = REGULATORY_TIMING.ephtMaxValidityDays;
   const ephtIssueVerified =
     extracted.harvestDateVerified !== false &&
     extracted.ephtIssueDateVerified !== false &&
