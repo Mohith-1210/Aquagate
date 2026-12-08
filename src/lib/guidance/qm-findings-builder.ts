@@ -284,6 +284,33 @@ function appendEmptyPanelFinding(audit: AuditRunResult, findings: QmFindingItem[
   }
 }
 
+function buildOtcExceedanceFinding(params: {
+  audit: AuditRunResult;
+  otcVal: number;
+  harvestDateVerified: boolean;
+  otcPass: ReadonlyArray<(typeof OTC_MARKETS)[number]>;
+  otcFail: ReadonlyArray<(typeof OTC_MARKETS)[number]>;
+}): QmFindingItem {
+  const { audit, otcVal, harvestDateVerified, otcPass, otcFail } = params;
+  const passPhrase =
+    otcPass.length > 0
+      ? `Compliant for ${otcPass.map((m) => `${m.label} (≤${m.limit} µg/kg)`).join(" and ")}, but exceeds`
+      : "Exceeds all market thresholds for";
+  const failPhrase = otcFail.map((m) => `${m.label} (${m.limit} µg/kg)`).join(" and ");
+  const reportedOnClause =
+    hasVerifiedEphtIssueDate(audit) && audit.extracted.ephtIssueDate
+      ? ` (reported ${formatDateHuman(audit.extracted.ephtIssueDate)} in Doc 04)`
+      : " in Doc 04 Lab Report";
+  const harvestRefClause = harvestDateVerified
+    ? ` for planned harvest ${formatDateHuman(audit.extracted.harvestDate)}`
+    : "";
+  return {
+    title: `Oxytetracycline Exceeds ${otcFail.map((m) => m.label).join(" / ")} MRL (Doc 04 Lab Report)`,
+    detail: `Oxytetracycline measured at ${otcVal.toFixed(1)} µg/kg${reportedOnClause}${harvestRefClause}. ${passPhrase} ${failPhrase}.`,
+    severity: otcPass.length === 0 ? "critical" : "warning",
+  };
+}
+
 function appendOtcAndPanelFindings(
   audit: AuditRunResult,
   otcVal: number,
@@ -294,30 +321,18 @@ function appendOtcAndPanelFindings(
   const otcFail = OTC_MARKETS.filter((m) => otcVal > m.limit);
 
   if (otcVal > 0 && otcFail.length > 0) {
-    const passPhrase =
-      otcPass.length > 0
-        ? `Compliant for ${otcPass.map((m) => `${m.label} (≤${m.limit} µg/kg)`).join(" and ")}, but exceeds`
-        : "Exceeds all market thresholds for";
-    const failPhrase = otcFail.map((m) => `${m.label} (${m.limit} µg/kg)`).join(" and ");
-    const reportedOnClause =
-      hasVerifiedEphtIssueDate(audit) && audit.extracted.ephtIssueDate
-        ? ` (reported ${formatDateHuman(audit.extracted.ephtIssueDate)} in Doc 04)`
-        : " in Doc 04 Lab Report";
-    const harvestRefClause = harvestDateVerified
-      ? ` for planned harvest ${formatDateHuman(audit.extracted.harvestDate)}`
-      : "";
-    findings.push({
-      title: `Oxytetracycline Exceeds ${otcFail.map((m) => m.label).join(" / ")} MRL (Doc 04 Lab Report)`,
-      detail: `Oxytetracycline measured at ${otcVal.toFixed(1)} µg/kg${reportedOnClause}${harvestRefClause}. ${passPhrase} ${failPhrase}.`,
-      severity: otcPass.length === 0 ? "critical" : "warning",
-    });
-  } else if (otcVal > 0) {
+    findings.push(buildOtcExceedanceFinding({ audit, otcVal, harvestDateVerified, otcPass, otcFail }));
+    return otcFail;
+  }
+  if (otcVal > 0) {
     findings.push({
       title: "Permitted Residue Within All Market Limits (Doc 04 Lab Report)",
       detail: `Oxytetracycline measured at ${otcVal.toFixed(1)} µg/kg — at or below USA (2000 µg/kg), EU (100 µg/kg), Japan (200 µg/kg), and China (100 µg/kg) thresholds.`,
       severity: "ok",
     });
-  } else if (findings.length === 0) {
+    return otcFail;
+  }
+  if (findings.length === 0) {
     appendEmptyPanelFinding(audit, findings);
   }
   return otcFail;

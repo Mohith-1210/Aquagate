@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getServerEnv } from "@/lib/security/env";
 import { logger } from "@/lib/security/logger";
 import { checkDailyGeminiQuota, checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -29,7 +30,7 @@ export function guardMutationRouteRequest(params: {
   const { request, route, requestId, rateKeyPrefix, rateLimitMessage } = params;
   const clientIp = getClientIp(request);
 
-  if (process.env.NEXT_PUBLIC_MAINTENANCE_MODE === "true") {
+  if (getServerEnv().maintenanceMode) {
     return {
       clientIp,
       failure: withCorsHeaders(

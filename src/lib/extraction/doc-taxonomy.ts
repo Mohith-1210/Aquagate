@@ -59,6 +59,10 @@ const DOC_KEY_LABELS: Record<MandatoryDocKey, string> = {
   harvest_slip: "Harvest Batch Slip",
 };
 
+function assertNever(value: never): never {
+  throw new Error(`Unexpected mandatory document key: ${String(value)}`);
+}
+
 function getDocKeyLabel(key: MandatoryDocKey): string {
   switch (key) {
     case "caa_farm_id":
@@ -71,6 +75,8 @@ function getDocKeyLabel(key: MandatoryDocKey): string {
       return DOC_KEY_LABELS.mpeda_epht;
     case "harvest_slip":
       return DOC_KEY_LABELS.harvest_slip;
+    default:
+      return assertNever(key);
   }
 }
 
@@ -134,7 +140,8 @@ function advanceSlotDpStep(
     });
     for (let s = 0; s < slotPool.length; s++) {
       if ((mask & (1 << s)) !== 0) continue;
-      const slotKey = slotPool.at(s)!;
+      const slotKey = slotPool.at(s);
+      if (!slotKey) continue;
       const weight = vec.get(slotKey) ?? 0;
       if (weight < MIN_SLOT_EVIDENCE_SCORE) continue;
       upsertDpTransition(nextStates, mask | (1 << s), {
@@ -154,6 +161,25 @@ function advanceSlotDpStep(
   return { compactNext, traceRow };
 }
 
+function pickBestFinalMask(
+  prevStates: Map<number, { score: number; count: number }>,
+  slotCount: number
+): number {
+  let bestMask = 0;
+  let bestScore = -1;
+  let bestCount = -1;
+  for (let mask = 0; mask < 1 << slotCount; mask++) {
+    const st = prevStates.get(mask);
+    if (!st) continue;
+    if (st.score > bestScore || (st.score === bestScore && st.count > bestCount)) {
+      bestScore = st.score;
+      bestCount = st.count;
+      bestMask = mask;
+    }
+  }
+  return bestMask;
+}
+
 function solveOneToOneAssignment(
   effectiveVectors: Array<Map<MandatoryDocKey, number>>,
   recognizedIndices: number[],
@@ -168,26 +194,14 @@ function solveOneToOneAssignment(
     transitionsTable.push(step.traceRow);
   }
 
-  let bestMask = 0;
-  let bestScore = -1;
-  let bestCount = -1;
-  for (let mask = 0; mask < 1 << slotPool.length; mask++) {
-    const st = prevStates.get(mask);
-    if (!st) continue;
-    if (st.score > bestScore || (st.score === bestScore && st.count > bestCount)) {
-      bestScore = st.score;
-      bestCount = st.count;
-      bestMask = mask;
-    }
-  }
-
   const assignmentByDocIdx = new Map<number, MandatoryDocKey | null>();
-  let traceMask = bestMask;
+  let traceMask = pickBestFinalMask(prevStates, slotPool.length);
   for (let i = recognizedIndices.length - 1; i >= 0; i--) {
     const tr = transitionsTable.at(i)?.get(traceMask);
     const slotIdx = tr?.chosenSlot ?? -1;
     const assignedKey = slotIdx >= 0 ? (slotPool.at(slotIdx) ?? null) : null;
-    assignmentByDocIdx.set(recognizedIndices.at(i)!, assignedKey);
+    const docIndex = recognizedIndices.at(i);
+    if (docIndex !== undefined) assignmentByDocIdx.set(docIndex, assignedKey);
     traceMask = tr && tr.parentMask >= 0 ? tr.parentMask : 0;
   }
   return assignmentByDocIdx;
@@ -230,7 +244,10 @@ export function assignOptimalOneToOneSlots(
     );
   }
 
-  const effectiveVectors = recognizedIndices.map((idx) => buildEffectiveScoreVector(items.at(idx)!));
+  const effectiveVectors = recognizedIndices.flatMap((idx) => {
+    const item = items.at(idx);
+    return item ? [buildEffectiveScoreVector(item)] : [];
+  });
   const assignmentByDocIdx = solveOneToOneAssignment(effectiveVectors, recognizedIndices, slotPool);
 
   return items.map((orig, idx) => {

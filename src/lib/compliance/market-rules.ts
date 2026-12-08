@@ -1,4 +1,4 @@
-import rules from "@/data/regulatory-rules.json";
+import { EU_RPA_UG_KG, OTC_LIMITS_UG_KG } from "@/lib/compliance/substance-registry";
 import type { MarketVerdictCard } from "@/types/audit";
 
 export type MarketCode = "USA" | "EU" | "Japan" | "China";
@@ -77,7 +77,7 @@ export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
     nitroCitation: "US FDA Import Alert 16-127 (0.00 µg/kg Zero Tolerance)",
     mgLimit: 0,
     mgCitation: "US FDA Import Alert 16-129 (0.00 µg/kg Unapproved Dye)",
-    otcLimit: rules.markets.USA.mrlsUgKg.oxytetracycline.limit,
+    otcLimit: OTC_LIMITS_UG_KG.USA,
     otcCitation:
       "US FDA Compliance Program 7304.018 (2000 µg/kg tetracycline screening TTL; 21 CFR 556.500 applies to lobster/finfish — verify shrimp import tolerance)",
     requiresEpht20d: false,
@@ -85,13 +85,13 @@ export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
   {
     code: "EU",
     displayName: "EU (EFSA)",
-    capLimit: 0.15,
+    capLimit: EU_RPA_UG_KG.chloramphenicol,
     capCitation: "Commission Reg. (EU) 2019/1871 (Chloramphenicol RPA 0.15 µg/kg)",
-    nitroLimit: 0.5,
+    nitroLimit: EU_RPA_UG_KG.nitrofurans,
     nitroCitation: "Commission Reg. (EU) 2019/1871 (Nitrofurans RPA 0.50 µg/kg)",
-    mgLimit: 0.5,
+    mgLimit: EU_RPA_UG_KG.malachiteGreen,
     mgCitation: "Commission Reg. (EU) 2019/1871 (Malachite Green RPA 0.50 µg/kg)",
-    otcLimit: rules.markets.EU.mrlsUgKg.oxytetracycline.limit,
+    otcLimit: OTC_LIMITS_UG_KG.EU,
     otcCitation: "Commission Reg. (EU) 37/2010 (Oxytetracycline MRL 100 µg/kg)",
     requiresEpht20d: true,
   },
@@ -104,7 +104,7 @@ export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
     nitroCitation: "Japan MHLW Article 26 100% Inspection Order (Nitrofurans ND)",
     mgLimit: 0,
     mgCitation: "Japan MHLW Food Sanitation Act (Malachite Green ND)",
-    otcLimit: rules.markets.Japan.mrlsUgKg.oxytetracycline.limit,
+    otcLimit: OTC_LIMITS_UG_KG.Japan,
     otcCitation: "Japan MHLW Positive List Crustacean OTC MRL (200 µg/kg)",
     requiresEpht20d: false,
   },
@@ -117,7 +117,7 @@ export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
     nitroCitation: "China GB 31650-2019 & GACC Zero Tolerance (Nitrofurans ND)",
     mgLimit: 0,
     mgCitation: "China GB 31650-2019 (Malachite Green ND)",
-    otcLimit: rules.markets.China.mrlsUgKg.oxytetracycline.limit,
+    otcLimit: OTC_LIMITS_UG_KG.China,
     otcCitation: "China GB 31650-2019 & GACC Decree 248 (OTC MRL 100 µg/kg)",
     requiresEpht20d: false,
   },
@@ -126,15 +126,18 @@ export const MARKET_THRESHOLD_SPECS: ReadonlyArray<MarketThresholdSpec> = [
 export const CAA_ORDER_CITATION =
   "CAA Order dated June 3, 2026 (S.O. 1158(E) & S.O. 4338(E) — 75 Prohibited Antimicrobials)";
 
-function formatZeroOrRpaBreach(
-  val: number,
-  limit: number,
-  analyte: string,
-  marketCode: MarketCode,
-  ruleZero: string,
-  ruleRpa: string,
-  citation: string
-): MarketBreachRecord | null {
+interface ZeroOrRpaBreachParams {
+  val: number;
+  limit: number;
+  analyte: string;
+  marketCode: MarketCode;
+  ruleZero: string;
+  ruleRpa: string;
+  citation: string;
+}
+
+function formatZeroOrRpaBreach(params: ZeroOrRpaBreachParams): MarketBreachRecord | null {
+  const { val, limit, analyte, marketCode, ruleZero, ruleRpa, citation } = params;
   if (val <= limit) return null;
   const isZero = limit === 0;
   const limitText = isZero ? "0.00 ND" : `${limit.toFixed(2)} µg/kg`;
@@ -152,33 +155,33 @@ function formatZeroOrRpaBreach(
 
 function collectResidueBreaches(cfg: MarketThresholdSpec, ctx: MarketRuleEvalInput): MarketBreachRecord[] {
   const checks = [
-    formatZeroOrRpaBreach(
-      ctx.capVal,
-      cfg.capLimit,
-      "Chloramphenicol",
-      cfg.code,
-      "ZERO_TOLERANCE_CAP",
-      "EU_RPA_CAP_EXCEEDED",
-      cfg.capCitation
-    ),
-    formatZeroOrRpaBreach(
-      ctx.nitroVal,
-      cfg.nitroLimit,
-      "Nitrofurans",
-      cfg.code,
-      "ZERO_TOLERANCE_NITROFURAN",
-      "EU_RPA_NITROFURAN_EXCEEDED",
-      cfg.nitroCitation
-    ),
-    formatZeroOrRpaBreach(
-      ctx.mgVal,
-      cfg.mgLimit,
-      "Malachite Green",
-      cfg.code,
-      "ZERO_TOLERANCE_MG",
-      "EU_RPA_MG_EXCEEDED",
-      cfg.mgCitation
-    ),
+    formatZeroOrRpaBreach({
+      val: ctx.capVal,
+      limit: cfg.capLimit,
+      analyte: "Chloramphenicol",
+      marketCode: cfg.code,
+      ruleZero: "ZERO_TOLERANCE_CAP",
+      ruleRpa: "EU_RPA_CAP_EXCEEDED",
+      citation: cfg.capCitation,
+    }),
+    formatZeroOrRpaBreach({
+      val: ctx.nitroVal,
+      limit: cfg.nitroLimit,
+      analyte: "Nitrofurans",
+      marketCode: cfg.code,
+      ruleZero: "ZERO_TOLERANCE_NITROFURAN",
+      ruleRpa: "EU_RPA_NITROFURAN_EXCEEDED",
+      citation: cfg.nitroCitation,
+    }),
+    formatZeroOrRpaBreach({
+      val: ctx.mgVal,
+      limit: cfg.mgLimit,
+      analyte: "Malachite Green",
+      marketCode: cfg.code,
+      ruleZero: "ZERO_TOLERANCE_MG",
+      ruleRpa: "EU_RPA_MG_EXCEEDED",
+      citation: cfg.mgCitation,
+    }),
   ];
   const breaches = checks.filter((b): b is MarketBreachRecord => b !== null);
 

@@ -12,6 +12,8 @@ const rateBuckets = new Map<string, SlidingWindowEntry>();
 const dailyGeminiBuckets = new Map<string, DailyQuotaEntry>();
 
 /** Standardized rate-limit & quota check result surfaced in API responses and headers. */
+import { getServerEnv } from "@/lib/security/env";
+
 export interface RateLimitResult {
   allowed: boolean;
   limit: number;
@@ -100,8 +102,7 @@ export function checkRateLimit(key: string, maxRequests = 20, windowMs = 10 * 60
  * default 500 requests/day). Purges previous-day entries before applying capacity checks.
  */
 export function checkDailyGeminiQuota(clientIp: string): RateLimitResult {
-  const parsedCap = Number(process.env.DAILY_GEMINI_CAP ?? process.env.MAX_DAILY_AUDITS ?? 500);
-  const maxDaily = Number.isFinite(parsedCap) && parsedCap > 0 ? Math.floor(parsedCap) : 500;
+  const maxDaily = getServerEnv().dailyGeminiCap;
   const todayUtc = new Date().toISOString().slice(0, 10);
   const existing = dailyGeminiBuckets.get(clientIp);
 

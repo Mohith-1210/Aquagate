@@ -84,7 +84,10 @@ describe("Security primitives, Zod validation & Next.js API route handlers", () 
       headers: { origin: "http://localhost:3000" },
     });
     expect(withCorsHeaders(corsOptionsResponse(sameOriginReq), sameOriginReq).status).toBe(204);
-    expect(safeErrorResponse("/api/audit", "req-1", new Error("bad"), 400, sameOriginReq).status).toBe(400);
+    expect(
+      safeErrorResponse({ route: "/api/audit", requestId: "req-1" }, new Error("bad"), 400, sameOriginReq)
+        .status
+    ).toBe(400);
   });
 
   it("retries transient upstream errors once cleanly inside withTimeoutAndSingleRetry", async () => {

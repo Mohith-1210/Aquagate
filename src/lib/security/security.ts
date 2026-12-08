@@ -1,6 +1,7 @@
 /** @module security — Magic-byte upload validation, CORS & IP trust checks, Zod schemas, rate limits, and redacted telemetry. */
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import { getServerEnv } from "@/lib/security/env";
 import { logger } from "@/lib/security/logger";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per individual upload check
@@ -13,26 +14,29 @@ export function createRequestId(): string {
   return randomUUID();
 }
 
+function resolveProxyHeaderIp(request: Request, allowForwardedChain: boolean): string | null {
+  if (allowForwardedChain) {
+    const fwd = request.headers.get("x-forwarded-for");
+    const rightMostHop = fwd?.split(",").at(-1)?.trim();
+    if (rightMostHop) return rightMostHop;
+  }
+  return request.headers.get("x-real-ip")?.trim() || null;
+}
+
 /**
  * Resolves the caller IP address only from trusted reverse-proxy headers
  * (`x-vercel-forwarded-for` on Vercel deployments or `x-real-ip` / rightmost hop when `TRUST_PROXY=true`).
  * Ignores raw caller-spoofed `x-forwarded-for` values when proxy trust is disabled.
  */
 export function getClientIp(request: Request): string {
-  if (process.env.VERCEL === "1" || process.env.VERCEL === "true") {
+  const env = getServerEnv();
+  if (env.isVercel) {
     const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
     if (vercelIp) return vercelIp;
-    const realIp = request.headers.get("x-real-ip")?.trim();
-    if (realIp) return realIp;
+    return resolveProxyHeaderIp(request, false) ?? "127.0.0.1";
   }
-  if (process.env.TRUST_PROXY === "true") {
-    const fwd = request.headers.get("x-forwarded-for");
-    if (fwd) {
-      const rightMostHop = fwd.split(",").at(-1)?.trim();
-      if (rightMostHop) return rightMostHop;
-    }
-    const realIp = request.headers.get("x-real-ip")?.trim();
-    if (realIp) return realIp;
+  if (env.trustProxy) {
+    return resolveProxyHeaderIp(request, true) ?? "127.0.0.1";
   }
   return "127.0.0.1";
 }
@@ -216,21 +220,11 @@ export function validateUploadedFile(file: File, buffer: Buffer): FileValidation
  * Strict CORS origin check using ALLOWED_ORIGIN env var (never "*").
  */
 function getAllowedOrigins(request: Request): string[] {
-  const allowed = new Set<string>();
+  const env = getServerEnv();
+  const allowed = new Set<string>(env.allowedOrigins);
 
-  const configured = (process.env.ALLOWED_ORIGIN ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  for (const item of configured) {
-    allowed.add(item);
-  }
-
-  // Allow active Vercel deployment & production URLs when running on Vercel
-  for (const vercelHost of [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
-    if (vercelHost?.trim()) {
-      allowed.add(`https://${vercelHost.trim()}`);
-    }
+  for (const vercelHost of env.vercelHosts) {
+    allowed.add(`https://${vercelHost}`);
   }
 
   const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
@@ -298,19 +292,19 @@ export function corsOptionsResponse(request: Request): NextResponse {
  * Safe error formatter: suppresses verbose stack traces & internal details in production.
  */
 export function safeErrorResponse(
-  route: string,
-  requestId: string,
+  context: { route: string; requestId: string },
   err: unknown,
   status = 400,
   request?: Request
 ): NextResponse {
+  const { route, requestId } = context;
   const rawMsg = err instanceof Error ? err.message : "Unknown error";
   logger.error(route, "request_failed", requestId, {
     status,
     message: rawMsg,
   });
 
-  const isProd = process.env.NODE_ENV === "production";
+  const isProd = getServerEnv().isProduction;
   const clientMsg = isProd
     ? "Unable to process request safely. Check your uploaded files and try again."
     : sanitizeText(rawMsg, 220) || "Request failed";

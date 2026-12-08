@@ -1,5 +1,6 @@
 import { extractText } from "unpdf";
 import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
+import { logger } from "@/lib/security/logger";
 import { sanitizePreservingLines } from "@/lib/security/security";
 import type { ExtractedLotData, MandatoryDocKey } from "@/types/audit";
 
@@ -51,7 +52,10 @@ export async function extractUnicodeTextFromPdf(
       text: cleaned,
       totalPages: result.totalPages || 1,
     };
-  } catch {
+  } catch (err) {
+    logger.warn("/api/audit", "unpdf_extract_failed", "pdf-text-tier1", {
+      error: err instanceof Error ? err.message : "unknown_error",
+    });
     return { text: "", totalPages: 0 };
   }
 }

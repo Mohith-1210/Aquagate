@@ -124,16 +124,15 @@ interface AdjacentSearchParams {
 function oppositeNeighborOwnsMeta(params: AdjacentSearchParams): boolean {
   const { lines, adjIdx, dir, adjHasDate, adjHasWd } = params;
   for (let oppOffset = 1; oppOffset <= 3; oppOffset++) {
-    const oppIdx = adjIdx + dir * oppOffset;
-    const oppLine = oppIdx >= 0 ? lines.at(oppIdx) : undefined;
+    const oppLine = lines.at(adjIdx + dir * oppOffset);
     if (oppLine === undefined) return false;
     if (!oppLine.trim()) continue;
     if (lineHasTrackedDrug(oppLine)) {
       return (adjHasDate && !hasLineDateEvidence(oppLine)) || (adjHasWd && !WD_REGEX.test(oppLine));
     }
     if (isSectionBreak(oppLine)) return false;
-    const isMeta = hasLineDateEvidence(oppLine) || WD_REGEX.test(oppLine) || DOSAGE_REGEX.test(oppLine);
-    if (!isMeta) return false;
+    const hasMetaToken = hasLineDateEvidence(oppLine) || WD_REGEX.test(oppLine) || DOSAGE_REGEX.test(oppLine);
+    if (!hasMetaToken) return false;
   }
   return false;
 }
