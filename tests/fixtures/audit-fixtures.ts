@@ -1,7 +1,7 @@
 import type { ExtractedAnalyte, ExtractedLotData } from "@/types/audit";
 
 /** Builds a baseline clean 4-analyte laboratory panel with zero detected residues. */
-export function buildCleanCoreAnalytes(otcUgKg = 0): ExtractedAnalyte[] {
+function buildCleanCoreAnalytes(otcUgKg = 0): ExtractedAnalyte[] {
   return [
     {
       key: "chloramphenicol",
