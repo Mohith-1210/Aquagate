@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/security/logger";
 
-export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per individual upload check
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB per individual upload check
 export const MAX_TOTAL_DOSSIER_BYTES = 4_404_019; // 4.2 MB aggregate cap under Vercel 4.5 MB body ceiling
 export const MAX_FILES_PER_REQUEST = 5;
 
@@ -38,10 +38,16 @@ export function getClientIp(request: Request): string {
 }
 
 function stripUnsafeMarkup(value: string): string {
-  return value
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data):/gi, "")
-    .replace(/on\w+\s*=/gi, "");
+  let previous = "";
+  let sanitized = value;
+  do {
+    previous = sanitized;
+    sanitized = sanitized
+      .replace(/<[^>]*>/g, "")
+      .replace(/(?:javascript|vbscript|data):/gi, "")
+      .replace(/on\w+\s*=/gi, "");
+  } while (sanitized !== previous);
+  return sanitized;
 }
 
 /**

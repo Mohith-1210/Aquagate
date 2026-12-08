@@ -5,11 +5,7 @@ import {
   normalizeDateToIso,
   normalizeExtractedText,
 } from "@/lib/extraction/date-utils";
-import {
-  canonicalizeInputSubstanceName,
-  extractCanonicalInputSubstanceNames,
-  parseInputLogEntries,
-} from "@/lib/extraction/input-log-parser";
+import { extractCanonicalInputSubstanceNames, parseInputLogEntries } from "@/lib/extraction/input-log-parser";
 import {
   extractSecondaryMetadata,
   extractVerifiedTonnageMt,
@@ -20,7 +16,6 @@ import type { ExtractedAnalyte, ExtractedLotData, MandatoryDocKey } from "@/type
 
 export {
   addDaysIso,
-  canonicalizeInputSubstanceName,
   diffCalendarDays,
   extractCanonicalInputSubstanceNames,
   normalizeDateToIso,

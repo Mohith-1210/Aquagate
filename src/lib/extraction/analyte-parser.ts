@@ -29,7 +29,7 @@ export type CanonicalAnalyteKey =
   | "ractopamine"
   | "sulfonamides";
 
-export interface AnalyteParseDetail {
+interface AnalyteParseDetail {
   value: number;
   detected: boolean;
   raw: string;
