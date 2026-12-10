@@ -245,7 +245,7 @@ export interface AuditRunResult {
 }
 
 /** Public verification summary returned strictly when a certificate signature checks out (`VALID`). */
-export interface CertificateVerificationSummary {
+interface CertificateVerificationSummary {
   lotId: string;
   verdict: string;
   issuedAt: string;
@@ -253,7 +253,7 @@ export interface CertificateVerificationSummary {
 }
 
 /** Verification statuses emitted by `POST /api/verify`. */
-export type CertificateVerificationStatus = "VALID" | "TAMPERED" | "UNSIGNED_SERVER" | "MALFORMED";
+type CertificateVerificationStatus = "VALID" | "TAMPERED" | "UNSIGNED_SERVER" | "MALFORMED";
 
 /** Response payload returned by `POST /api/verify`. */
 export interface CertificateVerificationResponse {

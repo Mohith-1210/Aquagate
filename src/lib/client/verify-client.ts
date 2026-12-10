@@ -25,7 +25,7 @@ function resolveSlotIndexByFilename(fileName: string): number | null {
 }
 
 /** Computes a lowercase hexadecimal SHA-256 digest of a browser `File` strictly in memory. */
-export async function computeBrowserFileSha256Hex(file: File): Promise<string> {
+async function computeBrowserFileSha256Hex(file: File): Promise<string> {
   const bytes = await file.arrayBuffer();
   const digest = await window.crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest))
