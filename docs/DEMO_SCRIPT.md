@@ -29,8 +29,10 @@
    - Point out Agent 1 sequentially rendering high-DPI `pdfjs-dist` canvases, auto-scrolling, and locking bounding-box highlights onto detected values (`Chloram-Vet Premix`, `0.22 µg/kg` Chloramphenicol, `2026-11-06` issue date -> `24d` expired age > `20d` MPEDA cap).
 3. Inspect the **`EXPORT BLOCKED`** Verdict Panel:
    - Shows **0 / 4 Export Destinations Cleared** (USA, EU, Japan, China all blocked under CAA June 3, 2026 zero tolerance + EU `0.15 µg/kg` RPA + MPEDA 20-day validity expiration).
+   - Expand **`Evidence and extraction confidence`** (`"verified by two independent methods"` or `"deterministic only"`), click **`View in document`** on Chloramphenicol `0.22 µg/kg` to jump directly to `04_MPEDA_ePHT_Lab_Report.pdf` with bbox highlight.
+   - Optionally upload `samples/lot-06-scanned-lab-report/` (live demo with `GEMINI_API_KEY`) to demonstrate the **`PROVISIONAL`** OCR confirmation gate blocking PDF download until each OCR value is visually confirmed.
    - Expand **`Live US FDA Border Refusals Context`** to show live/cached FDA Import Alerts (`16-124`, `16-127`, `16-129`).
-4. Enter a Quality Manager reviewer ID (e.g. `Dr. R. Nair (MPEDA-QM)`), check the **QA Attestation** box, and click **`Download Final PDF Report`** — inspect the multi-section Compliance Certificate stamped with QA Sign-Off Attestation and SHA-256 Integrity Seal.
+4. Enter a Quality Manager reviewer ID (e.g. `Dr. R. Nair (MPEDA-QM)`), check the **QA Attestation** box, and click **`Download Final PDF Report (Compliance Certificate)`** — inspect the multi-section Compliance Certificate stamped with QA Sign-Off Attestation, Visual Confirmations, and SHA-256 Integrity Seal.
 
 ---
 

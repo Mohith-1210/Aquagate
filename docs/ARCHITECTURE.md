@@ -9,11 +9,11 @@ AquaGate is a four-agent pre-harvest compliance verification pipeline for aquacu
 ```mermaid
 flowchart LR
     U["5 Mandatory Pre-Harvest Docs\n(01 CAA, 02 Hatchery, 03 Log, 04 Lab, 05 Slip)"] --> G["Security & Completeness Gate\n(magic bytes, Zod hints, 5/5 slots)"]
-    G --> A1["Agent 1: 3-Tier Extractor\nunpdf + deterministic parser + Gemini OCR"]
+    G --> A1["Agent 1: 3-Tier Extractor\nunpdf + deterministic parser + Gemini OCR + Provenance Builder"]
     A1 -->|Doc 04 Unreadable| E422["HTTP 422 Zero-Fabrication Block"]
-    A1 -->|Verified Lot Readings| A2["Agent 2: Deterministic Compliance Engine\nIndia CAA 75-Ban + US/EU/JP/CN MRLs + FDA API"]
-    A2 --> A3["Agent 3: Integrity & Safe Harvest Calculator\nCross-doc IDs, 20d e-PHT window, withdrawal offset"]
-    A3 --> A4["Agent 4: Certificate & SHA-256 Builder\n4-agent audit trace + on-demand jsPDF dossier"]
+    A1 -->|Verified Lot Readings + FieldProvenance| A2["Agent 2: Deterministic Compliance Engine\nIndia CAA 75-Ban + US/EU/JP/CN MRLs + FDA API"]
+    A2 --> A3["Agent 3: Integrity & Safe Harvest Calculator\nCross-doc IDs, 20d e-PHT window, withdrawal offset, Confirmation Gate"]
+    A3 --> A4["Agent 4: Certificate & SHA-256 Builder\n4-agent audit trace + on-demand jsPDF dossier + QA Confirmations"]
 ```
 
 ## AI vs. Deterministic Responsibility Boundary

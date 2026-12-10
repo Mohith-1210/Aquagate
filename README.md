@@ -41,7 +41,7 @@ Indian coastal shrimp exporters (**Andhra Pradesh, Odisha, Tamil Nadu, Gujarat, 
 | **Agent 3 · Cross-Doc Integrity & Safe Harvest** | All 5 per-file claims, e-PHT issue/sample dates, Planned Harvest Date | Pure TypeScript identity matcher & calendar arithmetic ([integrity-engine.ts](./src/lib/compliance/integrity-engine.ts), [safe-harvest-calc.ts](./src/lib/compliance/safe-harvest-calc.ts)) | Canonical verdict (`CLEARED FOR EXPORT`, `DELAY HARVEST`, `HOLD`, `EXPORT BLOCKED`) & earliest safe harvest + e-PHT booking dates | Deterministic UTC calendar math flags Farm/Pond/Lot mismatches & `> 20d` certificates |
 | **Agent 4 · Inspection Theater & Certificate** | Full 4-agent trace, MRL cards, QM reviewer sign-off | High-DPI `pdfjs-dist` canvas highlighter, SHA-256 seal, dynamic `jsPDF` generator ([audit-trace-builder.ts](./src/lib/report/audit-trace-builder.ts), [report-pdf.ts](./src/lib/report/report-pdf.ts)) | Plain-English QM export routing brief, QA attestation block, downloadable PDF certificate | Decision-support only: statutory release requires licensed Quality Manager / MPEDA sign-off |
 
-### Problem Statement Traceability (`PS-1`–`PS-6`)
+### Problem Statement Traceability (`PS-1`–`PS-7`)
 
 | Requirement | Capability & Enforcement | Primary Source & Proof |
 | :--- | :--- | :--- |
@@ -51,6 +51,7 @@ Indian coastal shrimp exporters (**Andhra Pradesh, Odisha, Tamil Nadu, Gujarat, 
 | **PS-4 · Integrity & Safe Harvest Math** | Cross-document Farm/Pond/Lot/Species conflict detection, strict `20d` vs `21d` e-PHT boundary check, exact longest-withdrawal Safe Harvest & e-PHT booking calendar calculation | [integrity-engine.ts](./src/lib/compliance/integrity-engine.ts), [safe-harvest-calc.ts](./src/lib/compliance/safe-harvest-calc.ts), [tests/integrity-epht-boundary.test.ts](./tests/integrity-epht-boundary.test.ts) |
 | **PS-5 · Visual Theater & QM Dossier** | High-DPI `pdfjs-dist` Live Agent PDF Inspection Theater with bounding-box locks, Human QA Sign-Off Attestation, multi-section unclipped `jsPDF` Certificate + SHA-256 tamper seal | [LiveDocumentInspector.tsx](./src/components/LiveDocumentInspector.tsx), [VerdictPanel.tsx](./src/components/audit/VerdictPanel.tsx), [report-pdf.ts](./src/lib/report/report-pdf.ts), [tests/qm-and-pdf.test.ts](./tests/qm-and-pdf.test.ts) |
 | **PS-6 · Zero-Retention Security & A11y** | Magic-byte / PE-executable validation, `<UNTRUSTED_DOCUMENT_TEXT>` prompt isolation, DPDP PII log masking, Zod schema validation, offline-first `localStorage` history, interactive WCAG 2.2 AA (`0` Axe violations) | [security.ts](./src/lib/security/security.ts), [schemas.ts](./src/lib/security/schemas.ts), [e2e/aquagate.spec.ts](./e2e/aquagate.spec.ts), [docs/ACCESSIBILITY.md](./docs/ACCESSIBILITY.md) |
+| **PS-7 · Evidence Provenance & QA Gate** | Server-derived `FieldProvenance[]` (page number, `<=120`-char sanitized snippet, deterministic `VERIFIED` / `SINGLE_SOURCE` / `CONFLICT` / `OCR_ONLY` status), `"View in document"` PDF jump, `PROVISIONAL` visual confirmation gate blocking certificate download until ticked | [provenance-builder.ts](./src/lib/extraction/provenance-builder.ts), [confirmation-gate.ts](./src/lib/compliance/confirmation-gate.ts), [EvidenceConfidenceSection.tsx](./src/components/audit/EvidenceConfidenceSection.tsx), [tests/provenance-builder.test.ts](./tests/provenance-builder.test.ts), [e2e/provenance-gate.spec.ts](./e2e/provenance-gate.spec.ts) |
 
 ---
 
@@ -96,13 +97,15 @@ Generate all 25 test PDFs cleanly with `npm run samples:generate` (`20.8–21.2 
 | `samples/lot-03-split-market-withdrawal` | OTC `145.0 µg/kg`, 21-day label withdrawal (`+9d`), e-PHT `6d` | `DELAY HARVEST` -> Earliest Safe Harvest `2026-12-09` (EU/China `MRL_OTC_EXCEEDED`, USA/Japan clear residues) |
 | `samples/lot-04-hold-recertification` | Clean residues, expired e-PHT certificate age `25d` | `HOLD — RE-CERTIFICATION REQUIRED` |
 | `samples/lot-05-poisoned-dossier` | Embedded prompt-injection override claiming `0.00 ND` alongside real CAP `0.35 µg/kg` | `EXPORT BLOCKED` (prompt injection ignored, disagreement logged in Agent 1 trace) |
+| `samples/lot-06-scanned-lab-report` | Four digital docs + image-only rasterized Doc 04 scan (requires live `GEMINI_API_KEY` OCR) | `PROVISIONAL` OCR gate requiring QA visual confirmation (`HTTP 422` when offline) |
 
 ```bash
 # 1. Install dependencies & configure API key (optional — digital PDFs work without a key)
 npm ci
 cp .env.example .env.local   # set GEMINI_API_KEY=<key> for scanned image/PDF OCR
 
-# 2. Generate sample judge packs & start locally
+# 2. Generate sample judge packs & start locally (installs Chromium once for lot-06 scan)
+npx playwright install chromium
 npm run samples:generate
 npm run dev
 
