@@ -182,8 +182,8 @@ test.describe("Evidence Provenance & Manual Confirmation Gate", () => {
     page,
   }) => {
     test.skip(
-      !process.env.GEMINI_API_KEY || !process.env.BASE_URL,
-      "Requires live server URL and GEMINI_API_KEY (local Playwright webServer intentionally clears GEMINI_API_KEY)"
+      !process.env.RUN_LIVE_OCR_E2E || !process.env.GEMINI_API_KEY,
+      "Requires RUN_LIVE_OCR_E2E=1 with live server URL and GEMINI_API_KEY for Doc 04 image OCR"
     );
     await page.addInitScript(() => {
       window.localStorage.setItem("aquagate_docs_guide_dismissed_v1", "true");

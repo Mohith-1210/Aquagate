@@ -120,3 +120,78 @@ export function buildFormDataRequest(urlPath: string, formData: FormData, ip = "
     },
   });
 }
+
+/** Builds a synthetic encrypted PDF containing an `/Encrypt` dictionary token. */
+export function buildEncryptedPdfFile(name = "04_MPEDA_ePHT_Encrypted.pdf"): File {
+  const base = buildPdfBufferFromLines(["SAMPLE ENCRYPTED PLACEHOLDER"]);
+  const patched = Buffer.from(
+    base.toString("latin1").replace("/Type /Catalog", "/Type /Catalog /Encrypt 99 0 R"),
+    "latin1"
+  );
+  return new File([new Uint8Array(patched)], name, { type: "application/pdf" });
+}
+
+/** Builds a synthetic PDF containing a `/JavaScript` active-content dictionary token. */
+export function buildJsActionPdfFile(name = "04_MPEDA_ePHT_Scripted.pdf"): File {
+  const base = buildPdfBufferFromLines(["SAMPLE SCRIPTED PLACEHOLDER"]);
+  const patched = Buffer.from(
+    base
+      .toString("latin1")
+      .replace("/Type /Catalog", "/Type /Catalog /OpenAction << /S /JavaScript /JS (app.alert(1)) >>"),
+    "latin1"
+  );
+  return new File([new Uint8Array(patched)], name, { type: "application/pdf" });
+}
+
+/** Builds a truncated PDF buffer whose stream ends prematurely without `%%EOF`. */
+export function buildTruncatedPdfFile(name = "04_MPEDA_ePHT_Truncated.pdf"): File {
+  const base = buildPdfBufferFromLines(["Chloramphenicol: Not Detected", "Oxytetracycline: 45 ug/kg"]);
+  const half = base.subarray(0, Math.floor(base.length / 2));
+  return new File([new Uint8Array(half)], name, { type: "application/pdf" });
+}
+
+/** Builds a polyglot buffer starting with `%PDF-1.4` and ending with non-PDF HTML/ZIP bytes (no `%%EOF`). */
+export function buildPolyglotPdfFile(name = "04_MPEDA_ePHT_Polyglot.pdf"): File {
+  const bytes = Buffer.from(
+    "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n<html><script>alert(1)</script></html>PK\x03\x04POLYGLOT_TAIL",
+    "latin1"
+  );
+  return new File([new Uint8Array(bytes)], name, { type: "application/pdf" });
+}
+
+/** Builds an uncompressed PDF containing normal visible text plus `<2pt` and off-page hidden text items. */
+export function buildHiddenTextPdfBuffer(visibleLines: string[], hiddenLines: string[]): Buffer {
+  const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const visibleOps = visibleLines
+    .map((line, i) => `BT /F1 11 Tf 45 ${760 - i * 16} Td (${esc(line)}) Tj ET`)
+    .join("\n");
+  const hiddenOps = hiddenLines
+    .map((line, i) =>
+      i % 2 === 0
+        ? `BT /F1 1 Tf 45 ${600 - i * 12} Td (${esc(line)}) Tj ET`
+        : `BT /F1 0.8 Tf 45 ${580 - i * 12} Td (${esc(line)}) Tj ET`
+    )
+    .join("\n");
+  const stream = `${visibleOps}\n${hiddenOps}`;
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    `5 0 obj\n<< /Length ${Buffer.byteLength(stream, "utf8")} >>\nstream\n${stream}\nendstream\nendobj\n`,
+  ];
+
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(out, "utf8"));
+    out += obj;
+  }
+  const xrefOffset = Buffer.byteLength(out, "utf8");
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) {
+    out += `${String(off).padStart(10, "0")} 00000 n \n`;
+  }
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(out, "utf8");
+}
