@@ -17,6 +17,25 @@ flowchart LR
     A4 --> V["Independent /verify Gate\npdfjs-dist code extract -> POST /api/verify (timingSafeEqual) -> SubtleCrypto source hash match"]
 ```
 
+## Live Inspection Theater State Machine (`pdfjs-dist` Coordinate Lockstep)
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    LOADING: LOADING (render canvas + getTextContent + pre-compute boxes & pills)
+    SCANNING: SCANNING (linear rAF beam; reveal box & feed row iff scanY >= box.top)
+    PAGE_DONE: PAGE_DONE (advance page or finish doc)
+    DOC_DONE: DOC_DONE (unmatched/no-box rows unlock; report doc registry)
+    ALL_DONE: ALL_DONE (interactive Show evidence / Escape clear / no-text-layer fallback)
+    IDLE --> LOADING: Start scan / next doc
+    LOADING --> SCANNING: Text layer analyzed (reduced-motion skips to DOC_DONE)
+    SCANNING --> PAGE_DONE: beam reaches bottom
+    PAGE_DONE --> SCANNING: more pages
+    PAGE_DONE --> DOC_DONE: last page
+    DOC_DONE --> LOADING: next slot (1..5)
+    DOC_DONE --> ALL_DONE: all 5 slots inspected
+```
+
 ## AI vs. Deterministic Responsibility Boundary
 
 | Capability                                    | Executor                                | Determinism & Safeguard                                                                |
@@ -31,14 +50,14 @@ flowchart LR
 
 ## Domain Module Organization (`src/lib/`)
 
-| Directory             | Domain Responsibility                                                                                                                                                             | Key Entrypoints                                                                                                                                                |
-| :-------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/extraction/` | Tier-1 `unpdf` text, regex parsers, Gemini OCR client, trace verifier, dossier reconciler                                                                                         | `pdf-extractor.ts`, `deterministic-parser.ts`, `doc-taxonomy.ts`                                                                                               |
-| `src/lib/compliance/` | India CAA 75-drug registry, USA/EU/JP/CN market rules, live FDA client, conflict detector, threshold registry                                                                     | `compliance-engine.ts`, `integrity-engine.ts`, `safe-harvest-calc.ts`, `substance-registry.ts`                                                                 |
-| `src/lib/guidance/`   | Quality Manager plain-English findings, split-market routing, PDF highlight queries                                                                                               | `qm-guidance.ts`, `qm-destination-builder.ts`, `qm-hold-guidance.ts`, `doc-highlight-queries.ts`                                                               |
-| `src/lib/report/`     | Agent 1–4 trace payload builder, SHA-256 seal, multi-page `jsPDF` certificate sections, Page 2 verification code & theme                                                          | `audit-trace-builder.ts`, `report-pdf.ts`, `report-pdf-banner.ts`, `report-pdf-verification.ts`, `report-pdf-theme.ts`                                         |
-| `src/lib/security/`   | Magic-byte & PDF guard scans, CORS guard, HMAC-SHA256 certificate signing, rate limiter, typed Zod env loader, PII-safe structured logger, Zod schemas                            | `security.ts`, `pdf-guards.ts`, `certificate-signing.ts`, `verification-code-parser.ts`, `api-guards.ts`, `env.ts`, `rate-limit.ts`, `logger.ts`, `schemas.ts` |
-| `src/lib/client/`     | Browser classification batches, `/api/audit` submitter, on-device PDF code extractor & `SubtleCrypto` source matcher, workspace helpers, directory walker, `localStorage` history | `audit-client.ts`, `verify-client.ts`, `workspace-helpers.ts`, `directory-upload.ts`, `history-storage.ts`                                                     |
+| Directory             | Domain Responsibility                                                                                                                                                                                                         | Key Entrypoints                                                                                                                                                                                                                                                                             |
+| :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/lib/extraction/` | Tier-1 `unpdf` text, regex parsers, Gemini OCR client, trace verifier, dossier reconciler                                                                                                                                     | `pdf-extractor.ts`, `deterministic-parser.ts`, `doc-taxonomy.ts`                                                                                                                                                                                                                            |
+| `src/lib/compliance/` | India CAA 75-drug registry, USA/EU/JP/CN market rules, live FDA client, conflict detector, threshold registry                                                                                                                 | `compliance-engine.ts`, `integrity-engine.ts`, `safe-harvest-calc.ts`, `substance-registry.ts`                                                                                                                                                                                              |
+| `src/lib/guidance/`   | Quality Manager plain-English findings, split-market routing, audit-grounded PDF evidence queries & reasoning rows                                                                                                            | `qm-guidance.ts`, `qm-destination-builder.ts`, `qm-hold-guidance.ts`, `doc-highlight-queries.ts`, `evidence-query-variants.ts`, `doc04-query-builders.ts`, `doc-slot-query-builders.ts`, `doc-reasoning-rows.ts`                                                                            |
+| `src/lib/report/`     | Agent 1–4 trace payload builder, SHA-256 seal, multi-page `jsPDF` certificate sections, Page 2 verification code & theme                                                                                                      | `audit-trace-builder.ts`, `report-pdf.ts`, `report-pdf-banner.ts`, `report-pdf-verification.ts`, `report-pdf-theme.ts`                                                                                                                                                                      |
+| `src/lib/security/`   | Magic-byte & PDF guard scans, CORS guard, HMAC-SHA256 certificate signing, rate limiter, typed Zod env loader, PII-safe structured logger, Zod schemas                                                                        | `security.ts`, `pdf-guards.ts`, `certificate-signing.ts`, `verification-code-parser.ts`, `api-guards.ts`, `env.ts`, `rate-limit.ts`, `logger.ts`, `schemas.ts`                                                                                                                              |
+| `src/lib/client/`     | Classification batches, `/api/audit` submitter, `pdfjs-dist` coordinate locator, linear rAF scan state machine, click-to-evidence focus state, on-device verifier, workspace helpers, directory walker, `localStorage` LEDGER | `audit-client.ts`, `pdf-evidence-locator.ts`, `pdf-evidence-geometry.ts`, `pdf-evidence-matcher.ts`, `pdf-evidence-resolver.ts`, `pdf-pill-placer.ts`, `scan-reveal.ts`, `evidence-focus-state.ts`, `verify-client.ts`, `workspace-helpers.ts`, `directory-upload.ts`, `history-storage.ts` |
 
 ## Code Quality Refactoring Summary
 
