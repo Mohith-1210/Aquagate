@@ -1,3 +1,5 @@
+import { normalizeStealthText } from "@/lib/extraction/text-normalizer";
+
 const MONTH_MAP = new Map<string, string>([
   ["jan", "01"],
   ["feb", "02"],
@@ -21,8 +23,8 @@ export function normalizeExtractedText(rawText: string): {
   flatText: string;
   lineText: string;
 } {
-  const repaired = (rawText || "")
-    .replace(/\u00B5|\u03BC/g, "µ")
+  const repaired = normalizeStealthText(rawText || "")
+    .replace(/\u00B5|\u03BC/g, "u")
     .replace(/(\d{1,2}-[A-Za-z]{3}-202)\s*\r?\n\s*(\d)/g, "$1$2")
     .replace(/(\b202)\s*\r?\n\s*(\d[-/]\d{1,2}[-/]\d{1,2}\b)/g, "$1$2");
 

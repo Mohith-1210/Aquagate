@@ -352,6 +352,7 @@ export function VerdictPanel({
       {gate.provenanceRows.length > 0 && (
         <EvidenceConfidenceSection
           provenance={gate.effectiveProvenance}
+          securityWarnings={activeAudit.extracted.securityWarnings}
           expanded={gate.evidenceExpanded}
           onToggleExpanded={() => gate.setEvidenceExpanded((v) => !v)}
           confirmations={gate.confirmations}

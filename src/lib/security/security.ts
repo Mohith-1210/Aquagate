@@ -71,6 +71,7 @@ function stripMarkupTagSpans(value: string): string {
     const closeOffset = segment.indexOf(">");
     const newlineOffset = segment.indexOf("\n");
     if (closeOffset === -1 || (newlineOffset !== -1 && newlineOffset < closeOffset)) {
+      parts.push("<");
       cursor = openIdx + 1;
       continue;
     }

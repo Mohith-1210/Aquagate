@@ -248,6 +248,7 @@ export const StoredAuditRecordSchema = z
       tonnageMt: z.number(),
       documentClaims: z.array(StoredDocumentClaimSchema),
       pageCitations: z.array(z.string()),
+      securityWarnings: z.array(z.string()).optional(),
       extractionSource: z.enum([
         "gemini-2.5-flash",
         "gemini-2.5-flash+deterministic",

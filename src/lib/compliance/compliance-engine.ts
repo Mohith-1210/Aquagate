@@ -1,5 +1,6 @@
 /** @module compliance — Pure deterministic CAA 75-ban screening, 4-market MRL rules, FDA cache, SHAPHARI & Safe Harvest math. */
 import { CAA_BANNED_ANALYTE_KEYS, CAA_BANNED_INPUT_SPECS } from "@/lib/compliance/caa-ban-registry";
+import { normalizeForDrugAndUnitMatching } from "@/lib/extraction/text-normalizer";
 import { REGULATORY_TIMING } from "@/lib/compliance/substance-registry";
 import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 import {
@@ -68,8 +69,9 @@ function collectBannedFindings(extracted: ExtractedLotData): BannedFindingRecord
     }
   }
   for (const inp of extracted.inputsUsed) {
+    const normalizedInputName = normalizeForDrugAndUnitMatching(inp.name);
     for (const ban of CAA_BANNED_INPUT_SPECS) {
-      if (ban.rx.test(inp.name) && !bannedFindings.some((b) => b.key === ban.key)) {
+      if (ban.rx.test(normalizedInputName) && !bannedFindings.some((b) => b.key === ban.key)) {
         bannedFindings.push({
           key: ban.key,
           name: `${ban.name} (Doc 03 Input Log)`,

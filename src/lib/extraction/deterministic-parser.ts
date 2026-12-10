@@ -32,6 +32,7 @@ export interface DeterministicDossierResult {
   hasExplicitIssueDate: boolean;
   hasExplicitHarvestDate: boolean;
   doc04FileName: string;
+  ambiguousReadings?: Array<{ analyte: string; raw: string }>;
 }
 
 const DATE_CAPTURE_SRC =
@@ -271,5 +272,6 @@ export function parseLotDossierDeterministic(
     hasExplicitIssueDate: dates.hasExplicitIssueDate,
     hasExplicitHarvestDate: dates.hasExplicitHarvestDate,
     doc04FileName,
+    ambiguousReadings: parsedLab.ambiguousReadings ?? [],
   };
 }

@@ -33,6 +33,12 @@ import {
 } from "@/lib/extraction/extraction-cache";
 import { buildDossierProvenance } from "@/lib/extraction/provenance-builder";
 import {
+  collectSecurityWarningsAndSanitizeDocs,
+  validateDeterministicLabPreflight,
+  validateSingleEphtEntry,
+  validateTier1DocBudgets,
+} from "@/lib/extraction/tier1-budget-sanitizer";
+import {
   extractAllDocsTier1Concurrent,
   type ExtractedDocBufferEntry,
   type ThreeTierExtractionFailure,
@@ -202,6 +208,7 @@ function assembleFinalExtractedLot(params: {
   geminiExplicitKeys: Set<CanonicalAnalyteKey>;
   anyScannedNeeded: boolean;
   disagreements: string[];
+  securityWarnings?: string[];
   fallbackNote?: string;
 }): ExtractedLotData {
   const {
@@ -217,6 +224,7 @@ function assembleFinalExtractedLot(params: {
     geminiExplicitKeys,
     anyScannedNeeded,
     disagreements,
+    securityWarnings,
     fallbackNote,
   } = params;
   const harvestDoc = tier1Docs.find((d) => d.docType === "harvest_slip");
@@ -270,6 +278,7 @@ function assembleFinalExtractedLot(params: {
     documentClaims: claimsList,
     extractionDisagreements: disagreements.length > 0 ? disagreements : undefined,
     extractionFallbackNote: fallbackNote,
+    ...(securityWarnings && securityWarnings.length > 0 ? { securityWarnings } : {}),
     extractionSource: pickExtractionSource(gemini, geminiDoc04Isolated, anyScannedNeeded),
   };
 }
@@ -309,16 +318,6 @@ async function runGeminiOcrTier(
   return [gemini, geminiDoc04Isolated];
 }
 
-function validateSingleEphtEntry(entries: ExtractedDocBufferEntry[]): ThreeTierExtractionFailure | null {
-  const ephtEntries = entries.filter((d) => d.docType === "mpeda_epht");
-  if (ephtEntries.length <= 1) return null;
-  return {
-    ok: false,
-    status: 422,
-    error: `Multiple Doc 04 (MPEDA e-PHT Lab Report) files submitted (${ephtEntries.map((d) => d.file.name).join(" and ")}). Upload a single authoritative e-PHT report per lot.`,
-  };
-}
-
 function buildDoc04VerificationMeta(tier1Docs: Tier1ExtractedDoc[], doc04: Tier1ExtractedDoc | undefined) {
   const doc04Idx = tier1Docs.findIndex((d) => d.docType === "mpeda_epht");
   const doc04Id = doc04Idx >= 0 ? `doc-${doc04Idx + 1}` : "doc-4";
@@ -346,22 +345,26 @@ export async function extractStructuredDossier3Tier(
   if (cachedOutcome) return cachedOutcome;
 
   const tier1Docs = await extractAllDocsTier1Concurrent(entries);
+  const budgetErr = validateTier1DocBudgets(tier1Docs);
+  if (budgetErr) return budgetErr;
+
+  const { geminiReadyDocs, securityWarnings } = collectSecurityWarningsAndSanitizeDocs(tier1Docs);
   const doc04 = tier1Docs.find((d) => d.docType === "mpeda_epht");
   const doc04Name = doc04?.file.name ?? "04_MPEDA_ePHT_Lab_Report.pdf";
   const det = parseLotDossierDeterministic(
     tier1Docs.map((d) => ({ docType: d.docType, fileName: d.file.name, text: d.extractedText }))
   );
 
-  const doc04IsScanned = Boolean(doc04 && !doc04.isDigitalText);
-  if (doc04IsScanned && !apiKey) {
-    return {
-      ok: false,
-      status: 422,
-      error: `Could not extract lab residue values from ${doc04Name} (scanned/image PDF requires Gemini OCR).`,
-    };
-  }
+  const preflightErr = validateDeterministicLabPreflight({ det, doc04, doc04Name, apiKey });
+  if (preflightErr) return preflightErr;
 
-  const [gemini, geminiDoc04Isolated] = await runGeminiOcrTier(tier1Docs, doc04, doc04IsScanned, apiKey);
+  const doc04IsScanned = Boolean(doc04 && !doc04.isDigitalText);
+  const [gemini, geminiDoc04Isolated] = await runGeminiOcrTier(
+    geminiReadyDocs,
+    geminiReadyDocs.find((d) => d.docType === "mpeda_epht"),
+    doc04IsScanned,
+    apiKey
+  );
   const { doc04Id, nonDoc04Names, doc04Flat, detGlobalNdSummary } = buildDoc04VerificationMeta(
     tier1Docs,
     doc04
@@ -397,6 +400,7 @@ export async function extractStructuredDossier3Tier(
     geminiExplicitKeys,
     anyScannedNeeded: tier1Docs.some((d) => !d.isDigitalText),
     disagreements,
+    securityWarnings,
     fallbackNote: buildFallbackNote(apiKey, gemini, geminiDoc04Isolated),
   });
   const provenance = buildDossierProvenance({

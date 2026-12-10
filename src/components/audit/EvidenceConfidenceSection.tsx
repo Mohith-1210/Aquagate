@@ -184,6 +184,7 @@ function ProvenanceTableRow({
  */
 export function EvidenceConfidenceSection({
   provenance,
+  securityWarnings = [],
   expanded,
   onToggleExpanded,
   confirmations,
@@ -194,6 +195,7 @@ export function EvidenceConfidenceSection({
   onViewInDocument,
 }: {
   provenance: ReadonlyArray<FieldProvenance>;
+  securityWarnings?: ReadonlyArray<string>;
   expanded: boolean;
   onToggleExpanded: () => void;
   confirmations: ReadonlyArray<QaVisualConfirmation>;
@@ -245,45 +247,55 @@ export function EvidenceConfidenceSection({
       </button>
 
       {expanded && (
-        <div id="evidence-confidence-panel" className="overflow-x-auto rounded border border-outline">
-          <table className="w-full text-left border-collapse min-w-[760px]">
-            <thead>
-              <tr className="bg-surface-subtle text-on-surface-variant font-label text-label-sm uppercase">
-                <th scope="col" className="px-3 py-2">
-                  Field
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  Value
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  Document and page
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  Source snippet
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  Status
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  Verify
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedRows.map((row) => (
-                <ProvenanceTableRow
-                  key={row.fieldKey}
-                  row={row}
-                  isUnlocatable={unlocatableFieldKeys.has(row.fieldKey)}
-                  isHighlighted={highlightedFieldKey === row.fieldKey}
-                  isConfirmed={confirmedSet.has(row.fieldKey)}
-                  canInspectInSession={canInspectInSession}
-                  onToggleConfirm={onToggleConfirm}
-                  onViewInDocument={onViewInDocument}
-                />
-              ))}
-            </tbody>
-          </table>
+        <div id="evidence-confidence-panel" className="flex flex-col gap-2">
+          {securityWarnings.length > 0 && (
+            <div
+              role="status"
+              className="rounded border border-ochre/45 bg-ochre-soft/45 px-3 py-2 font-mono text-[11px] text-on-ochre-soft"
+            >
+              {securityWarnings.join(" · ")}
+            </div>
+          )}
+          <div className="overflow-x-auto rounded border border-outline">
+            <table className="w-full text-left border-collapse min-w-[760px]">
+              <thead>
+                <tr className="bg-surface-subtle text-on-surface-variant font-label text-label-sm uppercase">
+                  <th scope="col" className="px-3 py-2">
+                    Field
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Value
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Document and page
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Source snippet
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Status
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Verify
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedRows.map((row) => (
+                  <ProvenanceTableRow
+                    key={row.fieldKey}
+                    row={row}
+                    isUnlocatable={unlocatableFieldKeys.has(row.fieldKey)}
+                    isHighlighted={highlightedFieldKey === row.fieldKey}
+                    isConfirmed={confirmedSet.has(row.fieldKey)}
+                    canInspectInSession={canInspectInSession}
+                    onToggleConfirm={onToggleConfirm}
+                    onViewInDocument={onViewInDocument}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </section>

@@ -18,6 +18,7 @@ import {
 } from "@/lib/security/api-guards";
 import { getServerEnv } from "@/lib/security/env";
 import { logger } from "@/lib/security/logger";
+import { findDuplicateUploadedFileError, inspectPdfBinarySecurity } from "@/lib/security/pdf-guards";
 import { SlotManifestSchema, SlotOrderSchema } from "@/lib/security/schemas";
 import {
   MAX_TOTAL_DOSSIER_BYTES,
@@ -117,6 +118,20 @@ async function assignValidatedAuditSlots(
     };
   }
 
+  for (const item of items) {
+    const binCheck = inspectPdfBinarySecurity(item.safeName, item.buffer);
+    if (!binCheck.ok) {
+      logger.warn("/api/audit", "adversarial_pdf_rejected", requestId, { fileName: item.safeName });
+      return {
+        ok: false,
+        response: withCorsHeaders(
+          NextResponse.json({ error: binCheck.error, requestId }, { status: 422 }),
+          request
+        ),
+      };
+    }
+  }
+
   const { slotOrder, manifest } = parseSlotHints(formData);
   const entries: ExtractedDocBufferEntry[] = [];
   const presentSet = new Set<MandatoryDocKey>();
@@ -139,6 +154,12 @@ function validateCompleteAuditDossier(
   requestId: string
 ): NextResponse | null {
   const route = "/api/audit";
+  const dupError = findDuplicateUploadedFileError(entries);
+  if (dupError) {
+    logger.warn(route, "duplicate_file_hash_rejected", requestId);
+    return withCorsHeaders(NextResponse.json({ error: dupError, requestId }, { status: 422 }), request);
+  }
+
   const presentDocs = MANDATORY_DOC_KEYS.filter((k) => presentSet.has(k));
   const missingDocs = MANDATORY_DOC_KEYS.filter((k) => !presentSet.has(k));
   if (missingDocs.length > 0) {
@@ -163,6 +184,7 @@ function validateCompleteAuditDossier(
       request
     );
   }
+
   return null;
 }
 

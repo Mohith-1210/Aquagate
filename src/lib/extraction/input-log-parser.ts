@@ -1,5 +1,6 @@
 import { CAA_BANNED_INPUT_SPECS } from "@/lib/compliance/caa-ban-registry";
 import { addDaysIso, normalizeDateToIso, normalizeExtractedText } from "@/lib/extraction/date-utils";
+import { normalizeForDrugAndUnitMatching } from "@/lib/extraction/text-normalizer";
 import type { ExtractedInputUsage } from "@/types/audit";
 
 const PERMITTED_INPUT_SUBSTANCES: ReadonlyArray<{
@@ -66,9 +67,10 @@ const TRACKED_INPUT_SUBSTANCES = [...PERMITTED_INPUT_SUBSTANCES, ...SPECIFIC_BAN
 export function extractCanonicalInputSubstanceNames(raw: string): string[] {
   const cleaned = raw.trim();
   if (!cleaned) return [];
+  const normalized = normalizeForDrugAndUnitMatching(cleaned);
   const matches: string[] = [];
   for (const drug of TRACKED_INPUT_SUBSTANCES) {
-    if (drug.pattern.test(cleaned) && !matches.includes(drug.name)) {
+    if (drug.pattern.test(normalized) && !matches.includes(drug.name)) {
       matches.push(drug.name);
     }
   }
@@ -90,8 +92,10 @@ const WD_REGEX =
 const DOSAGE_REGEX =
   /\b((?:\d+\.\d+|\d+)\s+(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g)|(?:\d+\.\d+|\d+)(?:mg\/kg|g\/kg|ml\/kg|ppm|mg|g))\b/i;
 
-const lineHasTrackedDrug = (candidate: string) =>
-  TRACKED_INPUT_SUBSTANCES.some((d) => d.pattern.test(candidate));
+const lineHasTrackedDrug = (candidate: string) => {
+  const normalized = normalizeForDrugAndUnitMatching(candidate);
+  return TRACKED_INPUT_SUBSTANCES.some((d) => d.pattern.test(normalized));
+};
 const isSectionBreak = (candidate: string) =>
   /^(?:[-=_*]{3,}|SECTION\b|PART\b|NOTE:|SUMMARY\b|SIGNATURE|AUTHORIZED|CERTIFIED)/i.test(candidate.trim());
 const hasLineDateEvidence = (candidate: string) =>
@@ -347,7 +351,7 @@ export function parseInputLogEntries(
   harvestDateVerified = true
 ): ExtractedInputUsage[] {
   if (!rawText || rawText.trim().length === 0) return [];
-  const { lineText } = normalizeExtractedText(rawText);
+  const { lineText } = normalizeExtractedText(normalizeForDrugAndUnitMatching(rawText));
   const lines = lineText.split(/\r?\n/);
   const found = new Map<string, ExtractedInputUsage>();
   const claimedContinuationLines = new Set<number>();

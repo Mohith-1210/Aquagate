@@ -88,6 +88,7 @@ export interface ExtractedLotData {
   pageCitations: string[];
   extractionDisagreements?: string[];
   extractionFallbackNote?: string;
+  securityWarnings?: string[];
   extractionSource:
     "gemini-2.5-flash" | "gemini-2.5-flash+deterministic" | "gemini-2.5-flash-ocr" | "deterministic-parser";
 }

@@ -28,6 +28,7 @@
     "format:check": "prettier --check src tests e2e",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:tz": "node scripts/run-tz-tests.mjs",
     "test:e2e": "playwright test",
     "samples:generate": "node scripts/gen-samples.mjs"
   },
@@ -54,6 +55,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "eslint-plugin-security": "^4.2.1",
+    "fast-check": "^4.11.0",
     "knip": "^6.53.0",
     "prettier": "^3.10.2",
     "tailwindcss": "4.3.3",

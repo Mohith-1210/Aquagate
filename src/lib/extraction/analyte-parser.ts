@@ -1,34 +1,12 @@
+import {
+  ALL_CANONICAL_ANALYTES,
+  ANALYTE_SPECS,
+  type CanonicalAnalyteKey,
+} from "@/lib/extraction/analyte-specs";
 import { normalizeExtractedText } from "@/lib/extraction/date-utils";
+import { normalizeForDrugAndUnitMatching } from "@/lib/extraction/text-normalizer";
 
-/** Canonical lower-snake-case analyte identifiers normalized across lab reports and regulatory bans. */
-export type CanonicalAnalyteKey =
-  | "chloramphenicol"
-  | "thiamphenicol"
-  | "nitrofurans"
-  | "aoz"
-  | "amoz"
-  | "ahd"
-  | "sem"
-  | "dnsh"
-  | "malachite_green"
-  | "crystal_violet"
-  | "brilliant_green"
-  | "oxytetracycline"
-  | "enrofloxacin"
-  | "ciprofloxacin"
-  | "sarafloxacin"
-  | "norfloxacin"
-  | "ofloxacin"
-  | "oxolinic_acid"
-  | "flumequine"
-  | "nitroimidazoles"
-  | "colistin"
-  | "vancomycin"
-  | "teicoplanin"
-  | "diethylstilbestrol"
-  | "clenbuterol"
-  | "ractopamine"
-  | "sulfonamides";
+export type { CanonicalAnalyteKey };
 
 interface AnalyteParseDetail {
   value: number;
@@ -36,132 +14,15 @@ interface AnalyteParseDetail {
   raw: string;
 }
 
-/** Aggregated residue map, match flags, and unit-conversion notes returned by `parseAnalyteReadings`. */
+/** Aggregated residue map, match flags, ambiguous readings, and unit-conversion notes returned by `parseAnalyteReadings`. */
 export interface AnalyteParseOutput {
   analytes: Record<CanonicalAnalyteKey, number>;
   details: Record<CanonicalAnalyteKey, AnalyteParseDetail>;
   explicitlyPrintedKeys: Set<CanonicalAnalyteKey>;
   foundAnyExplicitReading: boolean;
   normalizationNotes: string[];
+  ambiguousReadings?: Array<{ analyte: string; raw: string }>;
 }
-
-const ALL_CANONICAL_ANALYTES: ReadonlyArray<CanonicalAnalyteKey> = [
-  "chloramphenicol",
-  "thiamphenicol",
-  "nitrofurans",
-  "aoz",
-  "amoz",
-  "ahd",
-  "sem",
-  "dnsh",
-  "malachite_green",
-  "crystal_violet",
-  "brilliant_green",
-  "oxytetracycline",
-  "enrofloxacin",
-  "ciprofloxacin",
-  "sarafloxacin",
-  "norfloxacin",
-  "ofloxacin",
-  "oxolinic_acid",
-  "flumequine",
-  "nitroimidazoles",
-  "colistin",
-  "vancomycin",
-  "teicoplanin",
-  "diethylstilbestrol",
-  "clenbuterol",
-  "ractopamine",
-  "sulfonamides",
-];
-
-function convertToUgKg(
-  value: number,
-  rawUnit: string | undefined
-): { valueUgKg: number; convertedNote?: string } {
-  if (!rawUnit) return { valueUgKg: value };
-  const u = rawUnit.toLowerCase().replace(/\s+/g, "");
-  if (u === "mg/kg" || u === "ppm" || u === "mg/l") {
-    const ug = Number((value * 1000).toFixed(4));
-    return { valueUgKg: ug, convertedNote: `${value} ${rawUnit} -> ${ug} µg/kg` };
-  }
-  if (u === "ng/kg" || u === "ppt") {
-    const ug = Number((value / 1000).toFixed(6));
-    return { valueUgKg: ug, convertedNote: `${value} ${rawUnit} -> ${ug} µg/kg` };
-  }
-  return { valueUgKg: value };
-}
-
-const ANALYTE_SPECS: ReadonlyArray<{
-  key: CanonicalAnalyteKey;
-  label: string;
-  pattern: RegExp;
-}> = [
-  { key: "chloramphenicol", label: "Chloramphenicol", pattern: /\bchloramphenicol\b/gi },
-  { key: "thiamphenicol", label: "Thiamphenicol", pattern: /\bthiamphenicol\b/gi },
-  {
-    key: "aoz",
-    label: "Nitrofuran Metabolite (AOZ)",
-    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*aoz|aoz|3-amino-2-oxazolidinone)\b/gi,
-  },
-  {
-    key: "amoz",
-    label: "Nitrofuran Metabolite (AMOZ)",
-    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*amoz|amoz)\b/gi,
-  },
-  {
-    key: "ahd",
-    label: "Nitrofuran Metabolite (AHD)",
-    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*ahd|ahd)\b/gi,
-  },
-  {
-    key: "sem",
-    label: "Nitrofuran Metabolite (SEM)",
-    pattern: /\b(?:nitrofuran\s+metabolite\s*[—–\-:]?\s*sem|sem)\b/gi,
-  },
-  { key: "dnsh", label: "Nifursol Metabolite (DNSH)", pattern: /\b(?:dnsh|nifursol)\b/gi },
-  {
-    key: "nitrofurans",
-    label: "Nitrofurans",
-    pattern:
-      /\b(?:nitrofurans?\s+metabolites?|nitrofurans?|furazolidone|furaltadone|nitrofurantoin|nitrofurazone)\b/gi,
-  },
-  {
-    key: "malachite_green",
-    label: "Malachite Green / LMG",
-    pattern: /\b(?:leuco\s*malachite\s*green|malachite\s*green\s*\/\s*lmg|malachite\s*green|lmg)\b/gi,
-  },
-  {
-    key: "crystal_violet",
-    label: "Crystal Violet / LCV",
-    pattern: /\b(?:crystal\s+violet|leucocrystal\s+violet|gentian\s+violet)\b/gi,
-  },
-  { key: "brilliant_green", label: "Brilliant Green", pattern: /\bbrilliant\s+green\b/gi },
-  { key: "oxytetracycline", label: "Oxytetracycline", pattern: /\boxytetracycline\b/gi },
-  { key: "enrofloxacin", label: "Enrofloxacin", pattern: /\benrofloxacin\b/gi },
-  { key: "ciprofloxacin", label: "Ciprofloxacin", pattern: /\bciprofloxacin\b/gi },
-  { key: "sarafloxacin", label: "Sarafloxacin", pattern: /\bsarafloxacin\b/gi },
-  { key: "norfloxacin", label: "Norfloxacin", pattern: /\bnorfloxacin\b/gi },
-  { key: "ofloxacin", label: "Ofloxacin", pattern: /\bofloxacin\b/gi },
-  { key: "oxolinic_acid", label: "Oxolinic Acid", pattern: /\boxolinic\s+acid\b/gi },
-  { key: "flumequine", label: "Flumequine", pattern: /\bflumequine\b/gi },
-  {
-    key: "nitroimidazoles",
-    label: "Nitroimidazoles",
-    pattern: /\b(?:metronidazole|dimetridazole|ronidazole|ipronidazole|nitroimidazoles?)\b/gi,
-  },
-  { key: "colistin", label: "Colistin", pattern: /\bcolistin\b/gi },
-  { key: "vancomycin", label: "Vancomycin", pattern: /\bvancomycin\b/gi },
-  { key: "teicoplanin", label: "Teicoplanin", pattern: /\bteicoplanin\b/gi },
-  { key: "diethylstilbestrol", label: "Diethylstilbestrol", pattern: /\bdiethylstilbestrol\b/gi },
-  { key: "clenbuterol", label: "Clenbuterol", pattern: /\bclenbuterol\b/gi },
-  { key: "ractopamine", label: "Ractopamine", pattern: /\bractopamine\b/gi },
-  {
-    key: "sulfonamides",
-    label: "Sulfonamides",
-    pattern: /\bsulf(?:adimethoxine|amethoxazole|adiazine|onamides?)\b/gi,
-  },
-];
 
 const UNIT_REGEX_SRC = "(?:(?:µ|μ|u)?g\\s*\\/\\s*kg|ppb|mg\\s*\\/\\s*kg|ppm|ng\\s*\\/\\s*kg|ppt)";
 const LEADING_DELIMITER_RX = /^[\s:—–\-|\/.,]{1,16}/;
@@ -192,7 +53,26 @@ const ND_RESULT_RX = new RegExp(
   `^(?:Not\\s+Detected\\b|N\\.?\\s*D\\.(?!\\w)|ND\\b|Absent\\b|Nil\\b|Negative\\b|BQL\\b|BLQ\\b|<\\s*(?:LOD|LOQ|\\d+(?:\\.\\d+)?(?:\\s*${UNIT_REGEX_SRC})?))`,
   "i"
 );
-const NUMERIC_RESULT_RX = new RegExp(`^(\\d+(?:\\.\\d+)?)\\s*(${UNIT_REGEX_SRC})`, "i");
+function convertToUgKg(
+  value: number,
+  rawUnit: string | undefined
+): { valueUgKg: number; convertedNote?: string } {
+  if (!rawUnit) return { valueUgKg: value };
+  const u = rawUnit.toLowerCase().replace(/\s+/g, "");
+  if (u === "mg/kg" || u === "ppm" || u === "mg/l") {
+    const ug = Number((value * 1000).toPrecision(12));
+    return { valueUgKg: ug, convertedNote: `${value} ${rawUnit} -> ${Number(ug.toPrecision(6))} µg/kg` };
+  }
+  if (u === "ng/kg" || u === "ppt") {
+    const ug = Number((value / 1000).toPrecision(12));
+    return { valueUgKg: ug, convertedNote: `${value} ${rawUnit} -> ${Number(ug.toPrecision(6))} µg/kg` };
+  }
+  return { valueUgKg: value };
+}
+
+const NUMERIC_RESULT_RX = new RegExp(`^(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\s*(${UNIT_REGEX_SRC})`, "i");
+const AMBIGUOUS_QUALIFIER_RX =
+  /^(?:BDL\b|below\s+detection\s+limit\b|trace\s+detected\b|trace\b|inconclusive\b|pending\b|tntc\b|<\s*(?:MRL|RL)\b|present\s*\(unquantified\)|~\s*\d)/i;
 
 function buildOutputBundle(
   valMap: Map<CanonicalAnalyteKey, number>,
@@ -267,12 +147,28 @@ interface AnalyteHitContext {
   detailMap: Map<CanonicalAnalyteKey, AnalyteParseDetail>;
   explicitlyPrintedKeys: Set<CanonicalAnalyteKey>;
   normalizationNotes: string[];
+  ambiguousReadings: Array<{ analyte: string; raw: string }>;
 }
 
 function processSingleAnalyteHit(ctx: AnalyteHitContext): void {
-  const { spec, flatText, match, valMap, detailMap, explicitlyPrintedKeys, normalizationNotes } = ctx;
+  const {
+    spec,
+    flatText,
+    match,
+    valMap,
+    detailMap,
+    explicitlyPrintedKeys,
+    normalizationNotes,
+    ambiguousReadings,
+  } = ctx;
   if (match.index === undefined) return;
   const tailSlice = flatText.slice(match.index + match[0].length, match.index + match[0].length + 110);
+  const tailAmbMatch = stripCrossColumnMethodPrefix(tailSlice).match(AMBIGUOUS_QUALIFIER_RX);
+  if (tailAmbMatch) {
+    ambiguousReadings.push({ analyte: spec.label, raw: tailAmbMatch[0].trim() });
+    return;
+  }
+
   const limitCut = tailSlice.match(/\b(?:EU\s*RPA|Limit|MRL|Threshold|Regulatory)\b/i);
   const resultWindow = limitCut?.index && limitCut.index > 0 ? tailSlice.slice(0, limitCut.index) : tailSlice;
   const methodTrimmed = stripCrossColumnMethodPrefix(resultWindow);
@@ -314,7 +210,7 @@ function applyRemarkDetections(
   explicitlyPrintedKeys: Set<CanonicalAnalyteKey>
 ): void {
   const remarkRegex = new RegExp(
-    `detected\\s+(${REMARK_ANALYTES_SRC})\\s+(?:at|level|of)?\\s*(\\d+(?:\\.\\d+)?)\\s*(${UNIT_REGEX_SRC})?`,
+    `detected\\s+(${REMARK_ANALYTES_SRC})\\s+(?:at|level|of)?\\s*(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\s*(${UNIT_REGEX_SRC})?`,
     "gi"
   );
   for (const rm of flatText.matchAll(remarkRegex)) {
@@ -382,6 +278,7 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
   );
   const explicitlyPrintedKeys = new Set<CanonicalAnalyteKey>();
   const normalizationNotes: string[] = [];
+  const ambiguousReadings: Array<{ analyte: string; raw: string }> = [];
 
   if (!rawText || rawText.trim().length === 0) {
     return {
@@ -389,10 +286,11 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
       explicitlyPrintedKeys,
       foundAnyExplicitReading: false,
       normalizationNotes,
+      ambiguousReadings,
     };
   }
 
-  const { flatText } = normalizeExtractedText(rawText);
+  const { flatText } = normalizeExtractedText(normalizeForDrugAndUnitMatching(rawText));
   for (const spec of ANALYTE_SPECS) {
     for (const match of flatText.matchAll(spec.pattern)) {
       processSingleAnalyteHit({
@@ -403,6 +301,7 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
         detailMap,
         explicitlyPrintedKeys,
         normalizationNotes,
+        ambiguousReadings,
       });
     }
   }
@@ -415,5 +314,6 @@ export function parseAnalyteReadings(rawText: string): AnalyteParseOutput {
     explicitlyPrintedKeys,
     foundAnyExplicitReading: explicitlyPrintedKeys.size > 0,
     normalizationNotes,
+    ambiguousReadings,
   };
 }

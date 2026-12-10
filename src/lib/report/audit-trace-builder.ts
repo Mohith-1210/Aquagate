@@ -103,11 +103,14 @@ function buildAgent1Step(params: {
   analytesMap: Record<CanonicalAnalyteKey, number>;
 }): AgentTraceStep {
   const { extracted, classifiedEntries, filesCount, ephtAgeDays, analytesMap } = params;
+  const warnings = extracted.securityWarnings ?? [];
+  const warningSuffix = warnings.length > 0 ? ` · Security: ${warnings.join("; ")}` : "";
+  const hasWarnings = warnings.length > 0 || Boolean(extracted.extractionDisagreements?.length);
   return {
     id: "agent-1",
     agent: "Agent 1 — 3-Tier PDF Extractor (unpdf + Gemini + Regex)",
-    detail: `Extracted ${filesCount} records (${extracted.extractionSource}) · Lot ${extracted.lotId} · Farm ${extracted.farmId} · CAP ${analytesMap.chloramphenicol.toFixed(2)} µg/kg · OTC ${analytesMap.oxytetracycline.toFixed(1)} µg/kg · e-PHT ${ephtAgeDays}d`,
-    status: "completed",
+    detail: `Extracted ${filesCount} records (${extracted.extractionSource}) · Lot ${extracted.lotId} · Farm ${extracted.farmId} · CAP ${analytesMap.chloramphenicol.toFixed(2)} µg/kg · OTC ${analytesMap.oxytetracycline.toFixed(1)} µg/kg · e-PHT ${ephtAgeDays}d${warningSuffix}`,
+    status: hasWarnings ? "warning" : "completed",
     toolName: "extract_pond_lot_dossier_3tier",
     toolInput: {
       files: classifiedEntries.map((e) => ({ file: e.file.name, docType: e.docType })),
@@ -131,6 +134,7 @@ function buildAgent1Step(params: {
       pageCitations: extracted.pageCitations,
       extractionDisagreements: extracted.extractionDisagreements,
       extractionFallbackNote: extracted.extractionFallbackNote,
+      securityWarnings: warnings.length > 0 ? warnings : undefined,
     },
   };
 }
