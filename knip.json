@@ -1,6 +1,4 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": [
-    "public/pdf.worker.min.mjs"
-  ]
+  "ignore": ["public/pdf.worker.min.mjs"]
 }

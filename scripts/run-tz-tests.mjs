@@ -13,14 +13,10 @@ const TEST_FILES = [
 
 for (const tz of TIMEZONES) {
   console.log(`\n==> Running date & e-PHT boundary suite under TZ=${tz}`);
-  const result = spawnSync(
-    process.execPath,
-    ["./node_modules/vitest/vitest.mjs", "run", ...TEST_FILES],
-    {
-      stdio: "inherit",
-      env: { ...process.env, TZ: tz },
-    }
-  );
+  const result = spawnSync(process.execPath, ["./node_modules/vitest/vitest.mjs", "run", ...TEST_FILES], {
+    stdio: "inherit",
+    env: { ...process.env, TZ: tz },
+  });
   if (result.status !== 0) {
     console.error(`Timezone test failed under TZ=${tz} with exit code ${result.status}`);
     process.exit(result.status ?? 1);

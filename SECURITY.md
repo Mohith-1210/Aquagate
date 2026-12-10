@@ -2,8 +2,8 @@
 
 ## Supported Versions
 
-| Version | Branch | Support Status |
-| :--- | :--- | :--- |
+| Version | Branch | Support Status      |
+| :------ | :----- | :------------------ |
 | `0.1.x` | `main` | Actively maintained |
 
 ## Security Architecture & Controls
