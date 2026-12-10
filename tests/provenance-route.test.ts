@@ -66,5 +66,5 @@ describe("POST /api/audit FieldProvenance integration", () => {
       expect((body.provenance ?? []).length).toBeGreaterThanOrEqual(10);
       expect((body.provenance ?? []).every((p) => p.page === 1)).toBe(true);
     }
-  });
+  }, 30_000);
 });

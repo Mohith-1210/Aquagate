@@ -30,6 +30,7 @@ export default defineConfig({
           timeout: 60_000,
           env: {
             GEMINI_API_KEY: "",
+            ...(process.env.CERT_SIGNING_KEY ? { CERT_SIGNING_KEY: process.env.CERT_SIGNING_KEY } : {}),
           },
         },
       }),
