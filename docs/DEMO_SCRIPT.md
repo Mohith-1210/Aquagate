@@ -25,8 +25,10 @@
 ## Act 2 — High-Risk Blocked Lot (`EXPORT BLOCKED` · 40 Seconds)
 
 1. Drop the remaining 2 files (`04_MPEDA_ePHT_Lab_Report.pdf` and `05_Harvest_Batch_Slip.pdf`) into the Upload Vault so all **5 of 5** mandatory slots show verified status.
-2. Click **`Run Audit ↑`** to launch the **Live Agent PDF Inspection Theater**:
-   - Point out Agent 1 sequentially rendering high-DPI `pdfjs-dist` canvases, auto-scrolling, and locking bounding-box highlights onto detected values (`Chloram-Vet Premix`, `0.22 µg/kg` Chloramphenicol, `2026-11-06` issue date -> `24d` expired age > `20d` MPEDA cap).
+2. Click **`Run Audit ↑`** to launch the **Live Agent Document Inspection Theater**:
+   - Doc 01 opens with nothing highlighted while canvas and `pdfjs-dist` text layer geometry load. Watch the linear scan beam: each highlight box and pill unlocks only as the beam touches that line (`scanY >= box.top`), never ahead of the beam.
+   - On Doc 04, the **Chloramphenicol `0.22 ug/kg`** box sits directly over that printed reading and the Doc 04 reasoning row unlocks in lockstep (`2026-11-06` issue date -> `24d` expired age > `20d` MPEDA cap).
+   - Repeat with **`samples/lot-07-alternate-layout-blocked/`** (landscape layout, two-column IDs, `/Rotate 90` page, residue table in lower half of the page) to confirm identical `EXPORT BLOCKED` verdict and coordinate-accurate placement.
 3. Inspect the **`EXPORT BLOCKED`** Verdict Panel:
    - Shows **0 / 4 Export Destinations Cleared** (USA, EU, Japan, China all blocked under CAA June 3, 2026 zero tolerance + EU `0.15 µg/kg` RPA + MPEDA 20-day validity expiration).
    - Expand **`Evidence and extraction confidence`** (`"verified by two independent methods"` or `"deterministic only"`), click **`View in document`** on Chloramphenicol `0.22 µg/kg` to jump directly to `04_MPEDA_ePHT_Lab_Report.pdf` with bbox highlight.

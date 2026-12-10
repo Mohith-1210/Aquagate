@@ -1,5 +1,6 @@
 import rules from "@/data/regulatory-rules.json";
 import {
+  buildEvidenceQueriesForDoc,
   classifyInputsUsed,
   formatMarketOutcomesLine,
   getAnalyteReadings,
@@ -15,7 +16,11 @@ export interface DocReasoningRow {
   extracted: string;
   comparison: string;
   statusTone: "sage" | "ochre" | "crimson";
+  /** Linked evidence query IDs (`<docSlot>:<kind>:<slug>`) gating lockstep feed reveal. */
+  findingIds: string[];
 }
+
+type RawReasoningRow = Omit<DocReasoningRow, "findingIds">;
 
 interface Doc04ReasonRule {
   matches: (r: AnalyteReadingsSummary) => boolean;
@@ -23,7 +28,7 @@ interface Doc04ReasonRule {
     r: AnalyteReadingsSummary,
     ext: ExtractedLotData,
     marketSummary: string
-  ) => Omit<DocReasoningRow, "docIdx" | "header">;
+  ) => Omit<RawReasoningRow, "docIdx" | "header">;
 }
 
 const DOC04_REASON_RULES: ReadonlyArray<Doc04ReasonRule> = [
@@ -93,12 +98,21 @@ const DOC04_REASON_RULES: ReadonlyArray<Doc04ReasonRule> = [
   },
 ];
 
+function withSlotFindingIds(
+  slotKey: "caa_farm_id" | "hatchery_cert" | "input_log" | "mpeda_epht" | "harvest_slip",
+  auditResult: AuditRunResult | null,
+  row: RawReasoningRow
+): DocReasoningRow {
+  const findingIds = buildEvidenceQueriesForDoc(slotKey, auditResult).map((q) => q.findingId);
+  return { ...row, findingIds };
+}
+
 function buildDoc04Row(
   d3: string,
   auditResult: AuditRunResult | null,
   r: AnalyteReadingsSummary,
   marketSummary: string
-): DocReasoningRow {
+): RawReasoningRow {
   const { ext } = r;
   if (!ext || !auditResult) {
     return {
@@ -155,7 +169,7 @@ function buildDoc03Row(
   d2: string,
   auditResult: AuditRunResult | null,
   ext: ExtractedLotData | undefined
-): DocReasoningRow {
+): RawReasoningRow {
   const { banned, withdrawalHeld } = classifyInputsUsed(ext?.inputsUsed);
   const hasBannedInput = banned.length > 0;
   const extracted = ext
@@ -176,7 +190,7 @@ function buildDoc05Row(
   d4: string,
   auditResult: AuditRunResult | null,
   r: AnalyteReadingsSummary
-): DocReasoningRow {
+): RawReasoningRow {
   const { ext } = r;
   const ageDays = ext?.ePhtAgeDays ?? 0;
   const maxDays = rules.mpedaShaphari.ePhtMaxValidityDays;
@@ -210,7 +224,7 @@ function buildDoc01Row(
   auditResult: AuditRunResult | null,
   ext: ExtractedLotData | undefined,
   conflictField: string | null
-): DocReasoningRow {
+): RawReasoningRow {
   const comparison = !auditResult
     ? "Validating cross-document Farm, Pond, and Species claims..."
     : conflictField
@@ -232,7 +246,7 @@ function buildDoc02Row(
   auditResult: AuditRunResult | null,
   ext: ExtractedLotData | undefined,
   conflictField: string | null
-): DocReasoningRow {
+): RawReasoningRow {
   const comparison = !auditResult
     ? "Checking cross-document Seed Source & Farm/Pond consistency..."
     : conflictField
@@ -264,10 +278,30 @@ export function buildDocReasoningRows(
   const conflictField = conflict && /farm|pond|lot|species/i.test(conflict.field) ? conflict.field : null;
 
   return [
-    buildDoc01Row(slotDocName(docs, 0, "01_CAA_Farm_ID.pdf"), auditResult, r.ext, conflictField),
-    buildDoc02Row(slotDocName(docs, 1, "02_Hatchery_Seed.pdf"), auditResult, r.ext, conflictField),
-    buildDoc03Row(slotDocName(docs, 2, "03_Input_Medicine_Log.pdf"), auditResult, r.ext),
-    buildDoc04Row(slotDocName(docs, 3, "04_MPEDA_ePHT_Report.pdf"), auditResult, r, marketSummary),
-    buildDoc05Row(slotDocName(docs, 4, "05_Harvest_Batch_Slip.pdf"), auditResult, r),
+    withSlotFindingIds(
+      "caa_farm_id",
+      auditResult,
+      buildDoc01Row(slotDocName(docs, 0, "01_CAA_Farm_ID.pdf"), auditResult, r.ext, conflictField)
+    ),
+    withSlotFindingIds(
+      "hatchery_cert",
+      auditResult,
+      buildDoc02Row(slotDocName(docs, 1, "02_Hatchery_Seed.pdf"), auditResult, r.ext, conflictField)
+    ),
+    withSlotFindingIds(
+      "input_log",
+      auditResult,
+      buildDoc03Row(slotDocName(docs, 2, "03_Input_Medicine_Log.pdf"), auditResult, r.ext)
+    ),
+    withSlotFindingIds(
+      "mpeda_epht",
+      auditResult,
+      buildDoc04Row(slotDocName(docs, 3, "04_MPEDA_ePHT_Report.pdf"), auditResult, r, marketSummary)
+    ),
+    withSlotFindingIds(
+      "harvest_slip",
+      auditResult,
+      buildDoc05Row(slotDocName(docs, 4, "05_Harvest_Batch_Slip.pdf"), auditResult, r)
+    ),
   ];
 }

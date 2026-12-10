@@ -1,7 +1,7 @@
 import fdaFallback from "@/data/fda-refusals-fallback.json";
 import type { UploadedDocumentItem } from "@/lib/client/directory-upload";
 import { MANDATORY_DOC_KEYS } from "@/lib/extraction/doc-taxonomy";
-import type { AuditRunResult, FdaRefusalsContext, MandatoryDocKey } from "@/types/audit";
+import type { AuditRunResult, ClassifiedDocType, FdaRefusalsContext, MandatoryDocKey } from "@/types/audit";
 
 /** Rotating composer greeting headings displayed before an audit runs. */
 export const WORKSPACE_GREETINGS = [
@@ -55,5 +55,48 @@ export function resolveAuditFdaContext(activeAudit: AuditRunResult | null): FdaR
       activeAlerts: fdaFallback.activeAlerts.map((a) => a.importAlert),
       recentRefusals: fdaFallback.recentRefusals,
     }
+  );
+}
+
+/** Persists permanent dismissal of the first-visit Required Docs Guide modal. */
+export function persistDocsGuideDismissed(): void {
+  try {
+    window.localStorage.setItem(DOCS_GUIDE_DISMISSED_KEY, "true");
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+/** Indexes classified uploads by mandatory dossier slot (`caa_farm_id`..`harvest_slip`). */
+export function groupUploadedDocsBySlot(
+  items: UploadedDocumentItem[]
+): Map<MandatoryDocKey, UploadedDocumentItem[]> {
+  const map = new Map<MandatoryDocKey, UploadedDocumentItem[]>();
+  for (const key of MANDATORY_DOC_KEYS) map.set(key, []);
+  for (const item of items) {
+    if (item.docType !== "unrecognized") map.get(item.docType)?.push(item);
+  }
+  return map;
+}
+
+/** Reassigns one uploaded item's mandatory dossier slot manually on the Quality Manager checklist. */
+export function applyManualDocReassignment(
+  items: UploadedDocumentItem[],
+  id: string,
+  nextDocType: ClassifiedDocType
+): UploadedDocumentItem[] {
+  return items.map((d) =>
+    d.id === id
+      ? {
+          ...d,
+          docType: nextDocType,
+          rawSlotCandidate: nextDocType,
+          confidence: "high" as const,
+          classificationReason:
+            nextDocType === "unrecognized"
+              ? "Marked unrecognized by Quality Manager"
+              : "Re-assigned manually by Quality Manager",
+        }
+      : d
   );
 }

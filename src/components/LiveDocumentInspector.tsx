@@ -1,178 +1,257 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { EvidenceFocusRequest } from "@/components/audit/EvidenceConfidenceSection";
 import { InspectionFeedPanel } from "@/components/audit/InspectionFeedPanel";
+import { InspectorDocumentViewport } from "@/components/audit/InspectorDocumentViewport";
 import {
   InspectorHeaderBar,
   InspectorSlotChips,
-  buildFocusQueries,
-  computeFallbackTag,
-  computeInspectorFocusModel,
-  computeLaserTopPct,
+  resolveFocusDocIndex,
   resolveInspectorDisplayMeta,
+  resolveScanStatusLabel,
   useInspectFocusReporter,
   useInspectorAutoScroll,
-  useInspectorPhaseTimeline,
 } from "@/components/audit/InspectorHelpers";
-import { InspectorDocumentViewport } from "@/components/audit/InspectorDocumentViewport";
-import { usePdfDocumentPreview } from "@/hooks/usePdfDocumentPreview";
+import { useEvidenceScan } from "@/hooks/useEvidenceScan";
+import { usePdfDocumentPreview, type RenderedPageSnapshot } from "@/hooks/usePdfDocumentPreview";
+import type { LocatedEvidenceBox } from "@/lib/client/pdf-evidence-resolver";
+import type { DocumentScanStatus } from "@/lib/client/scan-reveal";
 import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";
 import { buildDocReasoningRows } from "@/lib/guidance/doc-reasoning-rows";
 import type { AuditRunResult } from "@/types/audit";
 
-function isImageDocumentFile(file: File | null): boolean {
-  if (!file) return false;
-  return file.type.startsWith("image/") || /\.(png|jpe?g)$/i.test(file.name);
+function findLatestRevealedBoxId(
+  pageBoxes: ReadonlyArray<LocatedEvidenceBox>,
+  revealedIds: ReadonlySet<string>
+): string | null {
+  for (let i = pageBoxes.length - 1; i >= 0; i -= 1) {
+    const box = pageBoxes.at(i);
+    if (box && revealedIds.has(box.findingId)) return box.id;
+  }
+  return null;
+}
+
+function extractSnapshotMetrics(snapshot: RenderedPageSnapshot | null, scanTotalPages: number) {
+  if (!snapshot) {
+    return {
+      allDocBoxes: [] as ReadonlyArray<LocatedEvidenceBox>,
+      numPages: 0,
+      viewportWidth: 0,
+      viewportHeight: 0,
+      totalPages: scanTotalPages,
+    };
+  }
+  return {
+    allDocBoxes: snapshot.boxes,
+    numPages: snapshot.numPages,
+    viewportWidth: snapshot.viewportWidth,
+    viewportHeight: snapshot.viewportHeight,
+    totalPages: snapshot.numPages,
+  };
+}
+
+function computeInspectorDisplayState(params: {
+  isRunning: boolean;
+  inspectFocus: EvidenceFocusRequest | null | undefined;
+  scanStatus: DocumentScanStatus;
+  targetPage: number;
+  snapshot: RenderedPageSnapshot | null;
+  scanStateTotalPages: number;
+  scanRevealedIds: ReadonlySet<string>;
+}) {
+  const { isRunning, inspectFocus, scanStatus, targetPage, snapshot, scanStateTotalPages, scanRevealedIds } =
+    params;
+  const metrics = extractSnapshotMetrics(snapshot, scanStateTotalPages);
+  const pageBoxes = metrics.allDocBoxes.filter((b) => b.pageNumber === targetPage);
+  const locatedFindingIds = new Set(metrics.allDocBoxes.map((b) => b.findingId));
+  const isFinished = !isRunning || scanStatus === "ALL_DONE" || Boolean(inspectFocus);
+  const revealedIds = isFinished || scanStatus === "DOC_DONE" ? locatedFindingIds : scanRevealedIds;
+  const latestRevealedId = findLatestRevealedBoxId(pageBoxes, revealedIds);
+  const effectiveStatus: DocumentScanStatus = isFinished ? "ALL_DONE" : scanStatus;
+  const statusLabel = resolveScanStatusLabel({
+    status: effectiveStatus,
+    currentPage: targetPage,
+    totalPages: metrics.totalPages,
+    boxCount: metrics.allDocBoxes.length,
+  });
+
+  return {
+    allDocBoxes: metrics.allDocBoxes,
+    pageBoxes,
+    locatedFindingIds,
+    revealedIds,
+    latestRevealedId,
+    isFinished,
+    effectiveStatus,
+    statusLabel,
+    numPages: metrics.numPages,
+    viewportWidth: metrics.viewportWidth,
+    viewportHeight: metrics.viewportHeight,
+    closeLabel: inspectFocus ? "Close Evidence Inspector" : undefined,
+  };
 }
 
 /**
- * Split-screen PDF inspection theater firing only discrete phase checkpoints
- * while delegating continuous clock ticks to {@link LiveElapsedClock} to avoid re-render churn.
+ * Live 60/40 Inspection Theater rendering uploaded PDFs with coordinate-accurate
+ * `pdfjs-dist` highlights locked strictly behind a linear rAF scan beam.
  */
 export function LiveDocumentInspector({
   docs,
   auditResult,
   sessionKey,
   isRunning,
-  onCloseReplay,
   inspectFocus,
   onInspectFocusResult,
+  onScanComplete,
+  onCloseReplay,
 }: {
   docs: InspectionDocInput[];
   auditResult: AuditRunResult | null;
   sessionKey: number;
   isRunning: boolean;
-  onCloseReplay?: () => void;
   inspectFocus?: EvidenceFocusRequest | null;
   onInspectFocusResult?: (fieldKey: string, located: boolean) => void;
+  onScanComplete?: () => void;
+  onCloseReplay?: () => void;
 }) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const highlightBoxRef = useRef<HTMLDivElement | null>(null);
-  const fallbackFocusRef = useRef<HTMLDivElement | null>(null);
+  const beamRef = useRef<HTMLDivElement | null>(null);
+  const boxElementRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
-  const timeline = useInspectorPhaseTimeline(sessionKey, isRunning, Math.max(1, docs.length));
-  const { activeDocIndex, subPhase, isFinished, activeDoc } = computeInspectorFocusModel(
+  const focusDocOverride = useMemo(() => resolveFocusDocIndex(docs, inspectFocus), [docs, inspectFocus]);
+
+  const scan = useEvidenceScan({
     docs,
-    timeline,
-    inspectFocus
-  );
-  const activeFile = activeDoc?.file ?? null;
-  const isImageFile = isImageDocumentFile(activeFile);
-  const focusQueries = useMemo(() => buildFocusQueries(inspectFocus), [inspectFocus]);
+    sessionKey,
+    isRunning,
+    auditResult,
+    activeDocOverride: focusDocOverride,
+    pageOverride: inspectFocus?.page,
+    beamRef,
+    onAllDone: onScanComplete,
+  });
+
+  const activeDoc = docs.at(scan.effectiveDocIndex) ?? docs[0];
+  const { isImageFile, displayName, slotIdxLabel } = resolveInspectorDisplayMeta(activeDoc);
 
   const preview = usePdfDocumentPreview({
-    activeFile,
+    activeFile: activeDoc?.file ?? null,
     activeSlotKey: activeDoc?.slotKey ?? null,
     isImageFile,
+    targetPageNumber: scan.targetPageNumber,
     auditResult,
-    focusQueries,
-    focusPage: inspectFocus?.page ?? null,
+    sessionKey,
     viewportRef,
     canvasRef,
   });
 
+  const { notifySnapshotReady } = scan;
+  useEffect(() => {
+    notifySnapshotReady(preview.snapshot, isImageFile);
+  }, [notifySnapshotReady, preview.snapshot, isImageFile, auditResult, scan.scanState.docIndex]);
+
+  const display = useMemo(
+    () =>
+      computeInspectorDisplayState({
+        isRunning,
+        inspectFocus,
+        scanStatus: scan.scanState.status,
+        targetPage: scan.targetPageNumber,
+        snapshot: preview.snapshot,
+        scanStateTotalPages: scan.scanState.totalPages,
+        scanRevealedIds: scan.scanState.revealedIds,
+      }),
+    [
+      isRunning,
+      inspectFocus,
+      scan.scanState.status,
+      scan.targetPageNumber,
+      preview.snapshot,
+      scan.scanState.totalPages,
+      scan.scanState.revealedIds,
+    ]
+  );
+
+  useInspectorAutoScroll({
+    isRunning: isRunning && !inspectFocus,
+    activeDocIndex: scan.effectiveDocIndex,
+    latestRevealedId: display.latestRevealedId,
+    viewportRef,
+    boxElementRefs,
+  });
+
   useInspectFocusReporter({
     inspectFocus,
-    extractedPagesReady: preview.extractedPagesReady,
-    located: Boolean(preview.locatedHighlight),
+    isPageReady: preview.isCurrentPdfReady,
+    boxes: display.allDocBoxes,
     onInspectFocusResult,
   });
 
-  useInspectorAutoScroll({
-    isRunning: isRunning || Boolean(inspectFocus),
-    subPhase,
-    activeDocIndex,
-    locatedHighlight: preview.locatedHighlight,
-    isCurrentPdfReady: preview.isCurrentPdfReady,
-    viewportRef,
-    highlightBoxRef,
-    fallbackFocusRef,
-  });
-
   const reasoningSteps = useMemo(() => buildDocReasoningRows(docs, auditResult), [docs, auditResult]);
-  const highlightBox = preview.locatedHighlight;
-  const meta = resolveInspectorDisplayMeta({
-    activeDoc,
-    subPhase,
-    inspectFocus,
-    highlightBox,
-    isImageFile,
-    renderingPage: preview.renderingPage,
-  });
-  const laserTopPct = computeLaserTopPct(subPhase, highlightBox?.topPct);
-  const fallbackTag = computeFallbackTag(activeDoc, auditResult, highlightBox);
+
+  if (docs.length === 0) return null;
 
   return (
     <section
       aria-label="Live Agent Document Inspection Theater"
-      className="w-full bg-surface-elevated border border-outline rounded-xl overflow-hidden shadow-md"
+      className="rounded-xl border border-outline bg-surface-elevated overflow-hidden shadow-md flex flex-col"
     >
       <InspectorHeaderBar
-        isRunning={isRunning}
-        slotIdxLabel={meta.slotIdxLabel}
-        subPhaseLabel={meta.subPhaseLabel}
+        slotIdxLabel={slotIdxLabel}
+        statusLabel={display.statusLabel}
         sessionKey={sessionKey}
+        isRunning={isRunning}
+        closeLabel={display.closeLabel}
         onCloseReplay={onCloseReplay}
-        closeLabel={meta.closeLabel}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] min-h-[70vh] lg:h-[75vh] divide-y lg:divide-y-0 lg:divide-x divide-outline">
-        <div className="flex flex-col min-h-[460px] lg:min-h-0 bg-surface/65 p-4 gap-3 overflow-hidden">
-          <div className="flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-elevated border border-outline text-on-terracotta-soft shrink-0">
-                DOC {meta.slotIdxLabel}
-              </span>
-              <span className="font-mono text-mono-sm text-on-surface truncate">{meta.fileLabel}</span>
-              {meta.pageBadge && (
-                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface border border-outline text-on-surface-variant shrink-0">
-                  {meta.pageBadge}
-                </span>
-              )}
-            </div>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant shrink-0">
-              {meta.viewportBadge}
-            </span>
-          </div>
-
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 bg-surface-subtle">
+        <div className="lg:col-span-7 p-4 flex flex-col gap-3 border-b lg:border-b-0 lg:border-r border-outline min-w-0">
           <InspectorDocumentViewport
             viewportRef={viewportRef}
             canvasRef={canvasRef}
-            highlightBoxRef={highlightBoxRef}
-            fallbackFocusRef={fallbackFocusRef}
+            beamRef={beamRef}
+            boxElementRefs={boxElementRefs}
             activeDoc={activeDoc}
+            displayName={displayName}
             isImageFile={isImageFile}
             imagePreviewUrl={preview.imagePreviewUrl}
             isCurrentPdfReady={preview.isCurrentPdfReady}
             renderingPage={preview.renderingPage}
             pdfRenderError={preview.pdfRenderError}
-            locatedHighlight={highlightBox}
-            fallbackTag={fallbackTag}
-            subPhase={subPhase}
-            isRunning={isRunning}
-            laserTopPct={laserTopPct}
+            scanStatus={display.effectiveStatus}
+            reducedMotion={scan.reducedMotion}
+            currentPage={scan.targetPageNumber}
+            numPages={display.numPages}
+            viewportWidth={display.viewportWidth}
+            viewportHeight={display.viewportHeight}
+            pageBoxes={display.pageBoxes}
+            revealedIds={display.revealedIds}
           />
-
           <InspectorSlotChips
             docs={docs}
-            activeDocIndex={activeDocIndex}
-            isFinished={isFinished}
+            activeDocIndex={scan.effectiveDocIndex}
+            isFinished={display.isFinished}
             hasAudit={Boolean(auditResult)}
           />
         </div>
 
-        <InspectionFeedPanel
-          reasoningSteps={reasoningSteps}
-          auditResult={auditResult}
-          activeDocIndex={activeDocIndex}
-          subPhase={subPhase}
-          sessionKey={sessionKey}
-          totalMs={LIVE_INSPECTION_TOTAL_MS}
-          isRunning={isRunning}
-          isFinished={isFinished}
-        />
+        <div className="lg:col-span-5 flex flex-col min-h-0 max-h-[600px]">
+          <InspectionFeedPanel
+            reasoningSteps={reasoningSteps}
+            auditResult={auditResult}
+            activeDocIndex={scan.effectiveDocIndex}
+            scanStatus={display.effectiveStatus}
+            locatedFindingIds={display.locatedFindingIds}
+            revealedIds={display.revealedIds}
+            sessionKey={sessionKey}
+            totalMs={LIVE_INSPECTION_TOTAL_MS}
+            isRunning={isRunning}
+            isFinished={display.isFinished}
+          />
+        </div>
       </div>
     </section>
   );

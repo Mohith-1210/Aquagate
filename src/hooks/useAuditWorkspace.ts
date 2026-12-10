@@ -10,22 +10,20 @@ import {
 import { isSupportedAuditFile, type UploadedDocumentItem } from "@/lib/client/directory-upload";
 import { getAuditRunById, saveAuditRunToHistory } from "@/lib/client/history-storage";
 import {
-  DOCS_GUIDE_DISMISSED_KEY,
   WORKSPACE_GREETINGS,
+  DOCS_GUIDE_DISMISSED_KEY,
   allMandatorySlotsCovered,
+  applyManualDocReassignment,
   computeNextGreetingIdx,
+  groupUploadedDocsBySlot,
+  persistDocsGuideDismissed,
   resolveAuditFdaContext,
   rotateStoredGreetingIdx,
 } from "@/lib/client/workspace-helpers";
 import { MANDATORY_DOCS, MANDATORY_DOC_KEYS } from "@/lib/extraction/doc-taxonomy";
 import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";
 import { buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
-import type {
-  AuditRunResult,
-  ClassifiedDocType,
-  IncompleteDossierResponse,
-  MandatoryDocKey,
-} from "@/types/audit";
+import type { AuditRunResult, ClassifiedDocType, IncompleteDossierResponse } from "@/types/audit";
 
 /**
  * Manages uploaded files, 1-to-1 classification, inline dossier completeness validation,
@@ -58,6 +56,8 @@ export function useAuditWorkspace() {
   const [boundAuditId, setBoundAuditId] = useState<string | null>(null);
 
   const replayTimerRef = useRef<number | null>(null);
+  const scanDoneResolverRef = useRef<(() => void) | null>(null);
+  const scanSafetyTimerRef = useRef<number | null>(null);
   const runIdRef = useRef(0);
   const uploadEpochRef = useRef(0);
   const pendingUploadOwnersRef = useRef<Set<number>>(new Set());
@@ -68,6 +68,13 @@ export function useAuditWorkspace() {
       window.clearTimeout(replayTimerRef.current);
       replayTimerRef.current = null;
     }
+    if (scanSafetyTimerRef.current !== null) {
+      window.clearTimeout(scanSafetyTimerRef.current);
+      scanSafetyTimerRef.current = null;
+    }
+    const pendingResolve = scanDoneResolverRef.current;
+    scanDoneResolverRef.current = null;
+    pendingResolve?.();
   }, []);
 
   useEffect(() => clearReplayTimer, [clearReplayTimer]);
@@ -214,33 +221,13 @@ export function useAuditWorkspace() {
 
   const handleReassignDocType = useCallback((id: string, nextDocType: ClassifiedDocType) => {
     setUploadedDocs((prev) => {
-      const next = prev.map((d) =>
-        d.id === id
-          ? {
-              ...d,
-              docType: nextDocType,
-              rawSlotCandidate: nextDocType,
-              confidence: "high" as const,
-              classificationReason:
-                nextDocType === "unrecognized"
-                  ? "Marked unrecognized by Quality Manager"
-                  : "Re-assigned manually by Quality Manager",
-            }
-          : d
-      );
+      const next = applyManualDocReassignment(prev, id, nextDocType);
       if (allMandatorySlotsCovered(next)) setIncompleteNotice(null);
       return next;
     });
   }, []);
 
-  const docBySlot = useMemo(() => {
-    const map = new Map<MandatoryDocKey, UploadedDocumentItem[]>();
-    for (const key of MANDATORY_DOC_KEYS) map.set(key, []);
-    for (const item of uploadedDocs) {
-      if (item.docType !== "unrecognized") map.get(item.docType)?.push(item);
-    }
-    return map;
-  }, [uploadedDocs]);
+  const docBySlot = useMemo(() => groupUploadedDocsBySlot(uploadedDocs), [uploadedDocs]);
 
   const unrecognizedDocs = useMemo(
     () => uploadedDocs.filter((d) => d.docType === "unrecognized"),
@@ -284,11 +271,15 @@ export function useAuditWorkspace() {
           return outcome;
         });
 
-        const pacingPromise = new Promise<void>((resolve) => {
-          window.setTimeout(resolve, LIVE_INSPECTION_TOTAL_MS);
+        const scanDonePromise = new Promise<void>((resolve) => {
+          scanDoneResolverRef.current = resolve;
+          scanSafetyTimerRef.current = window.setTimeout(() => {
+            scanDoneResolverRef.current = null;
+            resolve();
+          }, LIVE_INSPECTION_TOTAL_MS * 2);
         });
 
-        const [apiOutcome] = await Promise.all([apiPromise, pacingPromise]);
+        const [apiOutcome] = await Promise.all([apiPromise, scanDonePromise]);
         if (runIdRef.current !== thisRunId) return;
 
         if (apiOutcome.kind === "incomplete") {
@@ -321,8 +312,22 @@ export function useAuditWorkspace() {
     setInspectionSessionKey((k) => k + 1);
     replayTimerRef.current = window.setTimeout(() => {
       if (runIdRef.current === thisRunId) setIsReplaying(false);
-    }, LIVE_INSPECTION_TOTAL_MS);
+    }, LIVE_INSPECTION_TOTAL_MS * 2);
   }, [activeAudit, boundAuditId, uploadedDocs.length, clearReplayTimer]);
+
+  const handleInspectionScanComplete = useCallback(() => {
+    if (scanSafetyTimerRef.current !== null) {
+      window.clearTimeout(scanSafetyTimerRef.current);
+      scanSafetyTimerRef.current = null;
+    }
+    const resolve = scanDoneResolverRef.current;
+    scanDoneResolverRef.current = null;
+    resolve?.();
+    if (isReplaying) {
+      clearReplayTimer();
+      setIsReplaying(false);
+    }
+  }, [isReplaying, clearReplayTimer]);
 
   const inspectionDocs: InspectionDocInput[] = useMemo(() => {
     return MANDATORY_DOCS.map((spec) => {
@@ -363,11 +368,7 @@ export function useAuditWorkspace() {
   ]);
 
   const handleDismissGuideForever = useCallback(() => {
-    try {
-      window.localStorage.setItem(DOCS_GUIDE_DISMISSED_KEY, "true");
-    } catch {
-      // Ignore storage failures
-    }
+    persistDocsGuideDismissed();
     setDocsGuideOpen(false);
   }, []);
 
@@ -377,7 +378,6 @@ export function useAuditWorkspace() {
   }, [clearReplayTimer]);
 
   const fdaContext = resolveAuditFdaContext(activeAudit);
-
   const qmBrief = useMemo(() => (activeAudit ? buildQualityManagerBrief(activeAudit) : null), [activeAudit]);
 
   return {
@@ -423,6 +423,7 @@ export function useAuditWorkspace() {
     handleReassignDocType,
     handleRunAuditClick,
     handleReplayInspection,
+    handleInspectionScanComplete,
     handleDismissGuideForever,
     stopReplay,
   };

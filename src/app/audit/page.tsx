@@ -201,6 +201,7 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
               isRunning={running}
               inspectFocus={inspectFocus}
               onInspectFocusResult={handleInspectFocusResult}
+              onScanComplete={w.handleInspectionScanComplete}
               onCloseReplay={() => {
                 clearInspectFocus();
                 if (w.isReplaying) w.stopReplay();

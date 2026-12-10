@@ -271,7 +271,121 @@ async function generateScannedLot06() {
   }
 }
 
+function writeAltPdf(targetPath, title, sections, opts = {}) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  if (opts.rotate90) {
+    doc.internal.events.subscribe("putPage", () => {
+      doc.internal.write("/Rotate 90");
+    });
+  }
+  doc.setFillColor(...WARM_CANVAS_RGB);
+  doc.rect(0, 0, 297, 210, "F");
+  doc.setFillColor(...ESPRESSO_RGB);
+  doc.rect(0, 0, 297, 22, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.setTextColor(...WARM_IVORY_RGB);
+  doc.text(title, 24, 14);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(12);
+  doc.setTextColor(...ESPRESSO_RGB);
+
+  for (const item of sections) {
+    const wrapped = doc.splitTextToSize(item.text, item.maxWidth ?? 116);
+    doc.text(wrapped, item.x, item.y);
+  }
+  fs.writeFileSync(targetPath, Buffer.from(doc.output("arraybuffer")));
+}
+
+function generateAlternateLayoutLot07() {
+  const sc = scenarios[0];
+  if (!sc) return;
+  const altDir = "samples/lot-07-alternate-layout-blocked";
+  writeAltPdf(path.join(altDir, "01_CAA_Farm_ID.pdf"), "01 · CAA Certificate of Registration (Form-IV)", [
+    { text: "Registration No: CAA/IND/2025/09214", x: 24, y: 40, maxWidth: 118 },
+    { text: `MPEDA / CAA Farm ID: ${sc.farmId}`, x: 158, y: 40, maxWidth: 118 },
+    {
+      text: `Farm Owner: AquaGate Verification Pond Unit | Pond No: ${sc.pond}`,
+      x: 24,
+      y: 66,
+      maxWidth: 118,
+    },
+    { text: `Approved Species: ${sc.species}`, x: 158, y: 66, maxWidth: 118 },
+    { text: "GPS Coordinates: 14.4426 N, 80.1512 E", x: 24, y: 96, maxWidth: 240 },
+  ]);
+  writeAltPdf(
+    path.join(altDir, "02_Hatchery_Seed_Cert.pdf"),
+    "02 · SHAPHARI Hatchery Seed Clearance",
+    [
+      { text: `SHAPHARI Certified Hatchery: ${sc.hatchery}`, x: 24, y: 42, maxWidth: 118 },
+      {
+        text: `MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond} | Lot ID: ${sc.lotId}`,
+        x: 158,
+        y: 42,
+        maxWidth: 118,
+      },
+      { text: `Species: ${sc.species} (PL-12 SPF Post-Larvae)`, x: 24, y: 74, maxWidth: 118 },
+      {
+        text: `PCR / WSSV / EHP Pathogen Screen: NEGATIVE | Stocking Date: ${sc.stockingDate}`,
+        x: 158,
+        y: 74,
+        maxWidth: 118,
+      },
+    ],
+    { rotate90: true }
+  );
+  writeAltPdf(path.join(altDir, "03_Farm_Input_Medicine_Log.pdf"), "03 · Farm Input & Medicine Register", [
+    {
+      text: `MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond} | Lot ID: ${sc.lotId}`,
+      x: 24,
+      y: 38,
+      maxWidth: 120,
+    },
+    { text: `Species: ${sc.species}`, x: 158, y: 38, maxWidth: 115 },
+    { text: "=== Culture Pond Treatments & Inputs Used ===", x: 24, y: 68, maxWidth: 240 },
+    { text: sc.inputs[0] ?? "", x: 24, y: 86, maxWidth: 240 },
+    { text: sc.inputs[1] ?? "", x: 24, y: 106, maxWidth: 240 },
+  ]);
+  writeAltPdf(
+    path.join(altDir, "04_MPEDA_ePHT_Lab_Report.pdf"),
+    "04 · MPEDA e-PHT Pre-Harvest Lab Report (LC-MS/MS)",
+    [
+      { text: `Certificate ID: EPHT-2026-${sc.lotId.slice(-4)}`, x: 24, y: 38, maxWidth: 118 },
+      {
+        text: `MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond} | Lot ID: ${sc.lotId}`,
+        x: 158,
+        y: 38,
+        maxWidth: 118,
+      },
+      {
+        text: `Species: ${sc.species} | Testing Lab: NABL Aquaculture Analytical Lab`,
+        x: 24,
+        y: 64,
+        maxWidth: 118,
+      },
+      { text: `Sample Collection Date: ${sc.ephtSampleDate}`, x: 158, y: 64, maxWidth: 118 },
+      { text: `Certificate Issue Date: ${sc.ephtIssueDate}`, x: 24, y: 88, maxWidth: 118 },
+      { text: "=== Quantitative Antibiotic Residue Panel (ug/kg) ===", x: 24, y: 126, maxWidth: 240 },
+      { text: sc.lab[0] ?? "", x: 24, y: 142, maxWidth: 240 },
+      { text: sc.lab[1] ?? "", x: 24, y: 156, maxWidth: 240 },
+      { text: sc.lab[2] ?? "", x: 24, y: 170, maxWidth: 240 },
+      { text: sc.lab[3] ?? "", x: 24, y: 184, maxWidth: 240 },
+    ]
+  );
+  writeAltPdf(path.join(altDir, "05_Harvest_Batch_Slip.pdf"), "05 · Harvest Batch Slip & Reefer Intimation", [
+    {
+      text: `Lot ID: ${sc.lotId} | MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond}`,
+      x: 24,
+      y: 40,
+      maxWidth: 118,
+    },
+    { text: `Species: ${sc.species}`, x: 158, y: 40, maxWidth: 118 },
+    { text: `Planned Harvest Date: ${sc.harvestDate}`, x: 24, y: 74, maxWidth: 118 },
+    { text: `Net Weight: ${sc.weight} (excluding ice)`, x: 158, y: 74, maxWidth: 118 },
+  ]);
+}
+
+generateAlternateLayoutLot07();
 await generateScannedLot06();
-console.log(
-  `Generated ${scenarios.length * 5} digital sample PDFs plus scanned demo pack lot-06.`
-);
+console.log(`Generated ${(scenarios.length + 1) * 5} digital sample PDFs plus scanned demo pack lot-06.`);

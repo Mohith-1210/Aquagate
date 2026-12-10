@@ -93,12 +93,12 @@ function formatTileStatusText(
 export function InspectionRuleComparator({
   auditResult,
   activeDocIndex,
-  subPhase,
+  docCompleted,
   isFinished,
 }: {
   auditResult: AuditRunResult | null;
   activeDocIndex: number;
-  subPhase: "reading" | "locating" | "highlighting";
+  docCompleted: boolean;
   isFinished: boolean;
 }) {
   const { tiles, anyPanelUnavailable } = deriveRuleOutcomeState(auditResult);
@@ -112,7 +112,7 @@ export function InspectionRuleComparator({
         {tiles.map((rule) => {
           const docReady =
             activeDocIndex > rule.readyAtDoc ||
-            (activeDocIndex === rule.readyAtDoc && subPhase === "highlighting") ||
+            (activeDocIndex === rule.readyAtDoc && docCompleted) ||
             isFinished;
           const checked = Boolean(auditResult) && docReady;
           return (

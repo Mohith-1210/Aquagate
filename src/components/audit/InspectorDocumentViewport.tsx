@@ -1,154 +1,224 @@
 "use client";
 
-import { type RefObject } from "react";
+import { useMemo, type RefObject } from "react";
 import { AppIcon } from "@/components/AppIcon";
-import type { LocatedHighlightBox } from "@/lib/extraction/pdf-text-locator";
-import type { InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";
+import { placePills, type PillAnchorBox, type PillDimensions } from "@/lib/client/pdf-evidence-locator";
+import type { LocatedEvidenceBox } from "@/lib/client/pdf-evidence-resolver";
+import type { DocumentScanStatus } from "@/lib/client/scan-reveal";
+import type { EvidenceFindingKind, InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";
 
-const HIGHLIGHT_BOX_STYLES: Record<LocatedHighlightBox["tone"], string> = {
-  terracotta: "border-terracotta bg-terracotta/18 shadow-[0_0_18px_2px_rgba(217,93,57,0.38)]",
-  sage: "border-sage bg-sage/20 shadow-[0_0_18px_2px_rgba(61,115,82,0.34)]",
-  ochre: "border-ochre bg-ochre/24 shadow-[0_0_18px_2px_rgba(182,126,34,0.38)]",
-  crimson: "border-crimson bg-crimson/22 shadow-[0_0_20px_3px_rgba(182,53,53,0.46)]",
+const BOX_TONE_STYLES: Readonly<Record<EvidenceFindingKind, string>> = {
+  violation: "border-crimson bg-crimson/18",
+  pass: "border-sage bg-sage/18",
+  info: "border-espresso bg-ochre/20",
 };
 
-const PILL_BADGE_STYLES: Record<LocatedHighlightBox["tone"], string> = {
-  terracotta: "bg-espresso border-terracotta text-on-espresso",
-  sage: "bg-sage-soft border-sage text-on-sage-soft",
-  ochre: "bg-ochre-soft border-ochre text-on-ochre-soft",
-  crimson: "bg-crimson-soft border-crimson text-on-crimson-soft",
+const PILL_KIND_STYLES: Readonly<Record<EvidenceFindingKind, string>> = {
+  violation: "bg-crimson-soft border-crimson text-on-crimson-soft",
+  pass: "bg-sage-soft border-sage text-on-sage-soft",
+  info: "bg-surface-elevated border-outline-strong text-on-surface",
 };
 
-const TONE_BADGE_ICON: Record<LocatedHighlightBox["tone"], "gpp_bad" | "schedule" | "verified"> = {
-  crimson: "gpp_bad",
-  ochre: "schedule",
-  sage: "verified",
-  terracotta: "verified",
-};
+function getKindSymbolPrefix(kind: EvidenceFindingKind): string {
+  switch (kind) {
+    case "violation":
+      return "✕ Violation";
+    case "pass":
+      return "✓ Verified";
+    case "info":
+      return "ℹ";
+  }
+}
 
-function HighlightOverlay({
-  box,
-  subPhase,
-  highlightBoxRef,
+function estimatePillDimensions(
+  kind: EvidenceFindingKind,
+  tagLabel: string,
+  maxWidth: number
+): PillDimensions {
+  const fullText = `${getKindSymbolPrefix(kind)} · ${tagLabel}`;
+  const cappedW = Math.min(
+    Math.max(160, maxWidth - 16),
+    Math.max(170, Math.round(fullText.length * 6.7 + 28))
+  );
+  const charsPerLine = Math.max(18, Math.floor((cappedW - 22) / 6.7));
+  const lines = Math.max(1, Math.ceil(fullText.length / charsPerLine));
+  return {
+    width: cappedW,
+    height: lines > 1 ? 46 : 30,
+  };
+}
+
+function EvidenceBoxesOverlay({
+  boxes,
+  revealedIds,
+  viewportWidth,
+  viewportHeight,
+  boxElementRefs,
 }: {
-  box: LocatedHighlightBox;
-  subPhase: "reading" | "locating" | "highlighting";
-  highlightBoxRef: RefObject<HTMLDivElement | null>;
+  boxes: ReadonlyArray<LocatedEvidenceBox>;
+  revealedIds: ReadonlySet<string>;
+  viewportWidth: number;
+  viewportHeight: number;
+  boxElementRefs: RefObject<Map<string, HTMLDivElement>>;
 }) {
-  const placePillAbove = box.topPct > 62;
-  const alignRight = box.leftPct > 52;
+  const revealedBoxes = useMemo(
+    () => boxes.filter((b) => revealedIds.has(b.findingId)),
+    [boxes, revealedIds]
+  );
+
+  const placedPills = useMemo(() => {
+    if (revealedBoxes.length === 0 || viewportWidth <= 0 || viewportHeight <= 0) return [];
+    const anchors: PillAnchorBox[] = revealedBoxes.map((b) => ({
+      id: b.id,
+      left: b.left,
+      top: b.top,
+      width: b.width,
+      height: b.height,
+    }));
+    const sizes = new Map<string, PillDimensions>();
+    for (const box of revealedBoxes) {
+      sizes.set(box.id, estimatePillDimensions(box.kind, box.tagLabel, viewportWidth));
+    }
+    return placePills(anchors, sizes, { width: viewportWidth, height: viewportHeight });
+  }, [revealedBoxes, viewportWidth, viewportHeight]);
+
+  const boxById = useMemo(() => new Map(revealedBoxes.map((b) => [b.id, b])), [revealedBoxes]);
+
   return (
-    <div
-      ref={highlightBoxRef}
-      style={{
-        left: `${box.leftPct}%`,
-        top: `${box.topPct}%`,
-        width: `${box.widthPct}%`,
-        height: `${box.heightPct}%`,
-      }}
-      className={`pointer-events-none absolute rounded-sm border-2 z-30 transition-all duration-200 ${HIGHLIGHT_BOX_STYLES[box.tone]} ${
-        subPhase === "highlighting" ? "opacity-100 scale-100" : "opacity-80 scale-[0.99]"
-      }`}
-    >
-      {subPhase === "highlighting" && (
-        <div
-          style={{ left: alignRight ? "auto" : "0px", right: alignRight ? "0px" : "auto" }}
-          className={`absolute ${placePillAbove ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]"} z-40 w-max min-w-[220px] max-w-[min(380px,82vw)] rounded-md border px-2.5 py-1.5 shadow-lg flex items-start gap-2 ${PILL_BADGE_STYLES[box.tone]}`}
-        >
-          <AppIcon name={TONE_BADGE_ICON[box.tone]} className="w-[15px] h-[15px] mt-0.5 shrink-0" />
-          <span className="font-mono text-[11px] font-semibold leading-snug">{box.tagLabel}</span>
-        </div>
-      )}
-    </div>
+    <>
+      {boxes.map((box) => {
+        const revealed = revealedIds.has(box.findingId);
+        const primaryRect = box.rects[0] ?? box;
+        return (
+          <div key={box.id}>
+            <div
+              ref={(el) => {
+                if (el) boxElementRefs.current?.set(box.id, el);
+                else boxElementRefs.current?.delete(box.id);
+              }}
+              data-testid="evidence-box"
+              data-finding-id={box.findingId}
+              data-top={Math.round(box.revealTop)}
+              data-revealed={revealed ? "true" : "false"}
+              style={{
+                left: `${primaryRect.left}px`,
+                top: `${primaryRect.top}px`,
+                width: `${primaryRect.width}px`,
+                height: `${primaryRect.height}px`,
+              }}
+              className={`pointer-events-none absolute rounded-sm border-2 z-25 transition-opacity duration-150 ${
+                BOX_TONE_STYLES[box.kind]
+              } ${revealed ? "opacity-100" : "opacity-0"}`}
+            />
+            {box.rects.slice(1).map((seg, idx) => (
+              <div
+                key={`${box.id}-seg-${idx}`}
+                aria-hidden="true"
+                style={{
+                  left: `${seg.left}px`,
+                  top: `${seg.top}px`,
+                  width: `${seg.width}px`,
+                  height: `${seg.height}px`,
+                }}
+                className={`pointer-events-none absolute rounded-sm border-2 z-25 transition-opacity duration-150 ${
+                  BOX_TONE_STYLES[box.kind]
+                } ${revealed ? "opacity-100" : "opacity-0"}`}
+              />
+            ))}
+          </div>
+        );
+      })}
+
+      {placedPills.map((pill) => {
+        const box = boxById.get(pill.id);
+        if (!box) return null;
+        if (pill.collapsed) {
+          return (
+            <div
+              key={`pill-${pill.id}`}
+              aria-hidden="true"
+              style={{
+                left: `${pill.left}px`,
+                top: `${pill.top}px`,
+                width: `${pill.width}px`,
+                height: `${pill.height}px`,
+              }}
+              className={`pointer-events-none absolute rounded-full border z-35 flex items-center justify-center font-mono text-[10px] font-bold shadow ${
+                PILL_KIND_STYLES[box.kind]
+              }`}
+            >
+              {pill.markerNumber}
+            </div>
+          );
+        }
+        return (
+          <div
+            key={`pill-${pill.id}`}
+            aria-hidden="true"
+            style={{
+              left: `${pill.left}px`,
+              top: `${pill.top}px`,
+              width: `${pill.width}px`,
+            }}
+            className={`pointer-events-none absolute rounded border px-2 py-1 z-35 shadow-md font-mono text-[11px] font-semibold leading-snug transition-opacity duration-150 ${
+              PILL_KIND_STYLES[box.kind]
+            }`}
+          >
+            <span className="font-bold">{getKindSymbolPrefix(box.kind)}</span>
+            <span> · {box.tagLabel}</span>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
-function ScannedImageViewportContent({
-  imagePreviewUrl,
-  altName,
-  isRunning,
-  laserTopPct,
-  fallbackTag,
-  showLocateOrHighlight,
-  fallbackFocusRef,
-}: {
-  imagePreviewUrl: string;
-  altName: string;
-  isRunning: boolean;
-  laserTopPct: number;
-  fallbackTag: { label: string; tone: LocatedHighlightBox["tone"] } | null;
-  showLocateOrHighlight: boolean;
-  fallbackFocusRef: RefObject<HTMLDivElement | null>;
-}) {
-  return (
-    <div className="relative inline-block max-w-full">
-      {/* eslint-disable-next-line @next/next/no-img-element -- Client-side blob ObjectURL scan cannot use Next.js Image loader */}
-      <img
-        src={imagePreviewUrl}
-        alt={altName}
-        className="max-w-full h-auto rounded border border-outline/60 object-contain"
-      />
-      {isRunning && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_14px_3px_rgba(217,93,57,0.48)] z-20 transition-[top] duration-700 ease-in-out"
-          style={{ top: `${laserTopPct}%` }}
-        />
-      )}
-      {fallbackTag && showLocateOrHighlight && (
-        <div
-          ref={fallbackFocusRef}
-          style={{ top: "36%" }}
-          className={`absolute left-3 right-3 rounded-md border px-3 py-2 shadow-md z-30 flex items-center gap-2 ${PILL_BADGE_STYLES[fallbackTag.tone]}`}
-        >
-          <AppIcon name="document_scanner" className="w-4 h-4 shrink-0" />
-          <span className="font-mono text-[11px] font-semibold leading-snug">{fallbackTag.label}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PdfCanvasViewportContent({
-  canvasRef,
-  docName,
-  isCurrentPdfReady,
-  renderingPage,
-  pdfRenderError,
-  isRunning,
-  laserTopPct,
-  locatedHighlight,
-  fallbackTag,
-  subPhase,
-  showLocateOrHighlight,
-  highlightBoxRef,
-  fallbackFocusRef,
-}: {
+function PdfCanvasStage(params: {
   canvasRef: RefObject<HTMLCanvasElement | null>;
-  docName: string;
+  beamRef: RefObject<HTMLDivElement | null>;
+  boxElementRefs: RefObject<Map<string, HTMLDivElement>>;
+  activeDoc: InspectionDocInput | undefined;
+  displayName: string;
   isCurrentPdfReady: boolean;
   renderingPage: boolean;
   pdfRenderError: string | null;
-  isRunning: boolean;
-  laserTopPct: number;
-  locatedHighlight: LocatedHighlightBox | null;
-  fallbackTag: { label: string; tone: LocatedHighlightBox["tone"] } | null;
-  subPhase: "reading" | "locating" | "highlighting";
-  showLocateOrHighlight: boolean;
-  highlightBoxRef: RefObject<HTMLDivElement | null>;
-  fallbackFocusRef: RefObject<HTMLDivElement | null>;
+  showBeam: boolean;
+  viewportWidth: number;
+  viewportHeight: number;
+  pageBoxes: ReadonlyArray<LocatedEvidenceBox>;
+  revealedIds: ReadonlySet<string>;
 }) {
+  const {
+    canvasRef,
+    beamRef,
+    boxElementRefs,
+    activeDoc,
+    displayName,
+    isCurrentPdfReady,
+    renderingPage,
+    pdfRenderError,
+    showBeam,
+    viewportWidth,
+    viewportHeight,
+    pageBoxes,
+    revealedIds,
+  } = params;
+  const stageStyle =
+    isCurrentPdfReady && viewportWidth > 0
+      ? { width: `${viewportWidth}px`, height: `${viewportHeight}px` }
+      : undefined;
+
   return (
-    <div className="relative inline-block max-w-full">
+    <div className="relative inline-block shrink-0" style={stageStyle}>
       <canvas
         ref={canvasRef}
-        aria-label={`Rendered PDF canvas for ${docName}`}
-        className={`max-w-full h-auto rounded shadow-sm border border-outline/60 bg-white ${isCurrentPdfReady ? "block" : "hidden"}`}
+        aria-label={`Rendered PDF canvas for ${displayName}`}
+        className={`rounded shadow-sm border border-outline/60 bg-white ${isCurrentPdfReady ? "block" : "hidden"}`}
       />
       {!isCurrentPdfReady && renderingPage && (
-        <div className="w-[460px] max-w-full h-[560px] rounded border border-dashed border-outline bg-surface/50 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
+        <div className="w-[460px] max-w-full h-[520px] rounded border border-dashed border-outline bg-surface/50 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
           <AppIcon name="progress_activity" className="w-6 h-6 text-terracotta animate-spin" />
-          <span className="font-mono text-[11px]">Rendering PDF at high DPI…</span>
+          <span className="font-mono text-[11px]">Rendering PDF page &amp; indexing text layer…</span>
         </div>
       )}
       {!isCurrentPdfReady && pdfRenderError && (
@@ -156,101 +226,118 @@ function PdfCanvasViewportContent({
           {pdfRenderError}
         </div>
       )}
-      {isCurrentPdfReady && isRunning && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_16px_3px_rgba(217,93,57,0.52)] z-20 transition-[top] duration-700 ease-in-out"
-          style={{ top: `${laserTopPct}%` }}
-        />
-      )}
-      {isCurrentPdfReady && locatedHighlight && showLocateOrHighlight && (
-        <HighlightOverlay box={locatedHighlight} subPhase={subPhase} highlightBoxRef={highlightBoxRef} />
-      )}
-      {isCurrentPdfReady && !locatedHighlight && fallbackTag && showLocateOrHighlight && (
-        <div
-          ref={fallbackFocusRef}
-          style={{ top: "38%" }}
-          className={`pointer-events-none absolute left-4 right-4 rounded-md border px-3 py-2 shadow-md z-30 flex items-center gap-2 ${PILL_BADGE_STYLES[fallbackTag.tone]}`}
-        >
-          <AppIcon name="verified" className="w-[15px] h-[15px] shrink-0" />
-          <span className="font-mono text-[11px] font-semibold leading-snug">{fallbackTag.label}</span>
-        </div>
+      {isCurrentPdfReady && (
+        <>
+          <div
+            ref={beamRef}
+            data-testid="scan-beam"
+            aria-hidden="true"
+            style={{ top: 0, transform: "translateY(0px)" }}
+            className={`pointer-events-none absolute left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-terracotta to-transparent shadow-[0_0_16px_3px_rgba(217,93,57,0.52)] z-30 transition-opacity duration-150 ${
+              showBeam ? "opacity-100" : "opacity-0"
+            }`}
+          />
+          <EvidenceBoxesOverlay
+            key={activeDoc?.slotKey ?? "empty"}
+            boxes={pageBoxes}
+            revealedIds={revealedIds}
+            viewportWidth={viewportWidth}
+            viewportHeight={viewportHeight}
+            boxElementRefs={boxElementRefs}
+          />
+        </>
       )}
     </div>
   );
 }
 
-/** Left-pane PDF / scanned image viewport with active laser progress indicator and highlight overlays. */
+/** Left-pane PDF / scanned image viewport with rAF-driven linear scan beam and coordinate-locked overlays. */
 export function InspectorDocumentViewport({
   viewportRef,
   canvasRef,
-  highlightBoxRef,
-  fallbackFocusRef,
+  beamRef,
+  boxElementRefs,
   activeDoc,
+  displayName,
   isImageFile,
   imagePreviewUrl,
   isCurrentPdfReady,
   renderingPage,
   pdfRenderError,
-  locatedHighlight,
-  fallbackTag,
-  subPhase,
-  isRunning,
-  laserTopPct,
+  scanStatus,
+  reducedMotion,
+  currentPage,
+  numPages,
+  viewportWidth,
+  viewportHeight,
+  pageBoxes,
+  revealedIds,
 }: {
   viewportRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
-  highlightBoxRef: RefObject<HTMLDivElement | null>;
-  fallbackFocusRef: RefObject<HTMLDivElement | null>;
+  beamRef: RefObject<HTMLDivElement | null>;
+  boxElementRefs: RefObject<Map<string, HTMLDivElement>>;
   activeDoc: InspectionDocInput | undefined;
+  displayName: string;
   isImageFile: boolean;
   imagePreviewUrl: string | null;
   isCurrentPdfReady: boolean;
   renderingPage: boolean;
   pdfRenderError: string | null;
-  locatedHighlight: LocatedHighlightBox | null;
-  fallbackTag: { label: string; tone: LocatedHighlightBox["tone"] } | null;
-  subPhase: "reading" | "locating" | "highlighting";
-  isRunning: boolean;
-  laserTopPct: number;
+  scanStatus: DocumentScanStatus;
+  reducedMotion: boolean;
+  currentPage: number;
+  numPages: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  pageBoxes: ReadonlyArray<LocatedEvidenceBox>;
+  revealedIds: ReadonlySet<string>;
 }) {
-  const showLocateOrHighlight = subPhase === "locating" || subPhase === "highlighting";
+  const showBeam = scanStatus === "SCANNING" && !reducedMotion && isCurrentPdfReady;
+  const pageBadge = numPages > 0 && !isImageFile ? ` · p.${currentPage}/${numPages}` : "";
+  const slotMeta = activeDoc ? `${activeDoc.slotIndex} · ${activeDoc.slotTitle}${pageBadge}` : pageBadge;
 
   return (
-    <div
-      ref={viewportRef}
-      tabIndex={0}
-      role="region"
-      aria-label="Inspectable Document Preview Scroll Area"
-      className="relative flex-1 min-h-0 rounded-lg border border-outline bg-surface-elevated overflow-y-auto overflow-x-auto p-4 flex justify-center items-start focus-visible:outline-2 focus-visible:outline-terracotta"
-    >
-      {isImageFile && imagePreviewUrl ? (
-        <ScannedImageViewportContent
-          imagePreviewUrl={imagePreviewUrl}
-          altName={activeDoc?.file.name ?? "Scanned document"}
-          isRunning={isRunning}
-          laserTopPct={laserTopPct}
-          fallbackTag={fallbackTag}
-          showLocateOrHighlight={showLocateOrHighlight}
-          fallbackFocusRef={fallbackFocusRef}
-        />
-      ) : (
-        <PdfCanvasViewportContent
-          canvasRef={canvasRef}
-          docName={activeDoc?.file.name ?? "document"}
-          isCurrentPdfReady={isCurrentPdfReady}
-          renderingPage={renderingPage}
-          pdfRenderError={pdfRenderError}
-          isRunning={isRunning}
-          laserTopPct={laserTopPct}
-          locatedHighlight={locatedHighlight}
-          fallbackTag={fallbackTag}
-          subPhase={subPhase}
-          showLocateOrHighlight={showLocateOrHighlight}
-          highlightBoxRef={highlightBoxRef}
-          fallbackFocusRef={fallbackFocusRef}
-        />
-      )}
+    <div className="flex flex-col gap-2.5 min-w-0">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="font-mono text-mono-sm text-on-surface font-semibold truncate">{displayName}</span>
+        <span className="font-mono text-[11px] text-on-surface-variant shrink-0">{slotMeta}</span>
+      </div>
+
+      <div
+        ref={viewportRef}
+        role="region"
+        aria-label={`PDF document viewport for ${displayName}`}
+        tabIndex={0}
+        className="relative rounded-lg border border-outline bg-surface-subtle overflow-auto h-[480px] sm:h-[540px] flex items-start justify-center p-3 focus-visible:outline-2 focus-visible:outline-terracotta focus-visible:outline-offset-[-2px]"
+      >
+        {isImageFile && imagePreviewUrl ? (
+          <div className="relative inline-block max-w-full">
+            {/* eslint-disable-next-line @next/next/no-img-element -- Client-side blob ObjectURL scan cannot use Next.js Image loader */}
+            <img
+              src={imagePreviewUrl}
+              alt={displayName}
+              className="max-w-full h-auto rounded border border-outline/60 object-contain"
+            />
+          </div>
+        ) : (
+          <PdfCanvasStage
+            canvasRef={canvasRef}
+            beamRef={beamRef}
+            boxElementRefs={boxElementRefs}
+            activeDoc={activeDoc}
+            displayName={displayName}
+            isCurrentPdfReady={isCurrentPdfReady}
+            renderingPage={renderingPage}
+            pdfRenderError={pdfRenderError}
+            showBeam={showBeam}
+            viewportWidth={viewportWidth}
+            viewportHeight={viewportHeight}
+            pageBoxes={pageBoxes}
+            revealedIds={revealedIds}
+          />
+        )}
+      </div>
     </div>
   );
 }

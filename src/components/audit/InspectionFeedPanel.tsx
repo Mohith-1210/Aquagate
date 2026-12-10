@@ -3,6 +3,7 @@
 import { AppIcon } from "@/components/AppIcon";
 import { InspectionRuleComparator } from "@/components/audit/InspectionRuleComparator";
 import { LiveElapsedClock } from "@/components/audit/LiveElapsedClock";
+import { isFeedRowRevealed, type DocumentScanStatus } from "@/lib/client/scan-reveal";
 import type { DocReasoningRow } from "@/lib/guidance/doc-reasoning-rows";
 import type { AuditRunResult } from "@/types/audit";
 
@@ -34,6 +35,7 @@ function ReasoningRowCard({
   row,
   isDone,
   isActive,
+  showFindingText,
   sessionKey,
   totalMs,
   isRunning,
@@ -41,11 +43,11 @@ function ReasoningRowCard({
   row: DocReasoningRow;
   isDone: boolean;
   isActive: boolean;
+  showFindingText: boolean;
   sessionKey: number;
   totalMs: number;
   isRunning: boolean;
 }) {
-  const isQueued = !isDone && !isActive;
   const cardToneClass = isActive
     ? "border-terracotta/70 bg-surface shadow-2xs"
     : isDone
@@ -56,9 +58,9 @@ function ReasoningRowCard({
     <div
       className={`rounded-md border px-3 py-2.5 flex items-start gap-2.5 transition-all duration-200 ${cardToneClass}`}
     >
-      {isActive ? (
+      {isActive && !showFindingText ? (
         <AppIcon name="progress_activity" className="w-4 h-4 text-terracotta mt-0.5 shrink-0 animate-spin" />
-      ) : isDone ? (
+      ) : showFindingText ? (
         <AppIcon
           name={TONE_ICON[row.statusTone]}
           className={`w-4 h-4 mt-0.5 shrink-0 ${TONE_TEXT_COLOR[row.statusTone]}`}
@@ -70,7 +72,7 @@ function ReasoningRowCard({
       <div className="flex-1 min-w-0 flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10.5px] font-semibold text-on-surface truncate">{row.header}</span>
-          {isActive ? (
+          {isActive && !showFindingText ? (
             <LiveElapsedClock
               sessionKey={sessionKey}
               isRunning={isRunning}
@@ -79,12 +81,12 @@ function ReasoningRowCard({
             />
           ) : (
             <span className="font-mono text-[10px] text-on-surface-variant tabular-nums shrink-0">
-              {isDone ? TONE_LABEL[row.statusTone] : "Queued"}
+              {showFindingText ? TONE_LABEL[row.statusTone] : "Queued"}
             </span>
           )}
         </div>
 
-        {!isQueued ? (
+        {showFindingText ? (
           <>
             <p className="font-mono text-[11px] leading-snug text-on-surface break-words">{row.extracted}</p>
             <p
@@ -95,6 +97,10 @@ function ReasoningRowCard({
               {row.comparison}
             </p>
           </>
+        ) : isActive ? (
+          <p className="font-mono text-[10.5px] text-on-surface-variant">
+            Matching extracted values to document text layer…
+          </p>
         ) : (
           <p className="font-mono text-[10.5px] text-on-surface-variant">Awaiting inspection sequence…</p>
         )}
@@ -103,12 +109,14 @@ function ReasoningRowCard({
   );
 }
 
-/** Accessible right-panel live agent reasoning feed + 4-rule comparator with isolated timer display. */
+/** Accessible right-panel live agent reasoning feed + 4-rule comparator locked to beam reveal state. */
 export function InspectionFeedPanel({
   reasoningSteps,
   auditResult,
   activeDocIndex,
-  subPhase,
+  scanStatus,
+  locatedFindingIds,
+  revealedIds,
   sessionKey,
   totalMs,
   isRunning,
@@ -117,7 +125,9 @@ export function InspectionFeedPanel({
   reasoningSteps: DocReasoningRow[];
   auditResult: AuditRunResult | null;
   activeDocIndex: number;
-  subPhase: "reading" | "locating" | "highlighting";
+  scanStatus: DocumentScanStatus;
+  locatedFindingIds: ReadonlySet<string>;
+  revealedIds: ReadonlySet<string>;
   sessionKey: number;
   totalMs: number;
   isRunning: boolean;
@@ -128,7 +138,7 @@ export function InspectionFeedPanel({
     isFinished && auditResult
       ? `Inspection complete: ${auditResult.verdictStatus}.`
       : activeStep
-        ? `${activeStep.header}: ${subPhase}.`
+        ? `${activeStep.header}: ${scanStatus}.`
         : "Inspecting uploaded dossier.";
 
   return (
@@ -164,7 +174,20 @@ export function InspectionFeedPanel({
 
         <div className="flex flex-col gap-2">
           {reasoningSteps.map((row) => {
-            const isDone = Boolean(auditResult) && (row.docIdx < activeDocIndex || isFinished);
+            const unlocked = isFeedRowRevealed({
+              docIndex: row.docIdx,
+              activeDocIndex,
+              status: isFinished ? "ALL_DONE" : scanStatus,
+              rowFindingIds: row.findingIds,
+              locatedFindingIds,
+              revealedIds,
+            });
+            const showFindingText = Boolean(auditResult) && (unlocked || isFinished);
+            const isDone =
+              Boolean(auditResult) &&
+              (row.docIdx < activeDocIndex ||
+                isFinished ||
+                (row.docIdx === activeDocIndex && (scanStatus === "DOC_DONE" || unlocked)));
             const isActive = !isDone && row.docIdx === activeDocIndex && isRunning;
             return (
               <ReasoningRowCard
@@ -172,6 +195,7 @@ export function InspectionFeedPanel({
                 row={row}
                 isDone={isDone}
                 isActive={isActive}
+                showFindingText={showFindingText}
                 sessionKey={sessionKey}
                 totalMs={totalMs}
                 isRunning={isRunning}
@@ -184,7 +208,7 @@ export function InspectionFeedPanel({
       <InspectionRuleComparator
         auditResult={auditResult}
         activeDocIndex={activeDocIndex}
-        subPhase={subPhase}
+        docCompleted={scanStatus === "DOC_DONE" || scanStatus === "ALL_DONE"}
         isFinished={isFinished}
       />
     </div>
