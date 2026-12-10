@@ -8,6 +8,8 @@ import type { EvidenceFocusRequest } from "@/components/audit/EvidenceConfidence
 import { DropzoneVault } from "@/components/audit/DropzoneVault";
 import { ReadinessChecklist } from "@/components/audit/ReadinessChecklist";
 import { useAuditWorkspace } from "@/hooks/useAuditWorkspace";
+import { EvidenceFocusProvider, useEvidenceFocus } from "@/hooks/useEvidenceFocus";
+import { resolveFindingIdForProvenanceRow } from "@/lib/client/evidence-focus-state";
 import { markAuditProvenanceUnlocatable } from "@/lib/client/history-storage";
 import type { FieldProvenance } from "@/types/audit";
 
@@ -98,16 +100,17 @@ function buildProvenanceFocusTokens(row: FieldProvenance): { searchTerm: string;
   return { searchTerm: row.value.split("|")[0]?.trim() || row.value, fallbackTerm: row.label };
 }
 
-function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace> }) {
-  const { inspecting, shownFiles, canReplay, running } = computeActiveWorkspaceFlags(w);
-  const currentAuditId = w.activeAudit?.id ?? null;
+function useAuditProvenanceFocus(
+  currentAuditId: string | null,
+  activeAudit: ReturnType<typeof useAuditWorkspace>["activeAudit"]
+) {
+  const focusCtx = useEvidenceFocus();
   const [focusState, setFocusState] = useState<{
     auditId: string | null;
     focus: EvidenceFocusRequest | null;
     unlocatableKeys: Set<string>;
   }>({ auditId: null, focus: null, unlocatableKeys: new Set() });
   const focusNonceRef = useRef(0);
-  const inspectorContainerRef = useRef<HTMLDivElement | null>(null);
 
   const inspectFocus = focusState.auditId === currentAuditId ? focusState.focus : null;
   const unlocatableKeys =
@@ -115,7 +118,8 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
 
   const clearInspectFocus = useCallback(() => {
     setFocusState((prev) => ({ ...prev, focus: null }));
-  }, []);
+    focusCtx?.clearFocus();
+  }, [focusCtx]);
 
   const handleViewInDocument = useCallback(
     (row: FieldProvenance) => {
@@ -135,11 +139,10 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
         focus: nextFocus,
         unlocatableKeys: prev.auditId === currentAuditId ? prev.unlocatableKeys : new Set(),
       }));
-      window.setTimeout(() => {
-        inspectorContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 60);
+      const findingId = resolveFindingIdForProvenanceRow(row, activeAudit);
+      focusCtx?.focusEvidence(findingId, { docSlot: row.docSlot, page: row.page, label: row.label });
     },
-    [currentAuditId]
+    [currentAuditId, focusCtx, activeAudit]
   );
 
   const handleInspectFocusResult = useCallback(
@@ -161,7 +164,30 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
     [currentAuditId]
   );
 
-  const showInspector = (inspecting || Boolean(inspectFocus)) && w.inspectionDocs.length > 0;
+  return {
+    focusCtx,
+    inspectFocus,
+    unlocatableKeys,
+    clearInspectFocus,
+    handleViewInDocument,
+    handleInspectFocusResult,
+  };
+}
+
+function ActiveWorkspaceContent({ w }: { w: ReturnType<typeof useAuditWorkspace> }) {
+  const { inspecting, shownFiles, canReplay, running } = computeActiveWorkspaceFlags(w);
+  const currentAuditId = w.activeAudit?.id ?? null;
+  const {
+    focusCtx,
+    inspectFocus,
+    unlocatableKeys,
+    clearInspectFocus,
+    handleViewInDocument,
+    handleInspectFocusResult,
+  } = useAuditProvenanceFocus(currentAuditId, w.activeAudit);
+
+  const hasFocus = Boolean(inspectFocus) || Boolean(focusCtx?.activeFocus);
+  const showInspector = (inspecting || hasFocus) && w.inspectionDocs.length > 0;
 
   return (
     <div className="flex-1 flex flex-col justify-between">
@@ -193,7 +219,7 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
         )}
 
         {showInspector && (
-          <div ref={inspectorContainerRef}>
+          <div ref={(el) => focusCtx?.registerInspectorContainer(el)}>
             <LiveDocumentInspector
               docs={w.inspectionDocs}
               auditResult={w.liveAuditDraft ?? w.activeAudit}
@@ -234,6 +260,18 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
         )}
       </div>
     </div>
+  );
+}
+
+function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace> }) {
+  const { running } = computeActiveWorkspaceFlags(w);
+  return (
+    <EvidenceFocusProvider
+      isInteractive={!running && w.inspectionDocs.length > 0}
+      sessionKey={w.inspectionSessionKey}
+    >
+      <ActiveWorkspaceContent w={w} />
+    </EvidenceFocusProvider>
   );
 }
 

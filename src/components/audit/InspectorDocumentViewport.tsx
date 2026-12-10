@@ -51,12 +51,14 @@ function estimatePillDimensions(
 function EvidenceBoxesOverlay({
   boxes,
   revealedIds,
+  pulsingFindingId,
   viewportWidth,
   viewportHeight,
   boxElementRefs,
 }: {
   boxes: ReadonlyArray<LocatedEvidenceBox>;
   revealedIds: ReadonlySet<string>;
+  pulsingFindingId: string | null;
   viewportWidth: number;
   viewportHeight: number;
   boxElementRefs: RefObject<Map<string, HTMLDivElement>>;
@@ -88,7 +90,9 @@ function EvidenceBoxesOverlay({
     <>
       {boxes.map((box) => {
         const revealed = revealedIds.has(box.findingId);
+        const isPulsing = pulsingFindingId === box.findingId;
         const primaryRect = box.rects[0] ?? box;
+        const pulseCls = isPulsing ? "evidence-pulse-active z-30" : "z-25";
         return (
           <div key={box.id}>
             <div
@@ -100,13 +104,14 @@ function EvidenceBoxesOverlay({
               data-finding-id={box.findingId}
               data-top={Math.round(box.revealTop)}
               data-revealed={revealed ? "true" : "false"}
+              data-pulsing={isPulsing ? "true" : "false"}
               style={{
                 left: `${primaryRect.left}px`,
                 top: `${primaryRect.top}px`,
                 width: `${primaryRect.width}px`,
                 height: `${primaryRect.height}px`,
               }}
-              className={`pointer-events-none absolute rounded-sm border-2 z-25 transition-opacity duration-150 ${
+              className={`pointer-events-none absolute rounded-sm border-2 transition-opacity duration-150 ${pulseCls} ${
                 BOX_TONE_STYLES[box.kind]
               } ${revealed ? "opacity-100" : "opacity-0"}`}
             />
@@ -120,7 +125,7 @@ function EvidenceBoxesOverlay({
                   width: `${seg.width}px`,
                   height: `${seg.height}px`,
                 }}
-                className={`pointer-events-none absolute rounded-sm border-2 z-25 transition-opacity duration-150 ${
+                className={`pointer-events-none absolute rounded-sm border-2 transition-opacity duration-150 ${pulseCls} ${
                   BOX_TONE_STYLES[box.kind]
                 } ${revealed ? "opacity-100" : "opacity-0"}`}
               />
@@ -182,11 +187,13 @@ function PdfCanvasStage(params: {
   isCurrentPdfReady: boolean;
   renderingPage: boolean;
   pdfRenderError: string | null;
+  hasTextLayer: boolean;
   showBeam: boolean;
   viewportWidth: number;
   viewportHeight: number;
   pageBoxes: ReadonlyArray<LocatedEvidenceBox>;
   revealedIds: ReadonlySet<string>;
+  pulsingFindingId: string | null;
 }) {
   const {
     canvasRef,
@@ -197,11 +204,13 @@ function PdfCanvasStage(params: {
     isCurrentPdfReady,
     renderingPage,
     pdfRenderError,
+    hasTextLayer,
     showBeam,
     viewportWidth,
     viewportHeight,
     pageBoxes,
     revealedIds,
+    pulsingFindingId,
   } = params;
   const stageStyle =
     isCurrentPdfReady && viewportWidth > 0
@@ -237,14 +246,17 @@ function PdfCanvasStage(params: {
               showBeam ? "opacity-100" : "opacity-0"
             }`}
           />
-          <EvidenceBoxesOverlay
-            key={activeDoc?.slotKey ?? "empty"}
-            boxes={pageBoxes}
-            revealedIds={revealedIds}
-            viewportWidth={viewportWidth}
-            viewportHeight={viewportHeight}
-            boxElementRefs={boxElementRefs}
-          />
+          {hasTextLayer && (
+            <EvidenceBoxesOverlay
+              key={activeDoc?.slotKey ?? "empty"}
+              boxes={pageBoxes}
+              revealedIds={revealedIds}
+              pulsingFindingId={pulsingFindingId}
+              viewportWidth={viewportWidth}
+              viewportHeight={viewportHeight}
+              boxElementRefs={boxElementRefs}
+            />
+          )}
         </>
       )}
     </div>
@@ -264,6 +276,7 @@ export function InspectorDocumentViewport({
   isCurrentPdfReady,
   renderingPage,
   pdfRenderError,
+  hasTextLayer,
   scanStatus,
   reducedMotion,
   currentPage,
@@ -272,6 +285,7 @@ export function InspectorDocumentViewport({
   viewportHeight,
   pageBoxes,
   revealedIds,
+  pulsingFindingId,
 }: {
   viewportRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -284,6 +298,7 @@ export function InspectorDocumentViewport({
   isCurrentPdfReady: boolean;
   renderingPage: boolean;
   pdfRenderError: string | null;
+  hasTextLayer: boolean;
   scanStatus: DocumentScanStatus;
   reducedMotion: boolean;
   currentPage: number;
@@ -292,8 +307,10 @@ export function InspectorDocumentViewport({
   viewportHeight: number;
   pageBoxes: ReadonlyArray<LocatedEvidenceBox>;
   revealedIds: ReadonlySet<string>;
+  pulsingFindingId: string | null;
 }) {
-  const showBeam = scanStatus === "SCANNING" && !reducedMotion && isCurrentPdfReady;
+  const showBeam = scanStatus === "SCANNING" && !reducedMotion && isCurrentPdfReady && hasTextLayer;
+  const showNoTextBanner = !isImageFile && isCurrentPdfReady && !hasTextLayer;
   const pageBadge = numPages > 0 && !isImageFile ? ` · p.${currentPage}/${numPages}` : "";
   const slotMeta = activeDoc ? `${activeDoc.slotIndex} · ${activeDoc.slotTitle}${pageBadge}` : pageBadge;
 
@@ -303,6 +320,17 @@ export function InspectorDocumentViewport({
         <span className="font-mono text-mono-sm text-on-surface font-semibold truncate">{displayName}</span>
         <span className="font-mono text-[11px] text-on-surface-variant shrink-0">{slotMeta}</span>
       </div>
+
+      {showNoTextBanner && (
+        <div
+          role="status"
+          data-testid="no-text-layer-banner"
+          className="rounded border border-ochre/65 bg-ochre-soft px-3 py-2 flex items-center gap-2 font-mono text-[11px] text-on-ochre-soft"
+        >
+          <AppIcon name="warning" className="w-4 h-4 shrink-0" />
+          <span>No vector text layer / exact coordinates unavailable — verify directly on PDF</span>
+        </div>
+      )}
 
       <div
         ref={viewportRef}
@@ -330,11 +358,13 @@ export function InspectorDocumentViewport({
             isCurrentPdfReady={isCurrentPdfReady}
             renderingPage={renderingPage}
             pdfRenderError={pdfRenderError}
+            hasTextLayer={hasTextLayer}
             showBeam={showBeam}
             viewportWidth={viewportWidth}
             viewportHeight={viewportHeight}
             pageBoxes={pageBoxes}
             revealedIds={revealedIds}
+            pulsingFindingId={pulsingFindingId}
           />
         )}
       </div>

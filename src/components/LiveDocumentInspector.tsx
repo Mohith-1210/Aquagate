@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import type { EvidenceFocusRequest } from "@/components/audit/EvidenceConfidenceSection";
 import { InspectionFeedPanel } from "@/components/audit/InspectionFeedPanel";
 import { InspectorDocumentViewport } from "@/components/audit/InspectorDocumentViewport";
@@ -13,8 +13,10 @@ import {
   useInspectFocusReporter,
   useInspectorAutoScroll,
 } from "@/components/audit/InspectorHelpers";
+import { useEvidenceFocus } from "@/hooks/useEvidenceFocus";
 import { useEvidenceScan } from "@/hooks/useEvidenceScan";
 import { usePdfDocumentPreview, type RenderedPageSnapshot } from "@/hooks/usePdfDocumentPreview";
+import type { EvidenceFocusTarget } from "@/lib/client/evidence-focus-state";
 import type { LocatedEvidenceBox } from "@/lib/client/pdf-evidence-resolver";
 import type { DocumentScanStatus } from "@/lib/client/scan-reveal";
 import { LIVE_INSPECTION_TOTAL_MS, type InspectionDocInput } from "@/lib/guidance/doc-highlight-queries";
@@ -30,6 +32,21 @@ function findLatestRevealedBoxId(
     if (box && revealedIds.has(box.findingId)) return box.id;
   }
   return null;
+}
+
+function toEvidenceFocusRequest(
+  src: EvidenceFocusTarget | EvidenceFocusRequest | null | undefined
+): EvidenceFocusRequest | null {
+  if (!src) return null;
+  if ("fieldKey" in src) return src;
+  return {
+    docSlot: src.docSlot,
+    page: src.page,
+    searchTerm: "",
+    label: src.label,
+    fieldKey: src.findingId,
+    nonce: src.nonce,
+  };
 }
 
 function extractSnapshotMetrics(snapshot: RenderedPageSnapshot | null, scanTotalPages: number) {
@@ -92,6 +109,36 @@ function computeInspectorDisplayState(params: {
   };
 }
 
+function useInspectorFocusBridge(params: {
+  activeDoc: InspectionDocInput | undefined;
+  snapshot: RenderedPageSnapshot | null;
+  viewportRef: RefObject<HTMLDivElement | null>;
+}) {
+  const { activeDoc, snapshot, viewportRef } = params;
+  const focusCtx = useEvidenceFocus();
+  const registerScrollViewport = focusCtx?.registerScrollViewport;
+  const reportDocumentResolution = focusCtx?.reportDocumentResolution;
+
+  useEffect(() => {
+    registerScrollViewport?.(viewportRef.current);
+    return () => registerScrollViewport?.(null);
+  }, [registerScrollViewport, viewportRef]);
+
+  const activeSlotNumber = Number(activeDoc?.slotIndex ?? 1) as 1 | 2 | 3 | 4 | 5;
+  useEffect(() => {
+    if (!reportDocumentResolution || !snapshot || snapshot.phase !== "ready") return;
+    if (snapshot.file !== activeDoc?.file) return;
+    reportDocumentResolution({
+      docSlot: activeSlotNumber,
+      hasTextLayer: snapshot.hasTextLayer,
+      boxes: snapshot.boxes,
+      unmatchedIds: snapshot.unmatchedFindingIds,
+    });
+  }, [reportDocumentResolution, snapshot, activeDoc?.file, activeSlotNumber]);
+
+  return focusCtx;
+}
+
 /**
  * Live 60/40 Inspection Theater rendering uploaded PDFs with coordinate-accurate
  * `pdfjs-dist` highlights locked strictly behind a linear rAF scan beam.
@@ -119,8 +166,13 @@ export function LiveDocumentInspector({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const beamRef = useRef<HTMLDivElement | null>(null);
   const boxElementRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const focusCtx = useEvidenceFocus();
+  const effectiveFocus = useMemo(
+    () => toEvidenceFocusRequest(focusCtx?.activeFocus ?? inspectFocus),
+    [focusCtx?.activeFocus, inspectFocus]
+  );
 
-  const focusDocOverride = useMemo(() => resolveFocusDocIndex(docs, inspectFocus), [docs, inspectFocus]);
+  const focusDocOverride = useMemo(() => resolveFocusDocIndex(docs, effectiveFocus), [docs, effectiveFocus]);
 
   const scan = useEvidenceScan({
     docs,
@@ -128,7 +180,7 @@ export function LiveDocumentInspector({
     isRunning,
     auditResult,
     activeDocOverride: focusDocOverride,
-    pageOverride: inspectFocus?.page,
+    pageOverride: effectiveFocus?.page,
     beamRef,
     onAllDone: onScanComplete,
   });
@@ -152,11 +204,13 @@ export function LiveDocumentInspector({
     notifySnapshotReady(preview.snapshot, isImageFile);
   }, [notifySnapshotReady, preview.snapshot, isImageFile, auditResult, scan.scanState.docIndex]);
 
+  useInspectorFocusBridge({ activeDoc, snapshot: preview.snapshot, viewportRef });
+
   const display = useMemo(
     () =>
       computeInspectorDisplayState({
         isRunning,
-        inspectFocus,
+        inspectFocus: effectiveFocus,
         scanStatus: scan.scanState.status,
         targetPage: scan.targetPageNumber,
         snapshot: preview.snapshot,
@@ -165,7 +219,7 @@ export function LiveDocumentInspector({
       }),
     [
       isRunning,
-      inspectFocus,
+      effectiveFocus,
       scan.scanState.status,
       scan.targetPageNumber,
       preview.snapshot,
@@ -221,6 +275,7 @@ export function LiveDocumentInspector({
             isCurrentPdfReady={preview.isCurrentPdfReady}
             renderingPage={preview.renderingPage}
             pdfRenderError={preview.pdfRenderError}
+            hasTextLayer={preview.snapshot?.hasTextLayer ?? true}
             scanStatus={display.effectiveStatus}
             reducedMotion={scan.reducedMotion}
             currentPage={scan.targetPageNumber}
@@ -229,6 +284,7 @@ export function LiveDocumentInspector({
             viewportHeight={display.viewportHeight}
             pageBoxes={display.pageBoxes}
             revealedIds={display.revealedIds}
+            pulsingFindingId={focusCtx?.pulsingFindingId ?? null}
           />
           <InspectorSlotChips
             docs={docs}
