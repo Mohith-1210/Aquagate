@@ -7,7 +7,7 @@ import { SeamlessPondBackdrop } from "@/components/SeamlessPondBackdrop";
 import { SidebarShrimpMark } from "@/components/SidebarShrimpMark";
 
 /** Primary application navigation routes highlighted in {@link AppShell}. */
-type NavSection = "audit" | "guidelines" | "history";
+type NavSection = "audit" | "guidelines" | "history" | "verify";
 
 interface AppShellProps {
   activeNav: NavSection | null;
@@ -24,6 +24,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { key: "audit", href: "/audit?reset=1", label: "+ New Audit", icon: "add" },
   { key: "guidelines", href: "/guidelines", label: "Country Guidelines", icon: "public" },
   { key: "history", href: "/history", label: "History", icon: "history" },
+  { key: "verify", href: "/verify", label: "Verify Certificate", icon: "verified" },
 ];
 
 /**

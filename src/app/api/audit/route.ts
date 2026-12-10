@@ -260,6 +260,7 @@ export async function POST(request: Request) {
       integrity,
       fdaStatus,
       provenance,
+      signingKey: getServerEnv().certSigningKey,
     });
 
     logger.info(route, "audit_completed", requestId, {

@@ -315,8 +315,20 @@ export const StoredAuditRecordSchema = z
     deleted_at: z.string().nullable().optional(),
     provenance: z.array(FieldProvenanceSchema).default([]),
     visualConfirmations: z.array(QaVisualConfirmationSchema).default([]),
+    documentSha256: z.array(z.string()).optional(),
+    certificate: z
+      .object({
+        code: z.string(),
+        signed: z.boolean(),
+      })
+      .optional(),
   })
   .passthrough();
+
+/** Request payload accepted by `POST /api/verify`. */
+export const VerifyCertificateRequestSchema = z.object({
+  code: z.string().trim().min(1).max(12000),
+});
 
 /** Runtime Zod schema validating incomplete `<5` dossier refusal envelopes returned by `/api/audit`. */
 export const IncompleteDossierResponseSchema = z

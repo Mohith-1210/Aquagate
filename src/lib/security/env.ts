@@ -13,7 +13,10 @@ const ServerEnvSchema = z.object({
   TRUST_PROXY: z.string().optional(),
   ALLOWED_ORIGIN: z.string().optional(),
   NEXT_PUBLIC_MAINTENANCE_MODE: z.string().optional(),
+  CERT_SIGNING_KEY: z.string().optional(),
 });
+
+const CertSigningKeySchema = z.string().trim().min(32);
 
 /** Validated, typed view over AquaGate's server runtime environment variables. */
 export interface ServerRuntimeEnv {
@@ -27,6 +30,7 @@ export interface ServerRuntimeEnv {
   allowedOrigins: string[];
   vercelHosts: string[];
   maintenanceMode: boolean;
+  certSigningKey: string;
 }
 
 /**
@@ -38,6 +42,8 @@ export function getServerEnv(): ServerRuntimeEnv {
   const raw: Partial<z.infer<typeof ServerEnvSchema>> = parsed.success ? parsed.data : {};
   const rawCap = Number(raw.DAILY_GEMINI_CAP ?? raw.MAX_DAILY_AUDITS ?? 500);
   const dailyGeminiCap = Number.isFinite(rawCap) && rawCap > 0 ? Math.floor(rawCap) : 500;
+
+  const keyParsed = CertSigningKeySchema.safeParse(raw.CERT_SIGNING_KEY);
 
   return {
     isProduction: raw.NODE_ENV === "production",
@@ -55,5 +61,6 @@ export function getServerEnv(): ServerRuntimeEnv {
       .map((s) => s?.trim() ?? "")
       .filter(Boolean),
     maintenanceMode: raw.NEXT_PUBLIC_MAINTENANCE_MODE === "true",
+    certSigningKey: keyParsed.success ? keyParsed.data : "",
   };
 }

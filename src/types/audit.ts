@@ -237,6 +237,28 @@ export interface AuditRunResult {
   fdaContext?: FdaRefusalsContext;
   provenance?: FieldProvenance[];
   visualConfirmations?: QaVisualConfirmation[];
+  documentSha256?: string[];
+  certificate?: {
+    code: string;
+    signed: boolean;
+  };
+}
+
+/** Public verification summary returned strictly when a certificate signature checks out (`VALID`). */
+export interface CertificateVerificationSummary {
+  lotId: string;
+  verdict: string;
+  issuedAt: string;
+  documentSha256: string[];
+}
+
+/** Verification statuses emitted by `POST /api/verify`. */
+export type CertificateVerificationStatus = "VALID" | "TAMPERED" | "UNSIGNED_SERVER" | "MALFORMED";
+
+/** Response payload returned by `POST /api/verify`. */
+export interface CertificateVerificationResponse {
+  status: CertificateVerificationStatus;
+  summary?: CertificateVerificationSummary;
 }
 
 /** HTTP 422 payload returned when fewer than all 5 mandatory documents are present. */

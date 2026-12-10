@@ -2,6 +2,7 @@
 import type { jsPDF as JsPdfDoc } from "jspdf";
 import { buildQualityManagerBrief, type QualityManagerBrief } from "@/lib/guidance/qm-guidance";
 import { renderPdfHeaderMetadataAndBanner } from "@/lib/report/report-pdf-banner";
+import { renderCertificateVerificationPage } from "@/lib/report/report-pdf-verification";
 import {
   computeClientSha256Hex,
   createPdfLayoutContext,
@@ -370,6 +371,8 @@ async function renderSealAndFooters(
   doc.setTextColor(...PDF_RGB.textMuted);
   doc.text(sanitizePdfText(sealHash), margin + boxLeftPad, sealY + 10.2);
 
+  renderCertificateVerificationPage(ctx, audit);
+
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
@@ -381,9 +384,7 @@ async function renderSealAndFooters(
       sanitizePdfText(`Audit Record ID: ${audit.id}   ·   Page ${p} of ${totalPages}`),
       pageWidth - margin,
       287,
-      {
-        align: "right",
-      }
+      { align: "right" }
     );
   }
 }
@@ -401,7 +402,6 @@ export async function buildAuditPdfDocument(
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const ctx = createPdfLayoutContext(doc, audit);
-
   const verdictLabel =
     audit.verdictLabel ??
     (audit.verdictStatus === "Export Ready"
@@ -409,7 +409,6 @@ export async function buildAuditPdfDocument(
       : audit.verdictStatus === "Partially Eligible"
         ? "DELAY HARVEST"
         : "EXPORT BLOCKED");
-
   renderPdfHeaderMetadataAndBanner(ctx, audit, verdictLabel);
   const residues = renderPdfResidueAndIntegrityTables(ctx, audit);
   const qmBrief = buildQualityManagerBrief(audit);

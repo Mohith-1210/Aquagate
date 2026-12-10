@@ -4,6 +4,12 @@ import type { ComplianceEvaluationResult } from "@/lib/compliance/compliance-eng
 import type { IntegrityAndVerdictResult } from "@/lib/compliance/integrity-engine";
 import type { CanonicalAnalyteKey } from "@/lib/extraction/deterministic-parser";
 import type { ExtractedDocBufferEntry } from "@/lib/extraction/pdf-text-tier1";
+import {
+  buildCanonicalCertificatePayload,
+  computeSlotOrderedDocumentHashes,
+  signCertificatePayload,
+} from "@/lib/security/certificate-signing";
+import { getServerEnv } from "@/lib/security/env";
 import { sanitizeText } from "@/lib/security/security";
 import type {
   AgentTraceStep,
@@ -235,6 +241,7 @@ export function buildAuditRunResult(params: {
   integrity: IntegrityAndVerdictResult;
   fdaStatus: FdaRefusalsContext;
   provenance?: FieldProvenance[];
+  signingKey?: string;
 }): AuditRunResult {
   const {
     extracted,
@@ -245,9 +252,25 @@ export function buildAuditRunResult(params: {
     integrity,
     fdaStatus,
     provenance,
+    signingKey,
   } = params;
   const auditId = randomUUID();
   const nowIso = new Date().toISOString();
+  const resolvedMarkets = resolveMarketsForVerdict(compliance, integrity);
+  const documentSha256 = computeSlotOrderedDocumentHashes(classifiedEntries);
+  const canonicalPayload = buildCanonicalCertificatePayload({
+    extracted,
+    analytesMap,
+    compliance,
+    integrity,
+    documentSha256,
+    issuedAt: nowIso,
+    resolvedMarkets,
+  });
+  const certificate = signCertificatePayload(
+    canonicalPayload,
+    signingKey !== undefined ? signingKey : getServerEnv().certSigningKey
+  );
 
   const sealInput = JSON.stringify({
     id: auditId,
@@ -301,10 +324,12 @@ export function buildAuditRunResult(params: {
     integrityAlert: integrity.integrityAlert,
     safeHarvestTimeline: integrity.safeHarvestTimeline,
     steps,
-    markets: resolveMarketsForVerdict(compliance, integrity),
+    markets: resolvedMarkets,
     preventedLossInrCr: integrity.preventedLossInrCr,
     sha256Seal,
     fdaContext: fdaStatus,
     ...(provenance ? { provenance } : {}),
+    documentSha256,
+    certificate,
   };
 }
