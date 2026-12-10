@@ -19,7 +19,7 @@ export interface PhaseState {
   isFinished: boolean;
 }
 
-export const SUBPHASE_LABEL_MAP = new Map<PhaseState["subPhase"], string>([
+const SUBPHASE_LABEL_MAP = new Map<PhaseState["subPhase"], string>([
   ["reading", "Reading PDF"],
   ["locating", "Auto-Scrolling & Locating"],
   ["highlighting", "Highlighting & Checking Rules"],

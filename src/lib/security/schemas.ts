@@ -206,7 +206,7 @@ export const FieldProvenanceSchema = z.object({
 });
 
 /** Runtime Zod schema validating recorded QA visual confirmations persisted in browser history. */
-export const QaVisualConfirmationSchema = z.object({
+const QaVisualConfirmationSchema = z.object({
   fieldKey: z.string().max(120),
   value: z.string().max(320),
   docSlot: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),

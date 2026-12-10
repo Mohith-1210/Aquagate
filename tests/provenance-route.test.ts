@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { POST as auditPost } from "@/app/api/audit/route";
 import * as fdaClient from "@/lib/compliance/fda-client";
 import * as geminiOcrClient from "@/lib/extraction/gemini-ocr-client";
-import { StoredAuditRecordSchema } from "@/lib/security/schemas";
+import { FieldProvenanceSchema, StoredAuditRecordSchema } from "@/lib/security/schemas";
 import type { AuditRunResult } from "@/types/audit";
 import { buildFormDataRequest } from "./fixtures/pdf-dossier-fixtures";
 
@@ -62,6 +62,7 @@ describe("POST /api/audit FieldProvenance integration", () => {
       const parsed = StoredAuditRecordSchema.safeParse(body);
       expect(parsed.success).toBe(true);
       expect(Array.isArray(body.provenance)).toBe(true);
+      expect((body.provenance ?? []).every((p) => FieldProvenanceSchema.safeParse(p).success)).toBe(true);
       expect((body.provenance ?? []).length).toBeGreaterThanOrEqual(10);
       expect((body.provenance ?? []).every((p) => p.page === 1)).toBe(true);
     }
