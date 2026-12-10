@@ -179,6 +179,35 @@ export interface FdaRefusalsContext {
   recentRefusals: FdaRefusalEntry[];
 }
 
+/** Origin tier used to extract a deciding field from the uploaded dossier. */
+export type ProvenanceSource = "text-layer" | "gemini-json" | "ocr";
+
+/** Deterministic cross-extractor agreement classification derived on the server. */
+export type ProvenanceAgreement = "VERIFIED" | "SINGLE_SOURCE" | "CONFLICT" | "OCR_ONLY";
+
+/** Source provenance & confirmation requirement metadata for a deciding audit field. */
+export interface FieldProvenance {
+  fieldKey: string;
+  label: string;
+  docSlot: 1 | 2 | 3 | 4 | 5;
+  docName: string;
+  value: string;
+  rawSnippet: string;
+  page: number | null;
+  source: ProvenanceSource;
+  agreement: ProvenanceAgreement;
+  decidesVerdict: boolean;
+}
+
+/** Recorded Quality Manager visual confirmation for a flagged provenance item. */
+export interface QaVisualConfirmation {
+  fieldKey: string;
+  value: string;
+  docSlot: 1 | 2 | 3 | 4 | 5;
+  page: number | null;
+  confirmedAt: string;
+}
+
 /** Full persisted pre-harvest audit verdict payload including 4-agent traces and market routing. */
 export interface AuditRunResult {
   id: string;
@@ -205,6 +234,8 @@ export interface AuditRunResult {
   preventedLossInrCr: number;
   sha256Seal?: string;
   fdaContext?: FdaRefusalsContext;
+  provenance?: FieldProvenance[];
+  visualConfirmations?: QaVisualConfirmation[];
 }
 
 /** HTTP 422 payload returned when fewer than all 5 mandatory documents are present. */

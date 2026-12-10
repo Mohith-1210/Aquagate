@@ -6,7 +6,25 @@ import type {
   ThreeTierExtractionOutcome,
   Tier1ExtractedDoc,
 } from "@/lib/extraction/pdf-text-tier1";
-import type { ExtractedLotData } from "@/types/audit";
+import type { ExtractedLotData, FieldProvenance, MandatoryDocKey } from "@/types/audit";
+
+const DOC_SLOT_NUMBERS: Readonly<Record<MandatoryDocKey, 1 | 2 | 3 | 4 | 5>> = {
+  caa_farm_id: 1,
+  hatchery_cert: 2,
+  input_log: 3,
+  mpeda_epht: 4,
+  harvest_slip: 5,
+};
+
+function rebindCachedProvenance(
+  provenance: FieldProvenance[] | undefined,
+  entries: ExtractedDocBufferEntry[]
+): FieldProvenance[] | undefined {
+  if (!provenance) return undefined;
+  const slotNames = new Map<1 | 2 | 3 | 4 | 5, string>();
+  for (const e of entries) slotNames.set(DOC_SLOT_NUMBERS[e.docType], e.file.name);
+  return provenance.map((p) => ({ ...p, docName: slotNames.get(p.docSlot) ?? p.docName }));
+}
 
 /** Maximum number of distinct SHA-256 dossier extraction snapshots retained in memory. */
 export const MAX_EXTRACTION_CACHE_ENTRIES = 32;
@@ -21,6 +39,7 @@ interface CachedDossierSnapshot {
   extracted: ExtractedLotData;
   analytesMap: Record<CanonicalAnalyteKey, number>;
   tier1MetaByIdentity: Map<string, CachedTier1Meta>;
+  provenance?: FieldProvenance[];
 }
 
 const extractionLruCache = new Map<string, CachedDossierSnapshot>();
@@ -79,6 +98,7 @@ export function getCachedExtractionOutcome(
     extracted: structuredClone(hit.extracted),
     tier1Docs,
     analytesMap: { ...hit.analytesMap },
+    ...(hit.provenance ? { provenance: rebindCachedProvenance(hit.provenance, entries) } : {}),
   };
 }
 
@@ -106,5 +126,6 @@ export function setCachedExtractionOutcome(cacheKey: string, outcome: ThreeTierE
     extracted: structuredClone(outcome.extracted),
     analytesMap: { ...outcome.analytesMap },
     tier1MetaByIdentity,
+    ...(outcome.provenance ? { provenance: outcome.provenance.map((p) => ({ ...p })) } : {}),
   });
 }

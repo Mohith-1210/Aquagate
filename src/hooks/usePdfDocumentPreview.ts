@@ -6,6 +6,7 @@ import { buildCandidateQueriesForDoc } from "@/lib/guidance/doc-highlight-querie
 import {
   buildPdfLineClusters,
   locateBestTextBoxAcrossPages,
+  type CandidateQuery,
   type ExtractedPdfPageData,
   type LocatedHighlightBox,
 } from "@/lib/extraction/pdf-text-locator";
@@ -49,6 +50,37 @@ async function paintPdfPageToCanvas(params: {
   return isCancelled() ? "cancelled" : safePage;
 }
 
+interface RenderStateSnapshot {
+  file: File;
+  pageNumber: number;
+  phase: "ready" | "error";
+  errorMessage?: string;
+}
+
+function resolvePdfPreviewStatus(params: {
+  activeFile: File | null;
+  isImageFile: boolean;
+  targetPageNumber: number;
+  pdfRenderState: RenderStateSnapshot | null;
+  extractedFile: File | undefined;
+}) {
+  const { activeFile, isImageFile, targetPageNumber, pdfRenderState, extractedFile } = params;
+  const isPdfActive = Boolean(activeFile && !isImageFile);
+  const matchesCurrent =
+    Boolean(activeFile) &&
+    pdfRenderState?.file === activeFile &&
+    pdfRenderState.pageNumber === targetPageNumber;
+  return {
+    extractedPagesReady: isPdfActive && extractedFile === activeFile,
+    isCurrentPdfReady: matchesCurrent && pdfRenderState?.phase === "ready",
+    renderingPage: isPdfActive && !matchesCurrent,
+    pdfRenderError:
+      pdfRenderState?.file === activeFile && pdfRenderState.phase === "error"
+        ? (pdfRenderState.errorMessage ?? "Scanned PDF preview (Vision / OCR mode)")
+        : null,
+  };
+}
+
 /**
  * Coordinates client-side `pdfjs-dist` text-coordinate extraction and high-DPI
  * canvas rendering using one shared PDF document parse per file, revoking image blob URLs on change.
@@ -58,6 +90,8 @@ export function usePdfDocumentPreview({
   activeSlotKey,
   isImageFile,
   auditResult,
+  focusQueries,
+  focusPage,
   viewportRef,
   canvasRef,
 }: {
@@ -65,6 +99,8 @@ export function usePdfDocumentPreview({
   activeSlotKey: MandatoryDocKey | null;
   isImageFile: boolean;
   auditResult: AuditRunResult | null;
+  focusQueries?: CandidateQuery[] | null;
+  focusPage?: number | null;
   viewportRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
 }) {
@@ -126,37 +162,31 @@ export function usePdfDocumentPreview({
     pages: ExtractedPdfPageData[];
   } | null>(null);
 
-  const [pdfRenderState, setPdfRenderState] = useState<{
-    file: File;
-    pageNumber: number;
-    phase: "ready" | "error";
-    errorMessage?: string;
-  } | null>(null);
+  const [pdfRenderState, setPdfRenderState] = useState<RenderStateSnapshot | null>(null);
 
   const locatedHighlight: LocatedHighlightBox | null = useMemo(() => {
     if (!activeFile || !activeSlotKey || isImageFile || !auditResult) return null;
     if (extractedPagesState?.file !== activeFile) return null;
-    return locateBestTextBoxAcrossPages(
-      extractedPagesState.pages,
-      buildCandidateQueriesForDoc(activeSlotKey, auditResult),
-      extractedPagesState.numPages
-    );
-  }, [activeFile, activeSlotKey, isImageFile, auditResult, extractedPagesState]);
+    const queries =
+      focusQueries && focusQueries.length > 0
+        ? focusQueries
+        : buildCandidateQueriesForDoc(activeSlotKey, auditResult);
+    const scopedPages =
+      typeof focusPage === "number" && focusPage >= 1
+        ? extractedPagesState.pages.filter((p) => p.pageNumber === focusPage)
+        : extractedPagesState.pages;
+    const pagesToSearch = scopedPages.length > 0 ? scopedPages : extractedPagesState.pages;
+    return locateBestTextBoxAcrossPages(pagesToSearch, queries, extractedPagesState.numPages);
+  }, [activeFile, activeSlotKey, isImageFile, auditResult, focusQueries, focusPage, extractedPagesState]);
 
-  const targetPageNumber = locatedHighlight?.pageNumber ?? 1;
-  const isCurrentPdfReady =
-    pdfRenderState?.file === activeFile &&
-    pdfRenderState.pageNumber === targetPageNumber &&
-    pdfRenderState.phase === "ready";
-  const renderingPage = Boolean(
-    activeFile &&
-    !isImageFile &&
-    (pdfRenderState?.file !== activeFile || pdfRenderState.pageNumber !== targetPageNumber)
-  );
-  const pdfRenderError =
-    pdfRenderState?.file === activeFile && pdfRenderState.phase === "error"
-      ? (pdfRenderState.errorMessage ?? "Scanned PDF preview (Vision / OCR mode)")
-      : null;
+  const targetPageNumber = locatedHighlight?.pageNumber ?? focusPage ?? 1;
+  const { extractedPagesReady, isCurrentPdfReady, renderingPage, pdfRenderError } = resolvePdfPreviewStatus({
+    activeFile,
+    isImageFile,
+    targetPageNumber,
+    pdfRenderState,
+    extractedFile: extractedPagesState?.file,
+  });
 
   const imagePreviewUrl = useMemo(() => {
     if (!activeFile || !isImageFile || typeof URL === "undefined") return null;
@@ -279,6 +309,7 @@ export function usePdfDocumentPreview({
 
   return {
     locatedHighlight,
+    extractedPagesReady,
     isCurrentPdfReady,
     renderingPage,
     pdfRenderError,

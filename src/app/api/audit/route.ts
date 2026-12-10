@@ -225,7 +225,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { extracted, analytesMap } = extractionOutcome;
+    const { extracted, analytesMap, provenance } = extractionOutcome;
     const compliance = evaluateCompliance(extracted, analytesMap);
     const fdaStatus = { ...(await getLiveFdaRefusals(3)), checkedAt: formatIstNow() };
     const integrity = evaluateIntegrityAndVerdict(extracted, compliance);
@@ -237,6 +237,7 @@ export async function POST(request: Request) {
       compliance,
       integrity,
       fdaStatus,
+      provenance,
     });
 
     logger.info(route, "audit_completed", requestId, {

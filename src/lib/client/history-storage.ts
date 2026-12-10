@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { StoredAuditRecordSchema } from "@/lib/security/schemas";
-import type { AuditRunResult } from "@/types/audit";
+import type { AuditRunResult, QaVisualConfirmation } from "@/types/audit";
 
 const STORAGE_KEY = "aquagate_audit_history_v1";
 const GUIDE_DISMISSED_KEY = "aquagate_docs_guide_dismissed_v1";
@@ -85,6 +85,39 @@ function updateStoredHistoryRecords(
   );
   writeAllRaw(next);
   return next;
+}
+
+/** Persists Quality Manager visual confirmations on an existing stored history record. */
+export function updateAuditVisualConfirmations(
+  id: string,
+  visualConfirmations: QaVisualConfirmation[]
+): AuditRunResult[] {
+  const nowIso = new Date().toISOString();
+  const next = readAllRaw().map((item) =>
+    item.id === id
+      ? { ...item, visualConfirmations, updated_at: nowIso, updated_by: "quality-manager" }
+      : item
+  );
+  writeAllRaw(next);
+  return next;
+}
+
+/**
+ * Permanently flags a provenance row as unlocatable (`page: null`) in browser history
+ * so reopened audits continue to enforce the Quality Manager confirmation gate.
+ */
+export function markAuditProvenanceUnlocatable(id: string, fieldKey: string): void {
+  const nowIso = new Date().toISOString();
+  const next = readAllRaw().map((item) => {
+    if (item.id !== id || !item.provenance) return item;
+    return {
+      ...item,
+      provenance: item.provenance.map((row) => (row.fieldKey === fieldKey ? { ...row, page: null } : row)),
+      updated_at: nowIso,
+      updated_by: "quality-manager",
+    };
+  });
+  writeAllRaw(next);
 }
 
 /**

@@ -1,12 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { AppIcon } from "@/components/AppIcon";
+import {
+  EvidenceConfidenceSection,
+  findMatchingProvenanceFieldKey,
+} from "@/components/audit/EvidenceConfidenceSection";
 import { SafeHarvestTimelineCard } from "@/components/audit/SafeHarvestTimelineCard";
+import { VerdictFdaDrawer, VerdictSignOffFooter } from "@/components/audit/VerdictFdaAndSignOff";
 import { VerdictMarketCards } from "@/components/audit/VerdictMarketCards";
-import { formatTonnageMt, type buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
-import type { AuditRunResult, FdaRefusalsContext } from "@/types/audit";
+import { updateAuditVisualConfirmations } from "@/lib/client/history-storage";
+import {
+  areAllRequiredConfirmationsChecked,
+  getRequiredConfirmations,
+} from "@/lib/compliance/confirmation-gate";
+import type { buildQualityManagerBrief } from "@/lib/guidance/qm-guidance";
+import type {
+  AuditRunResult,
+  FdaRefusalsContext,
+  FieldProvenance,
+  QaVisualConfirmation,
+} from "@/types/audit";
 
 const HEADER_TONE = {
   crimson: "bg-crimson-soft border-crimson text-on-crimson-soft",
@@ -42,7 +57,15 @@ const DEST_TONE_STYLES = {
   hold_recertify: "bg-crimson-soft/75 border-crimson/65 text-on-crimson-soft",
 } as const;
 
-function VerdictQmBriefSection({ qmBrief }: { qmBrief: ReturnType<typeof buildQualityManagerBrief> }) {
+function VerdictQmBriefSection({
+  qmBrief,
+  hasProvenance,
+  onFocusFindingEvidence,
+}: {
+  qmBrief: ReturnType<typeof buildQualityManagerBrief>;
+  hasProvenance: boolean;
+  onFocusFindingEvidence: (title: string, detail: string) => void;
+}) {
   return (
     <div className="flex flex-col gap-gutter-md pt-1">
       <section
@@ -64,14 +87,25 @@ function VerdictQmBriefSection({ qmBrief }: { qmBrief: ReturnType<typeof buildQu
                 className="rounded border border-outline/80 bg-surface-elevated px-3.5 py-2.5 flex items-start gap-2.5"
               >
                 <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${st.dot}`} aria-hidden="true" />
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`font-mono text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border ${st.badge}`}
-                    >
-                      {st.label}
-                    </span>
-                    <span className={`font-label text-label-lg ${st.title}`}>{finding.title}</span>
+                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`font-mono text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border ${st.badge}`}
+                      >
+                        {st.label}
+                      </span>
+                      <span className={`font-label text-label-lg ${st.title}`}>{finding.title}</span>
+                    </div>
+                    {hasProvenance && (
+                      <button
+                        type="button"
+                        onClick={() => onFocusFindingEvidence(finding.title, finding.detail)}
+                        className="font-mono text-[11px] text-on-terracotta-soft underline hover:opacity-80 min-h-[24px] px-1.5 cursor-pointer rounded"
+                      >
+                        Evidence
+                      </button>
+                    )}
                   </div>
                   <p className="font-body text-body-sm text-on-surface leading-relaxed text-pretty">
                     {finding.detail}
@@ -139,6 +173,78 @@ function VerdictQmBriefSection({ qmBrief }: { qmBrief: ReturnType<typeof buildQu
   );
 }
 
+function useProvenanceGateState(activeAudit: AuditRunResult, unlocatableFieldKeys: ReadonlySet<string>) {
+  const [confirmations, setConfirmations] = useState<QaVisualConfirmation[]>(
+    () => activeAudit.visualConfirmations ?? []
+  );
+  const [highlightedFieldKey, setHighlightedFieldKey] = useState<string | null>(null);
+  const provenanceRows = useMemo(() => activeAudit.provenance ?? [], [activeAudit.provenance]);
+  const effectiveProvenance = useMemo(
+    () =>
+      provenanceRows.map((row) => (unlocatableFieldKeys.has(row.fieldKey) ? { ...row, page: null } : row)),
+    [provenanceRows, unlocatableFieldKeys]
+  );
+  const requiredConfirmations = useMemo(
+    () => getRequiredConfirmations(effectiveProvenance),
+    [effectiveProvenance]
+  );
+  const allConfirmed = areAllRequiredConfirmationsChecked(requiredConfirmations, confirmations);
+  const hasFlaggedProvenance = requiredConfirmations.length > 0;
+  const [evidenceExpanded, setEvidenceExpanded] = useState<boolean>(hasFlaggedProvenance);
+
+  const handleToggleConfirm = useCallback(
+    (row: FieldProvenance, checked: boolean) => {
+      setConfirmations((prev) => {
+        const next = checked
+          ? [
+              ...prev.filter((c) => c.fieldKey !== row.fieldKey),
+              {
+                fieldKey: row.fieldKey,
+                value: row.value,
+                docSlot: row.docSlot,
+                page: row.page,
+                confirmedAt: new Date().toISOString(),
+              },
+            ]
+          : prev.filter((c) => c.fieldKey !== row.fieldKey);
+        updateAuditVisualConfirmations(activeAudit.id, next);
+        return next;
+      });
+    },
+    [activeAudit.id]
+  );
+
+  const handleFocusFindingEvidence = useCallback(
+    (title: string, detail: string) => {
+      const targetKey = findMatchingProvenanceFieldKey(title, detail, provenanceRows);
+      setEvidenceExpanded(true);
+      setHighlightedFieldKey(targetKey);
+      if (!targetKey) return;
+      const safeId = `prov-row-${targetKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+      window.setTimeout(() => {
+        const el = document.getElementById(safeId);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        el?.focus({ preventScroll: true });
+      }, 40);
+    },
+    [provenanceRows]
+  );
+
+  return {
+    provenanceRows,
+    effectiveProvenance,
+    requiredConfirmations,
+    allConfirmed,
+    hasFlaggedProvenance,
+    evidenceExpanded,
+    setEvidenceExpanded,
+    confirmations,
+    highlightedFieldKey,
+    handleToggleConfirm,
+    handleFocusFindingEvidence,
+  };
+}
+
 /** Executive compliance verdict panel with market MRL cards, QM decision brief, FDA drawer, and PDF certificate download. */
 export function VerdictPanel({
   activeAudit,
@@ -146,18 +252,22 @@ export function VerdictPanel({
   fdaContext,
   fdaContextOpen,
   onToggleFdaContext,
+  canInspectInSession = false,
+  unlocatableFieldKeys = new Set<string>(),
+  onViewInDocument,
 }: {
   activeAudit: AuditRunResult;
   qmBrief: ReturnType<typeof buildQualityManagerBrief> | null;
   fdaContext: FdaRefusalsContext;
   fdaContextOpen: boolean;
   onToggleFdaContext: () => void;
+  canInspectInSession?: boolean;
+  unlocatableFieldKeys?: ReadonlySet<string>;
+  onViewInDocument?: (row: FieldProvenance) => void;
 }) {
-  const [qaReviewerName, setQaReviewerName] = useState("");
-  const [qaAttested, setQaAttested] = useState(false);
-  const [qaAttestedAt, setQaAttestedAt] = useState<string | undefined>(undefined);
   const verdictHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const holdsAllMarkets = Boolean(qmBrief?.destination.eligibleMarketsLabel.startsWith("NONE"));
+  const gate = useProvenanceGateState(activeAudit, unlocatableFieldKeys);
 
   useEffect(() => {
     verdictHeadingRef.current?.focus({ preventScroll: true });
@@ -171,15 +281,25 @@ export function VerdictPanel({
       aria-labelledby="verdict-heading"
       className="bg-surface-elevated border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
     >
-      <header className={`rounded border p-gutter-md flex flex-col gap-1 ${HEADER_TONE[activeAudit.tone]}`}>
-        <h1
-          id="verdict-heading"
-          ref={verdictHeadingRef}
-          tabIndex={-1}
-          className="font-title text-title-lg focus:outline-none"
-        >
-          {activeAudit.header}
-        </h1>
+      <header className={`rounded border p-gutter-md flex flex-col gap-1.5 ${HEADER_TONE[activeAudit.tone]}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1
+            id="verdict-heading"
+            ref={verdictHeadingRef}
+            tabIndex={-1}
+            className="font-title text-title-lg focus:outline-none"
+          >
+            {activeAudit.header}
+          </h1>
+          {gate.hasFlaggedProvenance && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-elevated border border-current/40 font-mono text-[11px] font-semibold text-on-surface">
+              <AppIcon name="warning" className="w-3.5 h-3.5 shrink-0 text-on-ochre-soft" />
+              <span>
+                PROVISIONAL · Manual verification required: {gate.requiredConfirmations.length} value(s)
+              </span>
+            </span>
+          )}
+        </div>
         <p className="font-body text-body-sm text-pretty">{activeAudit.summary}</p>
       </header>
 
@@ -229,142 +349,42 @@ export function VerdictPanel({
         <SafeHarvestTimelineCard timeline={activeAudit.safeHarvestTimeline} audit={activeAudit} />
       )}
 
+      {gate.provenanceRows.length > 0 && (
+        <EvidenceConfidenceSection
+          provenance={gate.effectiveProvenance}
+          expanded={gate.evidenceExpanded}
+          onToggleExpanded={() => gate.setEvidenceExpanded((v) => !v)}
+          confirmations={gate.confirmations}
+          unlocatableFieldKeys={unlocatableFieldKeys}
+          highlightedFieldKey={gate.highlightedFieldKey}
+          canInspectInSession={canInspectInSession}
+          onToggleConfirm={gate.handleToggleConfirm}
+          onViewInDocument={(row) => onViewInDocument?.(row)}
+        />
+      )}
+
       <VerdictMarketCards activeAudit={activeAudit} holdsAllMarkets={holdsAllMarkets} />
 
-      {qmBrief && <VerdictQmBriefSection qmBrief={qmBrief} />}
+      {qmBrief && (
+        <VerdictQmBriefSection
+          qmBrief={qmBrief}
+          hasProvenance={gate.provenanceRows.length > 0}
+          onFocusFindingEvidence={gate.handleFocusFindingEvidence}
+        />
+      )}
 
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={fdaContextOpen}
-            aria-controls="fda-refusals-drawer"
-            onClick={onToggleFdaContext}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface border border-outline hover:border-outline-strong text-on-surface font-label text-label-sm transition-colors duration-state-change ease-out cursor-pointer"
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${fdaContext.source === "live-fda-api" ? "bg-sage" : "bg-ochre"}`}
-              aria-hidden="true"
-            />
-            <span>Live US FDA Border Refusals Context</span>
-            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-variant">
-              {fdaContext.source === "live-fda-api" ? "Live API" : "FDA Cache"}
-            </span>
-            <AppIcon
-              name={fdaContextOpen ? "expand_less" : "expand_more"}
-              className="w-4 h-4 text-on-surface-variant"
-            />
-          </button>
-        </div>
+      <VerdictFdaDrawer
+        fdaContext={fdaContext}
+        fdaContextOpen={fdaContextOpen}
+        onToggleFdaContext={onToggleFdaContext}
+      />
 
-        {fdaContextOpen && (
-          <div
-            id="fda-refusals-drawer"
-            className="rounded-lg border border-outline bg-surface p-3.5 flex flex-col gap-2.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline pb-2">
-              <span className="font-mono text-mono-sm text-on-surface font-semibold">
-                {fdaContext.sourceLabel} · Active Alerts {fdaContext.activeAlerts.join(", ")}
-              </span>
-              <span className="font-mono text-[11px] text-on-surface-variant">
-                Checked: {fdaContext.checkedAt}
-              </span>
-            </div>
-            <div className="divide-y divide-outline">
-              {fdaContext.recentRefusals.map((ref, idx) => (
-                <div
-                  key={`${ref.importAlert}-${idx}`}
-                  className="py-2 grid grid-cols-1 sm:grid-cols-12 gap-1.5 sm:gap-3 items-baseline text-body-sm"
-                >
-                  <div className="sm:col-span-2 font-mono text-mono-sm text-on-crimson-soft font-semibold">
-                    IA {ref.importAlert}
-                  </div>
-                  <div className="sm:col-span-4 font-body text-on-surface font-medium">{ref.substance}</div>
-                  <div className="sm:col-span-3 font-body text-on-surface-variant">
-                    {ref.origin} · {ref.refusalDate}
-                  </div>
-                  <div className="sm:col-span-3 font-mono text-[11px] text-on-surface-variant sm:text-right">
-                    {ref.action}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-lg border border-outline bg-surface-subtle p-3.5 flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-mono-sm font-semibold uppercase tracking-wider text-on-surface">
-            Quality Manager QA Sign-Off & Advisory Boundary
-          </span>
-          <span className="font-body text-[12px] text-on-surface-variant">
-            Decision-support screening — statutory export release remains under licensed QM / MPEDA authority.
-          </span>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <label className="inline-flex items-center gap-2 font-body text-body-sm text-on-surface cursor-pointer">
-            <input
-              type="checkbox"
-              checked={qaAttested}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setQaAttested(checked);
-                setQaAttestedAt(checked ? new Date().toISOString().slice(0, 10) : undefined);
-              }}
-              className="w-4 h-4 accent-espresso rounded border-outline"
-            />
-            <span>I confirm I have reviewed primary PDFs &amp; attest this final lot determination</span>
-          </label>
-          <div className="sm:ml-auto flex items-center gap-2">
-            <label
-              htmlFor="qm-reviewer-input"
-              className="font-mono text-mono-sm text-on-surface-variant shrink-0"
-            >
-              QM Reviewer / ID:
-            </label>
-            <input
-              id="qm-reviewer-input"
-              type="text"
-              value={qaReviewerName}
-              onChange={(e) => setQaReviewerName(e.target.value)}
-              placeholder="e.g. Dr. R. Nair (MPEDA-QM)"
-              className="px-2.5 py-1 rounded border border-outline bg-surface font-body text-body-sm text-on-surface placeholder:text-on-surface-variant/60 w-56"
-            />
-          </div>
-        </div>
-      </div>
-
-      <footer className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-outline">
-        <div className="flex flex-col gap-0.5">
-          <span className="font-mono text-mono-sm text-on-surface-variant">
-            {activeAudit.lotId} · {activeAudit.farmId} ·{" "}
-            {formatTonnageMt(activeAudit.extracted.tonnageMt, activeAudit.extracted.tonnageVerified)} ·
-            Auto-saved to History
-          </span>
-          {activeAudit.sha256Seal && (
-            <span className="font-mono text-[10px] text-on-surface-variant">
-              SHA-256 Seal: {activeAudit.sha256Seal.slice(0, 24)}…
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            void import("@/lib/report/report-pdf").then(({ downloadAuditPdfReport }) =>
-              downloadAuditPdfReport(activeAudit, {
-                reviewerName: qaReviewerName.trim() || undefined,
-                attested: qaAttested,
-                attestedAt: qaAttestedAt,
-              })
-            );
-          }}
-          className="inline-flex items-center justify-center gap-gutter-sm px-6 py-2.5 rounded-full bg-espresso text-on-espresso hover:bg-espresso-hover transition-colors duration-state-change ease-out cursor-pointer"
-        >
-          <AppIcon name="picture_as_pdf" className="w-[18px] h-[18px]" />
-          <span className="font-label text-label-lg">Download Final PDF Report</span>
-        </button>
-      </footer>
+      <VerdictSignOffFooter
+        activeAudit={activeAudit}
+        allConfirmed={gate.allConfirmed}
+        requiredCount={gate.requiredConfirmations.length}
+        confirmations={gate.confirmations}
+      />
     </motion.section>
   );
 }

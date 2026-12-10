@@ -1,12 +1,15 @@
 "use client";
 
-import { Suspense, useRef } from "react";
+import { Suspense, useCallback, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AppIcon } from "@/components/AppIcon";
 import { AppShell } from "@/components/AppShell";
+import type { EvidenceFocusRequest } from "@/components/audit/EvidenceConfidenceSection";
 import { DropzoneVault } from "@/components/audit/DropzoneVault";
 import { ReadinessChecklist } from "@/components/audit/ReadinessChecklist";
 import { useAuditWorkspace } from "@/hooks/useAuditWorkspace";
+import { markAuditProvenanceUnlocatable } from "@/lib/client/history-storage";
+import type { FieldProvenance } from "@/types/audit";
 
 const LiveDocumentInspector = dynamic(
   () => import("@/components/LiveDocumentInspector").then((m) => m.LiveDocumentInspector),
@@ -84,21 +87,100 @@ function computeActiveWorkspaceFlags(w: ReturnType<typeof useAuditWorkspace>) {
   return { inspecting, shownFiles, canReplay, running };
 }
 
+function buildProvenanceFocusTokens(row: FieldProvenance): { searchTerm: string; fallbackTerm?: string } {
+  const numMatch = row.value.match(/[0-9]+\.[0-9]+|[0-9]+/);
+  if (row.fieldKey.startsWith("doc04.") && row.fieldKey.endsWith(".valueUgKg") && numMatch?.[0]) {
+    const firstWord = row.label.split(" ")[0] ?? "";
+    return { searchTerm: numMatch[0], fallbackTerm: firstWord || undefined };
+  }
+  const isoDate = row.value.match(/\d{4}-\d{2}-\d{2}/);
+  if (isoDate?.[0]) return { searchTerm: isoDate[0], fallbackTerm: row.label };
+  return { searchTerm: row.value.split("|")[0]?.trim() || row.value, fallbackTerm: row.label };
+}
+
 function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace> }) {
   const { inspecting, shownFiles, canReplay, running } = computeActiveWorkspaceFlags(w);
+  const currentAuditId = w.activeAudit?.id ?? null;
+  const [focusState, setFocusState] = useState<{
+    auditId: string | null;
+    focus: EvidenceFocusRequest | null;
+    unlocatableKeys: Set<string>;
+  }>({ auditId: null, focus: null, unlocatableKeys: new Set() });
+  const focusNonceRef = useRef(0);
+  const inspectorContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const inspectFocus = focusState.auditId === currentAuditId ? focusState.focus : null;
+  const unlocatableKeys =
+    focusState.auditId === currentAuditId ? focusState.unlocatableKeys : new Set<string>();
+
+  const clearInspectFocus = useCallback(() => {
+    setFocusState((prev) => ({ ...prev, focus: null }));
+  }, []);
+
+  const handleViewInDocument = useCallback(
+    (row: FieldProvenance) => {
+      const tokens = buildProvenanceFocusTokens(row);
+      focusNonceRef.current += 1;
+      const nextFocus: EvidenceFocusRequest = {
+        docSlot: row.docSlot,
+        page: row.page,
+        searchTerm: tokens.searchTerm,
+        fallbackTerm: tokens.fallbackTerm,
+        label: `Inspecting: ${row.label}`,
+        fieldKey: row.fieldKey,
+        nonce: focusNonceRef.current,
+      };
+      setFocusState((prev) => ({
+        auditId: currentAuditId,
+        focus: nextFocus,
+        unlocatableKeys: prev.auditId === currentAuditId ? prev.unlocatableKeys : new Set(),
+      }));
+      window.setTimeout(() => {
+        inspectorContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    },
+    [currentAuditId]
+  );
+
+  const handleInspectFocusResult = useCallback(
+    (fieldKey: string, located: boolean) => {
+      if (!located && currentAuditId) {
+        markAuditProvenanceUnlocatable(currentAuditId, fieldKey);
+      }
+      setFocusState((prev) => {
+        const baseSet = prev.auditId === currentAuditId ? new Set(prev.unlocatableKeys) : new Set<string>();
+        if (!located) baseSet.add(fieldKey);
+        else baseSet.delete(fieldKey);
+        return {
+          auditId: currentAuditId,
+          focus: prev.auditId === currentAuditId ? prev.focus : null,
+          unlocatableKeys: baseSet,
+        };
+      });
+    },
+    [currentAuditId]
+  );
+
+  const showInspector = (inspecting || Boolean(inspectFocus)) && w.inspectionDocs.length > 0;
 
   return (
     <div className="flex-1 flex flex-col justify-between">
       <div
         className={`w-full mx-auto px-4 sm:px-gutter-xl pt-gutter-lg pb-gutter-lg flex flex-col gap-gutter-lg transition-[max-width] duration-300 ${
-          inspecting ? "max-w-7xl" : "max-w-[960px]"
+          showInspector ? "max-w-7xl" : "max-w-[960px]"
         }`}
       >
         <ActiveWorkspaceToolbar
           shownFiles={shownFiles}
           canReplay={canReplay}
-          onReplay={w.handleReplayInspection}
-          onReset={w.handleResetToComposer}
+          onReplay={() => {
+            clearInspectFocus();
+            w.handleReplayInspection();
+          }}
+          onReset={() => {
+            clearInspectFocus();
+            w.handleResetToComposer();
+          }}
         />
 
         {w.errorMsg && (
@@ -110,14 +192,21 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
           </div>
         )}
 
-        {inspecting && (
-          <LiveDocumentInspector
-            docs={w.inspectionDocs}
-            auditResult={w.liveAuditDraft ?? w.activeAudit}
-            sessionKey={w.inspectionSessionKey}
-            isRunning={running}
-            onCloseReplay={w.isReplaying ? w.stopReplay : undefined}
-          />
+        {showInspector && (
+          <div ref={inspectorContainerRef}>
+            <LiveDocumentInspector
+              docs={w.inspectionDocs}
+              auditResult={w.liveAuditDraft ?? w.activeAudit}
+              sessionKey={w.inspectionSessionKey}
+              isRunning={running}
+              inspectFocus={inspectFocus}
+              onInspectFocusResult={handleInspectFocusResult}
+              onCloseReplay={() => {
+                clearInspectFocus();
+                if (w.isReplaying) w.stopReplay();
+              }}
+            />
+          </div>
         )}
 
         {w.activeAudit && !w.isLoading && (
@@ -136,6 +225,9 @@ function ActiveWorkspaceSection({ w }: { w: ReturnType<typeof useAuditWorkspace>
               fdaContext={w.fdaContext}
               fdaContextOpen={w.fdaContextOpen}
               onToggleFdaContext={() => w.setFdaContextOpen((v) => !v)}
+              canInspectInSession={canReplay && w.inspectionDocs.length > 0}
+              unlocatableFieldKeys={unlocatableKeys}
+              onViewInDocument={handleViewInDocument}
             />
           </>
         )}

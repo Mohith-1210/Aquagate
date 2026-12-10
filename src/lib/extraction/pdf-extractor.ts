@@ -31,6 +31,7 @@ import {
   getCachedExtractionOutcome,
   setCachedExtractionOutcome,
 } from "@/lib/extraction/extraction-cache";
+import { buildDossierProvenance } from "@/lib/extraction/provenance-builder";
 import {
   extractAllDocsTier1Concurrent,
   type ExtractedDocBufferEntry,
@@ -398,11 +399,20 @@ export async function extractStructuredDossier3Tier(
     disagreements,
     fallbackNote: buildFallbackNote(apiKey, gemini, geminiDoc04Isolated),
   });
+  const provenance = buildDossierProvenance({
+    extracted,
+    det,
+    tier1Docs,
+    gemini,
+    geminiDoc04Isolated,
+    analytesMap: mergedAnalytesMap,
+  });
   const outcome: ThreeTierExtractionOutcome = {
     ok: true,
     extracted,
     tier1Docs,
     analytesMap: mergedAnalytesMap,
+    provenance,
   };
   if (!apiKey || Boolean(gemini || geminiDoc04Isolated)) {
     setCachedExtractionOutcome(cacheKey, outcome);

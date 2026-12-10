@@ -1,12 +1,13 @@
 import type { jsPDF as JsPdfDoc } from "jspdf";
 import { PDF_RGB, splitPdfLines } from "@/lib/report/report-pdf-theme";
-import type { AuditRunResult } from "@/types/audit";
+import type { AuditRunResult, QaVisualConfirmation } from "@/types/audit";
 
 /** Optional Human-in-the-Loop Quality Manager attestation stamped onto the PDF certificate. */
 export interface QaSignOffAttestation {
   reviewerName?: string;
   attested?: boolean;
   attestedAt?: string;
+  visualConfirmations?: QaVisualConfirmation[];
 }
 
 /** Layout context passed to modular PDF section renderers. */

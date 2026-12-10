@@ -11,7 +11,7 @@ import {
 } from "@/lib/report/report-pdf-helpers";
 import { renderPdfResidueAndIntegrityTables } from "@/lib/report/report-pdf-sections";
 import { PDF_CARD_TONES, PDF_RGB, drawStyledCardRect, splitPdfLines } from "@/lib/report/report-pdf-theme";
-import type { AuditRunResult } from "@/types/audit";
+import type { AuditRunResult, QaVisualConfirmation } from "@/types/audit";
 
 interface RenderedFinding {
   severity: "critical" | "warning" | "ok";
@@ -257,6 +257,83 @@ function renderNextStepsAndSignOff(
   ctx.addY(signBoxH + 5);
 }
 
+function buildConfirmationLineChunks(
+  doc: JsPdfDoc,
+  confirmations: ReadonlyArray<QaVisualConfirmation>,
+  boxInnerWidth: number,
+  maxCardLines: number
+): string[][] {
+  const chunks: string[][] = [];
+  for (const c of confirmations) {
+    const pageLabel = c.page !== null ? `p.${c.page}` : "Unlocated";
+    const rawLine = `- ${c.fieldKey} = ${c.value} (Doc 0${c.docSlot}, ${pageLabel} | Confirmed ${c.confirmedAt})`;
+    const wrapped = splitPdfLines(doc, sanitizePdfText(rawLine), boxInnerWidth);
+    for (let idx = 0; idx < wrapped.length; idx += maxCardLines) {
+      chunks.push(wrapped.slice(idx, idx + maxCardLines));
+    }
+  }
+  return chunks;
+}
+
+function renderVisualConfirmationsBox(
+  ctx: PdfRenderContext,
+  confirmations: ReadonlyArray<QaVisualConfirmation>
+): void {
+  if (confirmations.length === 0) return;
+  const {
+    doc,
+    margin,
+    contentWidth,
+    boxLeftPad,
+    boxInnerWidth,
+    maxBodyBottomY,
+    contHeaderBarH,
+    ensureSpace,
+  } = ctx;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.4);
+  const maxAvailCardH = Math.max(24, maxBodyBottomY - (contHeaderBarH + 6) - 18);
+  const maxLinesPerSlice = Math.max(2, Math.floor((maxAvailCardH - 12) / 3.6));
+  const chunks = buildConfirmationLineChunks(doc, confirmations, boxInnerWidth, maxLinesPerSlice);
+
+  let chunkIdx = 0;
+  while (chunkIdx < chunks.length) {
+    const availH = Math.max(22, maxBodyBottomY - ctx.getY() - 18);
+    const sliceChunks: string[][] = [];
+    let usedH = 10;
+    while (chunkIdx < chunks.length) {
+      const next = chunks.at(chunkIdx) ?? [];
+      const h = next.length * 3.6 + 1;
+      if (sliceChunks.length > 0 && usedH + h > availH) break;
+      sliceChunks.push(next);
+      usedH += h;
+      chunkIdx++;
+    }
+    const cardH = Math.max(14, usedH + 2);
+    ensureSpace(cardH + 14);
+    drawStyledCardRect(doc, { x: margin, y: ctx.getY(), w: contentWidth, h: cardH });
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.4);
+    doc.setTextColor(...PDF_RGB.textPrimary);
+    doc.text(
+      sliceChunks.length === chunks.length
+        ? "QA VISUAL CONFIRMATIONS"
+        : "QA VISUAL CONFIRMATIONS (CONTINUED)",
+      margin + boxLeftPad,
+      ctx.getY() + 5
+    );
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.4);
+    doc.setTextColor(...PDF_RGB.textMuted);
+    let vy = ctx.getY() + 9.2;
+    for (const lines of sliceChunks) {
+      doc.text(lines, margin + boxLeftPad, vy);
+      vy += lines.length * 3.6 + 1;
+    }
+    ctx.addY(cardH + 4);
+  }
+}
+
 async function renderSealAndFooters(
   ctx: PdfRenderContext,
   audit: AuditRunResult,
@@ -339,6 +416,8 @@ export async function buildAuditPdfDocument(
   renderFindingsSection(ctx, qmBrief.findings);
   renderDestinationSection(ctx, qmBrief.destination);
   renderNextStepsAndSignOff(ctx, qmBrief.nextSteps, qaSignOff);
+  const confirmations = qaSignOff?.visualConfirmations ?? audit.visualConfirmations ?? [];
+  renderVisualConfirmationsBox(ctx, confirmations);
   await renderSealAndFooters(ctx, audit, verdictLabel, residues);
   return doc;
 }

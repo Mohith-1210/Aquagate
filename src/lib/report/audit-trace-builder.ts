@@ -10,6 +10,7 @@ import type {
   AuditRunResult,
   ExtractedLotData,
   FdaRefusalsContext,
+  FieldProvenance,
   MarketVerdictCard,
 } from "@/types/audit";
 
@@ -229,8 +230,18 @@ export function buildAuditRunResult(params: {
   compliance: ComplianceEvaluationResult;
   integrity: IntegrityAndVerdictResult;
   fdaStatus: FdaRefusalsContext;
+  provenance?: FieldProvenance[];
 }): AuditRunResult {
-  const { extracted, analytesMap, classifiedEntries, filesUsed, compliance, integrity, fdaStatus } = params;
+  const {
+    extracted,
+    analytesMap,
+    classifiedEntries,
+    filesUsed,
+    compliance,
+    integrity,
+    fdaStatus,
+    provenance,
+  } = params;
   const auditId = randomUUID();
   const nowIso = new Date().toISOString();
 
@@ -290,5 +301,6 @@ export function buildAuditRunResult(params: {
     preventedLossInrCr: integrity.preventedLossInrCr,
     sha256Seal,
     fdaContext: fdaStatus,
+    ...(provenance ? { provenance } : {}),
   };
 }

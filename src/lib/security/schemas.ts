@@ -191,6 +191,29 @@ const StoredAgentStepSchema = z.object({
   toolOutput: z.record(z.string(), z.unknown()),
 });
 
+/** Runtime Zod schema validating server-emitted and stored field provenance rows. */
+export const FieldProvenanceSchema = z.object({
+  fieldKey: z.string().max(120),
+  label: z.string().max(260),
+  docSlot: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  docName: z.string().max(260),
+  value: z.string().max(420),
+  rawSnippet: z.string().max(160),
+  page: z.number().int().min(1).nullable(),
+  source: z.enum(["text-layer", "gemini-json", "ocr"]),
+  agreement: z.enum(["VERIFIED", "SINGLE_SOURCE", "CONFLICT", "OCR_ONLY"]),
+  decidesVerdict: z.boolean(),
+});
+
+/** Runtime Zod schema validating recorded QA visual confirmations persisted in browser history. */
+export const QaVisualConfirmationSchema = z.object({
+  fieldKey: z.string().max(120),
+  value: z.string().max(320),
+  docSlot: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  page: z.number().int().min(1).nullable(),
+  confirmedAt: z.string().max(64),
+});
+
 /** Structural runtime Zod schema guarding persisted localStorage `AuditRunResult` snapshots. */
 export const StoredAuditRecordSchema = z
   .object({
@@ -289,6 +312,8 @@ export const StoredAuditRecordSchema = z
     created_by: z.string().optional(),
     updated_by: z.string().optional(),
     deleted_at: z.string().nullable().optional(),
+    provenance: z.array(FieldProvenanceSchema).default([]),
+    visualConfirmations: z.array(QaVisualConfirmationSchema).default([]),
   })
   .passthrough();
 

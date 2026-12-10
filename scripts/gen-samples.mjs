@@ -4,6 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { chromium } from "@playwright/test";
 import { jsPDF } from "jspdf";
 
 const WARM_CANVAS_RGB = [244, 237, 226];
@@ -190,4 +191,87 @@ for (const sc of scenarios) {
     `Net Weight: ${sc.weight} (excluding ice)`,
   ]);
 }
-console.log(`Generated ${scenarios.length * 5} sample PDFs in ${scenarios.length} scenario folders.`);
+
+async function generateScannedLot06() {
+  const sc = {
+    dir: "samples/lot-06-scanned-lab-report",
+    lotId: "LOT-IN-2026-1006",
+    farmId: "MPEDA-KL-COK-05501",
+    pond: "P-08",
+    species: "Litopenaeus vannamei",
+    hatchery: "Malabar SHAPHARI Hatchery",
+    stockingDate: "2026-08-20",
+    ephtSampleDate: "2026-11-20",
+    ephtIssueDate: "2026-11-22",
+    harvestDate: "2026-11-30",
+    weight: "4,400 kg (4.40 MT)",
+  };
+  writePdf(path.join(sc.dir, "01_CAA_Farm_ID.pdf"), "01 · CAA Certificate of Registration (Form-IV)", [
+    "Registration No: CAA/IND/2025/05501",
+    `MPEDA / CAA Farm ID: ${sc.farmId}`,
+    `Farm Owner: AquaGate Verification Pond Unit | Pond No: ${sc.pond}`,
+    `Approved Species: ${sc.species}`,
+    "GPS Coordinates: 9.9312 N, 76.2673 E",
+  ]);
+  writePdf(path.join(sc.dir, "02_Hatchery_Seed_Cert.pdf"), "02 · SHAPHARI Hatchery Seed Clearance", [
+    `SHAPHARI Certified Hatchery: ${sc.hatchery}`,
+    `MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond} | Lot ID: ${sc.lotId}`,
+    `Species: ${sc.species} (PL-12 SPF Post-Larvae)`,
+    `PCR / WSSV / EHP Pathogen Screen: NEGATIVE | Stocking Date: ${sc.stockingDate}`,
+  ]);
+  writePdf(path.join(sc.dir, "03_Farm_Input_Medicine_Log.pdf"), "03 · Farm Input & Medicine Register", [
+    `MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond} | Lot ID: ${sc.lotId}`,
+    `Species: ${sc.species}`,
+    "=== Culture Pond Treatments & Inputs Used ===",
+    "BioShield Probiotic Blend | Applied: 2026-10-14 | 2 kg/ha | Standard feed only thereafter",
+  ]);
+  writePdf(path.join(sc.dir, "05_Harvest_Batch_Slip.pdf"), "05 · Harvest Batch Slip & Reefer Intimation", [
+    `Lot ID: ${sc.lotId} | MPEDA / CAA Farm ID: ${sc.farmId} | Pond: ${sc.pond}`,
+    `Species: ${sc.species}`,
+    `Planned Harvest Date: ${sc.harvestDate}`,
+    `Net Weight: ${sc.weight} (excluding ice)`,
+  ]);
+
+  const html = `<!doctype html>
+  <html>
+    <body style="margin:0;background:#F4EDE2;color:#261A14;font-family:Arial,sans-serif;">
+      <div style="background:#261A14;color:#FAF6F0;padding:24px 36px;font-size:24px;font-weight:700;">
+        04 · MPEDA e-PHT Pre-Harvest Lab Report (LC-MS/MS Scanned Copy)
+      </div>
+      <div style="padding:36px;font-size:18px;line-height:1.75;">
+        <p><strong>Certificate ID:</strong> EPHT-2026-1006</p>
+        <p><strong>MPEDA / CAA Farm ID:</strong> ${sc.farmId} | <strong>Pond:</strong> ${sc.pond} | <strong>Lot ID:</strong> ${sc.lotId}</p>
+        <p><strong>Species:</strong> ${sc.species} | <strong>Testing Lab:</strong> NABL Aquaculture Analytical Lab</p>
+        <p><strong>Sample Collection Date:</strong> ${sc.ephtSampleDate}</p>
+        <p><strong>Certificate Issue Date:</strong> ${sc.ephtIssueDate}</p>
+        <h2 style="margin-top:28px;border-bottom:2px solid #261A14;padding-bottom:6px;font-size:20px;">
+          Quantitative Antibiotic Residue Panel (ug/kg)
+        </h2>
+        <p>Chloramphenicol (LC-MS/MS): ND</p>
+        <p>Nitrofurans (AOZ / AMOZ / AHD / SEM): ND</p>
+        <p>Malachite Green / LMG: ND</p>
+        <p>Oxytetracycline: ND</p>
+      </div>
+    </body>
+  </html>`;
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 794, height: 1123 } });
+    await page.setContent(html, { waitUntil: "load" });
+    const jpgBuffer = await page.screenshot({ type: "jpeg", quality: 88 });
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    doc.addImage(jpgBuffer, "JPEG", 0, 0, 210, 297, undefined, "FAST");
+    fs.writeFileSync(
+      path.join(sc.dir, "04_MPEDA_ePHT_Lab_Report.pdf"),
+      Buffer.from(doc.output("arraybuffer"))
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+await generateScannedLot06();
+console.log(
+  `Generated ${scenarios.length * 5} digital sample PDFs plus scanned demo pack lot-06.`
+);

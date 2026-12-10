@@ -132,7 +132,12 @@ export function InspectionFeedPanel({
         : "Inspecting uploaded dossier.";
 
   return (
-    <div className="flex flex-col min-h-0 justify-between gap-3 bg-surface-elevated p-4 overflow-y-auto">
+    <div
+      role="region"
+      aria-label="Live Agent Reasoning Feed"
+      tabIndex={0}
+      className="flex flex-col min-h-0 justify-between gap-3 bg-surface-elevated p-4 overflow-y-auto focus-visible:outline-2 focus-visible:outline-terracotta focus-visible:outline-offset-[-2px]"
+    >
       <p className="sr-only" aria-live="polite">
         {liveStatusAnnouncement}
       </p>
