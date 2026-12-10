@@ -50,6 +50,8 @@ jobs:
         run: npx knip
 
       - name: Unit & API route integration tests with V8 coverage (>= 80%)
+        env:
+          CERT_SIGNING_KEY: AQUAGATE_CI_ONLY_SIGNING_KEY_DO_NOT_USE_PROD_0001
         run: npm run test:coverage
 
       - name: Timezone invariance verification (IST & US Pacific)
@@ -59,6 +61,8 @@ jobs:
         run: npm run build
 
       - name: Playwright E2E + Interactive Axe WCAG 2.2 AA
+        env:
+          CERT_SIGNING_KEY: AQUAGATE_CI_ONLY_SIGNING_KEY_DO_NOT_USE_PROD_0001
         run: npm run test:e2e
 
       - name: NPM high/critical vulnerability audit

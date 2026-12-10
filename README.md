@@ -41,7 +41,7 @@ Indian coastal shrimp exporters (**Andhra Pradesh, Odisha, Tamil Nadu, Gujarat, 
 | **Agent 3 · Cross-Doc Integrity & Safe Harvest** | All 5 per-file claims, e-PHT issue/sample dates, Planned Harvest Date | Pure TypeScript identity matcher & calendar arithmetic ([integrity-engine.ts](./src/lib/compliance/integrity-engine.ts), [safe-harvest-calc.ts](./src/lib/compliance/safe-harvest-calc.ts)) | Canonical verdict (`CLEARED FOR EXPORT`, `DELAY HARVEST`, `HOLD`, `EXPORT BLOCKED`) & earliest safe harvest + e-PHT booking dates | Deterministic UTC calendar math flags Farm/Pond/Lot mismatches & `> 20d` certificates |
 | **Agent 4 · Inspection Theater & Certificate** | Full 4-agent trace, MRL cards, QM reviewer sign-off | High-DPI `pdfjs-dist` canvas highlighter, SHA-256 seal, dynamic `jsPDF` generator ([audit-trace-builder.ts](./src/lib/report/audit-trace-builder.ts), [report-pdf.ts](./src/lib/report/report-pdf.ts)) | Plain-English QM export routing brief, QA attestation block, downloadable PDF certificate | Decision-support only: statutory release requires licensed Quality Manager / MPEDA sign-off |
 
-### Problem Statement Traceability (`PS-1`–`PS-7`)
+### Problem Statement Traceability (`PS-1`–`PS-9`)
 
 | Requirement | Capability & Enforcement | Primary Source & Proof |
 | :--- | :--- | :--- |
@@ -52,6 +52,8 @@ Indian coastal shrimp exporters (**Andhra Pradesh, Odisha, Tamil Nadu, Gujarat, 
 | **PS-5 · Visual Theater & QM Dossier** | High-DPI `pdfjs-dist` Live Agent PDF Inspection Theater with bounding-box locks, Human QA Sign-Off Attestation, multi-section unclipped `jsPDF` Certificate + SHA-256 tamper seal | [LiveDocumentInspector.tsx](./src/components/LiveDocumentInspector.tsx), [VerdictPanel.tsx](./src/components/audit/VerdictPanel.tsx), [report-pdf.ts](./src/lib/report/report-pdf.ts), [tests/qm-and-pdf.test.ts](./tests/qm-and-pdf.test.ts) |
 | **PS-6 · Zero-Retention Security & A11y** | Magic-byte / PE-executable validation, `<UNTRUSTED_DOCUMENT_TEXT>` prompt isolation, DPDP PII log masking, Zod schema validation, offline-first `localStorage` history, interactive WCAG 2.2 AA (`0` Axe violations) | [security.ts](./src/lib/security/security.ts), [schemas.ts](./src/lib/security/schemas.ts), [e2e/aquagate.spec.ts](./e2e/aquagate.spec.ts), [docs/ACCESSIBILITY.md](./docs/ACCESSIBILITY.md) |
 | **PS-7 · Evidence Provenance & QA Gate** | Server-derived `FieldProvenance[]` (page number, `<=120`-char sanitized snippet, deterministic `VERIFIED` / `SINGLE_SOURCE` / `CONFLICT` / `OCR_ONLY` status), `"View in document"` PDF jump, `PROVISIONAL` visual confirmation gate blocking certificate download until ticked | [provenance-builder.ts](./src/lib/extraction/provenance-builder.ts), [confirmation-gate.ts](./src/lib/compliance/confirmation-gate.ts), [EvidenceConfidenceSection.tsx](./src/components/audit/EvidenceConfidenceSection.tsx), [tests/provenance-builder.test.ts](./tests/provenance-builder.test.ts), [e2e/provenance-gate.spec.ts](./e2e/provenance-gate.spec.ts) |
+| **PS-8 · Adversarial PDF Hardening** | NFKC + ZWSP/bidi strip, Cyrillic/Greek homoglyph matcher folding, decimal-comma scientific notation, `422` refusal on ambiguous qualifiers/encrypted/script/truncated/duplicate PDFs, `<2 pt`/off-page hidden text filter, `fast-check` & dual-TZ invariants | [text-normalizer.ts](./src/lib/extraction/text-normalizer.ts), [pdf-guards.ts](./src/lib/security/pdf-guards.ts), [tests/adversarial-pdf.test.ts](./tests/adversarial-pdf.test.ts), [tests/property-based.test.ts](./tests/property-based.test.ts), [scripts/run-tz-tests.mjs](./scripts/run-tz-tests.mjs) |
+| **PS-9 · Signed Certificates & `/verify`** | Server HMAC-SHA256 canonical signing over verdict, residues & 5 slot SHA-256 digests (`CERT_SIGNING_KEY`), Page 2 delimited verification block in PDF, constant-time `POST /api/verify`, `/verify` UI + in-browser `SubtleCrypto` source-doc matcher | [certificate-signing.ts](./src/lib/security/certificate-signing.ts), [report-pdf-verification.ts](./src/lib/report/report-pdf-verification.ts), [verify/route.ts](./src/app/api/verify/route.ts), [verify/page.tsx](./src/app/verify/page.tsx), [tests/certificate-signing.test.ts](./tests/certificate-signing.test.ts), [e2e/verify-certificate.spec.ts](./e2e/verify-certificate.spec.ts) |
 
 ---
 
@@ -122,6 +124,7 @@ npm run test:e2e
 ### Runtime Environment Variables (`.env.example`)
 
 - `GEMINI_API_KEY`: Optional Google AI Studio key for `gemini-2.5-flash` OCR on scanned uploads (digital PDFs fall back deterministically if unset).
+- `CERT_SIGNING_KEY`: Optional 32+ char HMAC-SHA256 secret signing Compliance Certificate payloads (`UNSIGNED` fallback when unset; constant-time checked at `POST /api/verify`).
 - `NEXT_PUBLIC_MAINTENANCE_MODE`: Set `"true"` to pause UI interactions and return `HTTP 503` on `/api/audit`, `/api/classify`, and `/api/health`.
 - `ALLOWED_ORIGIN`, `DAILY_GEMINI_CAP`, `FDA_DASHBOARD_USER`, `FDA_DASHBOARD_KEY`, `TRUST_PROXY`: See documented defaults in [.env.example](./.env.example).
 
@@ -135,6 +138,7 @@ npm run test:e2e
 4. **Decision-Support Statutory Boundary:** AquaGate is an advisory Quality Manager pre-harvest screening gate; physical export clearance still requires accredited NABL/MPEDA lab Chain-of-Custody attestation, US FDA shrimp tolerance confirmation (`21 CFR 556.500`), and official EIC Health Certificates.
 5. **Graceful Degradation Under Key Absence / Quota Limits:** When `GEMINI_API_KEY` is unset or an upstream Gemini call fails/times out, digital Unicode PDFs fall back deterministically to `unpdf` + regex parsers (and record `extractionFallbackNote` in the trace), whereas image-only Doc 04 lab reports return an explicit `HTTP 422` refusal rather than fabricating `0.00 µg/kg`.
 6. **AI-Generated Splash Artwork Disclosure:** The opening splash animation (`public/videos/shrimp-intro.mp4` and `.webm`) is AI-generated artwork.
+7. **Cryptographic Signature Scope & PDF Guard Boundaries:** Server HMAC-SHA256 signatures cover the deterministic verdict, laboratory residues, and 5 exact source-document SHA-256 hashes (manual QA sign-off names and visual confirmations remain local advisory records outside the HMAC payload). Binary PDF active-script scanning inspects uncompressed dictionaries deterministically; compressed object streams cannot be unpacked prior to `unpdf` stream parsing.
 
 ## Key Design Decisions
 

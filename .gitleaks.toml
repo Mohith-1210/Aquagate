@@ -10,4 +10,5 @@ regexes = [
   '''aquagate_greeting_idx_v1''',
   '''aquagate_docs_guide_dismissed_v1''',
   '''aquagate_audit_history_v1''',
+  '''AQUAGATE_CI_ONLY_SIGNING_KEY_DO_NOT_USE_PROD_0001''',
 ]
