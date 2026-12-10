@@ -52,6 +52,9 @@ jobs:
       - name: Unit & API route integration tests with V8 coverage (>= 80%)
         run: npm run test:coverage
 
+      - name: Timezone invariance verification (IST & US Pacific)
+        run: npm run test:tz
+
       - name: Next.js production build
         run: npm run build
 

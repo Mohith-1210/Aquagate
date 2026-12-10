@@ -114,6 +114,7 @@ npm run format:check
 npm run typecheck
 npm run lint
 npm run test:coverage
+npm run test:tz
 npm run build
 npm run test:e2e
 ```
@@ -137,8 +138,8 @@ npm run test:e2e
 
 ## Key Design Decisions
 
-- **AI-Extracted, Never AI-Decided:** `gemini-2.5-flash` only performs structured document extraction and multimodal OCR inside prompt-isolated boundaries (`<UNTRUSTED_DOCUMENT_TEXT>`). Every MRL comparison, unit conversion (`mg/kg`/`ppm`/`ng/kg -> µg/kg`), 20-day MPEDA e-PHT calculation, cross-doc identity check, and withdrawal timeline offset runs in deterministic TypeScript tested without network mocks.
-- **Zero-Fabrication Refusal (`HTTP 422`):** If Doc 04 (`MPEDA e-PHT Lab Test Report`) yields no extractable analyte readings (for example an illegible scan with `GEMINI_API_KEY` unset), AquaGate returns an explicit `HTTP 422` failure rather than synthesizing `0.00 µg/kg` or `PASS`.
+- **AI-Extracted, Never AI-Decided:** `gemini-2.5-flash` only performs structured document extraction and multimodal OCR inside prompt-isolated boundaries (`<UNTRUSTED_DOCUMENT_TEXT>`), after Unicode stealth normalization (`NFKC`, zero-width/bidi strip, token-scoped homoglyph folding, instruction stripping, and `<2 pt`/off-page hidden text filtering). Every MRL comparison, unit conversion (`mg/kg`/`ppm`/`ng/kg -> µg/kg`), UTC 20-day MPEDA e-PHT calculation, cross-doc identity check, and withdrawal timeline offset runs in deterministic TypeScript verified by property-based (`fast-check`) and dual-timezone (`test:tz`) suites.
+- **Zero-Fabrication & Adversarial PDF Refusal (`HTTP 422`):** If Doc 04 (`MPEDA e-PHT Lab Test Report`) yields no extractable analyte readings, contains ambiguous qualifiers (`BDL`, `trace`, `<MRL`, `below detection limit`, `inconclusive`), is encrypted (`/Encrypt`), carries active scripts (`/JavaScript`, `/JS`, `/Launch`, `/EmbeddedFile`, `/RichMedia`), is truncated/polyglot, or duplicates another slot's SHA-256, AquaGate returns an explicit `HTTP 422` failure rather than synthesizing `0.00 µg/kg` or `PASS`.
 - **Single-Source Regulatory Matrix:** Statutory caps (`75` CAA-banned compounds, USA/EU/Japan/China MRLs, and `20d` e-PHT validity) live in `src/data/regulatory-rules.json` and `src/lib/compliance/substance-registry.ts`, keeping runtime rules and `/guidelines` documentation synchronized.
 - **On-Demand Heavy Assets:** `jsPDF` ([report-pdf.ts](./src/lib/report/report-pdf.ts)) and `pdfjs-dist` ([usePdfDocumentPreview.ts](./src/hooks/usePdfDocumentPreview.ts)) load dynamically via `import()` only when inspecting PDFs or downloading a compliance certificate, keeping initial route loads light.
 
