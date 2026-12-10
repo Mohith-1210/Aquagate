@@ -165,14 +165,15 @@ npm run test:e2e
 - [Security Policy](./SECURITY.md)
 - [Contributing Guide](./CONTRIBUTING.md)
 
-## Final Verification Benchmarks *(Measured Pre-Merge)*
+## Final Verification Benchmarks *(Measured Against Final Production Build)*
 
 | Check / Route | Command / Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Static Quality & Hygiene** | `prettier --check`, `tsc --noEmit`, `eslint` (`complexity <= 15`, `max-params <= 4`, `max-depth <= 3`, `max-lines <= 400`), `knip` | `0` formatting issues, `0` TS errors, `0` ESLint errors/warnings (`knip` enforced in Linux CI) |
-| **Unit & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `11` test files, `57/57` tests passed — **88.60% Stmts / 72.56% Branches / 91.87% Funcs / 91.06% Lines** |
-| **Playwright & Axe WCAG 2.2 AA** | `npm run test:e2e` (Chromium production build, all 5 sample lots + splash reduced motion) | `4/4` suites passed — `0` `wcag2a`/`wcag2aa`/`wcag21aa`/`wcag22aa` violations |
-| **Local Desktop Lighthouse (`/`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
-| **Local Desktop Lighthouse (`/audit`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.8s** · CLS **0** |
-| **Local Desktop Lighthouse (`/guidelines`, `/history`)** | Local desktop Lighthouse run (`next start`, headless Chrome) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2s** · CLS **0** |
-| **Static Secret Scan** | `.next/static/**/*.js` scan for `AIza` / `GEMINI_API_KEY` | `0` client-bundle secrets exposed |
+| **Static Quality & Hygiene** | `prettier --check`, `tsc --noEmit`, `eslint` (`complexity <= 15`, `max-params <= 4`, `max-depth <= 3`, `max-lines <= 400`), `knip` | `0` formatting issues, `0` TS errors, `0` ESLint errors/warnings (`knip` green in Linux CI) |
+| **Unit, Property & Route Integration** | `npm run test:coverage` (`vitest run --coverage`, **0 exclusions**) | `20` test files, `95/95` tests passed — **89.56% Stmts / 75.31% Branches / 91.68% Funcs / 91.87% Lines** |
+| **Timezone Invariance** | `npm run test:tz` (`TZ=Asia/Kolkata` & `TZ=America/Los_Angeles`) | `3` suites, `14/14` date/e-PHT/property tests passed identically in both timezones |
+| **Playwright & Axe WCAG 2.2 AA** | `npm run test:e2e` (Chromium production build & live `https://aquagate-drab.vercel.app`) | `7/7` runnable suites passed (`1` live-OCR `lot-06` skipped offline) — `0` `wcag2a`/`wcag2aa`/`wcag21aa`/`wcag22aa` violations |
+| **Local Desktop Lighthouse (`/`)** | Warm local desktop Lighthouse (`next start`, headless Chromium) | Perf **100** · A11y **100** · Best Practices **100** · SEO **100** · LCP **0.2 s** · CLS **0** |
+| **Local Desktop Lighthouse (`/audit`)** | Warm local desktop Lighthouse (`next start`, headless Chromium) | Perf **98** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.9 s** · CLS **0** |
+| **Local Desktop Lighthouse (`/verify`)** | Warm local desktop Lighthouse (`next start`, headless Chromium) | Perf **100** · A11y **100** · Best Practices **96** · SEO **100** · LCP **0.2 s** · CLS **0** |
+| **Static Secret Scan & Audit** | `.next/static/**/*.js` secret grep (`CERT_SIGNING_KEY`, `GEMINI_API_KEY`, `AIza`) & `npm audit --audit-level=high` | `0` client-bundle secrets exposed · `0` high/critical vulnerabilities · CodeQL & Gitleaks green |
